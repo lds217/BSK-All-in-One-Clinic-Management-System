@@ -6,6 +6,7 @@ import BsK.common.packet.PacketSerializer;
 import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
 import BsK.common.Error;
+import BsK.common.Protocol;
 import BsK.common.entity.Status;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
@@ -78,6 +79,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     if (packet instanceof LoginRequest loginRequest) {
       log.debug("Received login request: {}", loginRequest.getUsername());
       var user = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
+
+      // Checked again here because clients from before the version check ignore the handshake.
+      if (!Protocol.isCompatible(loginRequest.getProtocolVersion())) {
+        log.warn("Refused login from session {}: client protocol {}, server protocol {}",
+            user.getSessionId(), loginRequest.getProtocolVersion(), Protocol.VERSION);
+        ServerDashboard.getInstance().addLog("Từ chối đăng nhập từ " + ctx.channel().remoteAddress()
+            + ": phiên bản máy trạm không khớp với máy chủ. Hãy cập nhật BSK.");
+        // Old clients cannot read a new error code, so an existing one is used.
+        UserUtil.sendPacket(user.getSessionId(), new ErrorResponse(Error.UNKNOWN));
+        return;
+      }
+
       user.authenticate(loginRequest.getUsername(), loginRequest.getPassword());
 
       if (user.isAuthenticated()) {
@@ -2813,7 +2826,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       ServerDashboard.getInstance().addLog("New client connected: Session " + SessionId);
       ServerDashboard.incrementClients();
 
-      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse());
+      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse(Protocol.VERSION));
     } else {
       super.userEventTriggered(ctx, evt);
     }

@@ -13,4 +13,5 @@ public class LoginRequest implements Packet {
   String username;
   String password;
   int shift;
+  int protocolVersion; // Protocol.VERSION of the client; 0 if the client is too old to send it
 }

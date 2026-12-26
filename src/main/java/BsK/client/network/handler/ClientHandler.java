@@ -3,6 +3,7 @@ package BsK.client.network.handler;
 
 import BsK.client.LocalStorage;
 import BsK.client.ui.handler.UIHandler;
+import BsK.common.Protocol;
 import BsK.common.entity.DoctorItem;
 import BsK.common.packet.Packet;
 import BsK.common.packet.PacketSerializer;
@@ -91,7 +92,11 @@ public class ClientHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 
     if (packet != null) {
       // Handle HandshakeCompleteResponse to initialize ctx and frame
-      if (packet instanceof HandshakeCompleteResponse) {
+      if (packet instanceof HandshakeCompleteResponse handshake) {
+        if (!Protocol.isCompatible(handshake.getProtocolVersion())) {
+          showVersionMismatchAndExit(handshake.getProtocolVersion());
+          return;
+        }
         log.info("Handshake complete");
         ClientHandler.ctx = ctx;
         ClientHandler.frame = frame;
@@ -200,6 +205,32 @@ public class ClientHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     super.channelInactive(ctx);
     // Reset state for potential reconnection
     resetConnectionState();
+  }
+
+  /** The client and server cannot understand each other: say which one to update, then exit. */
+  private static void showVersionMismatchAndExit(int serverVersion) {
+    log.error("Protocol mismatch: client {}, server {}", Protocol.VERSION, serverVersion);
+    String message = versionMismatchMessage(serverVersion);
+    SwingUtilities.invokeLater(() -> {
+      JOptionPane.showMessageDialog(null, message, "Phiên Bản Không Khớp", JOptionPane.ERROR_MESSAGE);
+      System.exit(0);
+    });
+  }
+
+  static String versionMismatchMessage(int serverVersion) {
+    if (serverVersion > Protocol.VERSION) {
+      return """
+          BSK trên máy này đã cũ hơn máy chủ.
+
+          Hãy đóng BSK rồi mở lại bằng biểu tượng trên màn hình để cập nhật.
+          Nếu vẫn thấy thông báo này, hãy liên hệ quản trị viên.
+          """;
+    }
+    return """
+        Máy chủ đang dùng phiên bản BSK cũ hơn máy này.
+
+        Hãy liên hệ quản trị viên để cập nhật máy chủ, sau đó mở lại BSK.
+        """;
   }
 
   // Removed showInternetIssueDialog - consolidated into single dialog system
