@@ -170,7 +170,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String checkupType = rs.getString("checkup_type");
                     String conclusion = rs.getString("conclusion");
                     String reCheckupDate = rs.getString("reCheckupDate");
-                    String cccdDdcn = rs.getString("cccd_ddcn");
+                    String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                     String heartBeat = rs.getString("heart_beat");
                     String bloodPressure = rs.getString("blood_pressure");
                     String driveUrl = rs.getString("drive_url");
@@ -486,7 +486,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String customerNumber = rs.getString("customer_number");
                         String customerAddress = rs.getString("customer_address");
                         String customerGender = rs.getString("customer_gender");
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         
                         // No additional Java filtering - SQL wildcards handle everything
                         // "v_" matches "võ", "ve", "va", etc. - all are valid matches
@@ -499,7 +499,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String[] resultString = resultList.toArray(new String[0]);
                     String[][] resultArray = new String[resultString.length][];
                     for (int i = 0; i < resultString.length; i++) {
-                        resultArray[i] = resultString[i].split("\\|");
+                        // -1 keeps the last column (CCCD) when it is blank
+                        resultArray[i] = resultString[i].split("\\|", -1);
                     }
                     
                     // Update total count based on actual filtered results
@@ -1856,7 +1857,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String checkupType = rs.getString("checkup_type");
                         String conclusion = rs.getString("conclusion");
                         String reCheckupDate = String.valueOf(rs.getLong("reCheckupDate"));
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         String heartBeat = String.valueOf(rs.getInt("heart_beat"));
                         String bloodPressure = rs.getString("blood_pressure");
                         String driveUrl = rs.getString("drive_url");
@@ -3276,7 +3277,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 String checkupType = rs.getString("checkup_type");
                 String conclusion = rs.getString("conclusion");
                 String reCheckupDate = rs.getString("reCheckupDate");
-                String cccdDdcn = rs.getString("cccd_ddcn");
+                String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                 String heartBeat = rs.getString("heart_beat");
                 String bloodPressure = rs.getString("blood_pressure");
                 String driveUrl = rs.getString("drive_url");
