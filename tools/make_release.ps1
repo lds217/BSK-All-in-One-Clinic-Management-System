@@ -83,7 +83,7 @@ if (-not $SkipUrlCheck) {
     foreach ($entry in $files | Where-Object { $_.path -like 'lib/*' }) {
         try {
             $head = Invoke-WebRequest -Uri $entry.url -Method Head -UseBasicParsing -TimeoutSec 30
-            if ([int64]$head.Headers['Content-Length'] -ne $entry.size) { throw "size differs from the local file" }
+            if ([int64]($head.Headers['Content-Length'] | Select-Object -First 1) -ne $entry.size) { throw "size differs from the local file" }
         } catch {
             throw "Dependency is not downloadable from Maven Central: $($entry.path) ($($entry.url)): $($_.Exception.Message)"
         }

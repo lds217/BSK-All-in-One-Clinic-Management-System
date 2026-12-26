@@ -108,7 +108,7 @@ mvn compile
 
 | File | Size | What it is |
 |---|---|---|
-| `bsk.jar` | ~9 MB | The application. Changes with every release. |
+| `bsk.jar` | ~7 MB | The application. Changes with every release. |
 | `client.jar`, `server.jar` | ~5 KB | Launchers (double-clickable). They only name the main class and list `bsk.jar` + `lib/*.jar` on the class path. |
 | `lib/` | ~150 MB | Dependencies. Native OpenCV/FFmpeg/OpenBLAS are Windows x64 only (`javacpp.platform.classifier` in `pom.xml`). |
 | `bsk_update.ps1` | | The updater (see [Deployment and updates](#deployment-and-updates)). |
@@ -193,9 +193,9 @@ Each clinic PC has one folder with `bsk.jar`, `client.jar`, `server.jar`, `lib/`
 | Script | Who uses it | What it does |
 |---|---|---|
 | `start_client.bat` / `start_server.bat` | Staff, every day (desktop shortcut) | Installs a new version if there is one, then starts the program. |
-| `update_client.bat` / `update_server.bat` | Administrator (e.g. over TeamViewer) | Offers to close the running BSK programs, updates, then starts. Add `rollback` to go back to the previous version. |
+| `update_client.bat` / `update_server.bat` | Administrator (e.g. over TeamViewer) | Offers to close the running BSK programs, updates, then starts. Add `rollback` to go back to the previous version (see [Rolling back](#rolling-back)). |
 
-`bsk_update.ps1` reads `bsk-manifest.json` from the **latest GitHub release**. The manifest lists every file with its SHA-256, so the PC only downloads files that changed: usually just `bsk.jar` (~9 MB). Dependency JARs are downloaded from Maven Central, and only when a dependency changes. Every download is checked against its SHA-256, and files are only replaced once all of them have downloaded. The replaced files go to `update_backup/`.
+`bsk_update.ps1` reads `bsk-manifest.json` from the **latest GitHub release**. The manifest lists every file with its SHA-256, so the PC only downloads files that changed: usually just `bsk.jar` (~7 MB). Dependency JARs are downloaded from Maven Central, and only when a dependency changes. Every download is checked against its SHA-256, and files are only replaced once all of them have downloaded. The replaced files go to `update_backup/`.
 
 The program always starts, even if updating is not possible: with no internet, a failed download, or the files in use (for example, the client on the server PC while the server runs), it starts the installed version. Each run is logged in `logs/update.log`.
 
@@ -205,7 +205,23 @@ The program always starts, even if updating is not possible: with no internet, a
 powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 -Version 1.6.0 -Notes "What changed"
 ```
 
-This builds `target/release`, writes `bsk-manifest.json` and checks that every dependency can be downloaded from Maven Central. Then create a GitHub release with tag `v1.6.0`, published as **Latest** (not a draft or pre-release), and upload the five files the script lists: `bsk.jar`, `client.jar`, `server.jar`, `bsk_update.ps1` and `bsk-manifest.json`. PCs pick it up the next time the program is started.
+This builds `target/release`, writes `bsk-manifest.json` and checks that every dependency can be downloaded from Maven Central. Then create a GitHub release with tag `v1.6.0`, published as **Latest** (not a draft or pre-release), and upload the five files the script lists: `bsk.jar`, `client.jar`, `server.jar`, `bsk_update.ps1` and `bsk-manifest.json`. PCs pick it up the next time the program is started. The script also runs on macOS with PowerShell 7 (`pwsh`).
+
+Update the server PC first, then the clients. When a packet change would break a client or server that does not have it, raise `Protocol.VERSION` (`src/main/java/BsK/common/Protocol.java`): mismatched clients are then told to update instead of failing in the middle of a visit.
+
+To test a release before the clinic gets it, publish it as a **pre-release** and point a separate test folder at it:
+
+```bat
+set BSK_MANIFEST_URL=https://github.com/lds217/BSK-All-in-One-Clinic-Management-System/releases/download/v1.6.0/bsk-manifest.json
+update_client.bat
+```
+
+### Rolling back
+
+- **All PCs:** mark the older release as **Latest** on GitHub. Each PC goes back the next time the program is started. This works for releases made with `make_release.ps1`.
+- **One PC:** run `update_client.bat rollback` (or `update_server.bat rollback`). Only the version before the last update is kept. Daily starts then skip the version that was removed (`update_skip.txt`) until a different one is released; running `update_client.bat` installs it anyway.
+
+A rollback does not undo database changes, so back up the database before a release that changes it. If the versions have a different `Protocol.VERSION`, roll back the server and all clients together.
 
 ### Moving an existing PC to the new updater (once per PC)
 

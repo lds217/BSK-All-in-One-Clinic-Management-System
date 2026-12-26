@@ -7,7 +7,8 @@
     installation (bsk.jar, client.jar, server.jar, lib\*.jar, this script) with its SHA-256 hash.
     Only files whose hash differs from the local copy are downloaded, each download is verified,
     and files are only replaced once everything has been downloaded. The replaced files are kept
-    in update_backup\ so -Rollback can restore them.
+    in update_backup\ so -Rollback can restore them. A version that was rolled back is remembered in
+    update_skip.txt and not installed again by Mode start.
 
     If anything goes wrong (no internet, bad download, files in use) the current version is
     started instead, so the clinic can always work.
@@ -21,9 +22,11 @@
 .PARAMETER Mode
     start  - update only if the program is not running, then start it (daily use).
     update - offer to close the running program(s), update, then start (for the administrator).
+             Also installs a version that was rolled back before.
 
 .PARAMETER Rollback
-    Restore the files saved by the last update, then start the program.
+    Restore the files saved by the last update, then start the program. Daily starts then skip the
+    version that was removed, until a different one is released.
 
 .PARAMETER NoLaunch
     Do not start the program afterwards.
@@ -45,6 +48,7 @@ $Root = $PSScriptRoot
 Set-Location $Root
 $StagingDir = Join-Path $Root 'update_tmp'
 $BackupDir = Join-Path $Root 'update_backup'
+$SkipFile = Join-Path $Root 'update_skip.txt'
 $LogDir = Join-Path $Root 'logs'
 $LogFile = Join-Path $LogDir 'update.log'
 $AppJar = "$App.jar"
@@ -75,6 +79,30 @@ function Set-InstalledVersion([string]$Version) {
         # UTF-8 without BOM: the app parses this file as JSON.
         [IO.File]::WriteAllText((Join-Path $Root $name), $json)
     }
+}
+
+function Get-SkippedVersion {
+    if (-not (Test-Path -LiteralPath $SkipFile)) { return $null }
+    return ([string](Get-Content -Raw -LiteralPath $SkipFile)).Trim()
+}
+
+function Complete-Update([string]$Version) {
+    Set-InstalledVersion $Version
+    Remove-Item -LiteralPath $SkipFile -Force -ErrorAction SilentlyContinue
+}
+
+function Enter-UpdateLock {
+    # Only one updater at a time: a second double-click waits here until the first one is done.
+    $mutex = New-Object System.Threading.Mutex($false, 'BSK-Update')
+    try {
+        if (-not $mutex.WaitOne(0)) {
+            Write-Log 'Một cửa sổ cập nhật khác đang chạy, vui lòng đợi...' 'Yellow'
+            [void]$mutex.WaitOne()
+        }
+    } catch [System.Threading.AbandonedMutexException] {
+        # The other updater was closed before it finished. The lock is ours now.
+    }
+    return $mutex   # released when this process exits
 }
 
 function Get-RunningApps {
@@ -131,8 +159,18 @@ function Invoke-Rollback {
         $target = Join-Path $Root $file.FullName.Substring($BackupDir.Length + 1)
         Copy-Item -LiteralPath $file.FullName -Destination $target -Force
     }
+    $removed = Get-InstalledVersion
+    $previous = $null
     $versionFile = Join-Path $BackupDir 'previous_version.txt'
-    if (Test-Path $versionFile) { Set-InstalledVersion (Get-Content -Raw $versionFile).Trim() }
+    if (Test-Path $versionFile) {
+        $previous = (Get-Content -Raw $versionFile).Trim()
+        Set-InstalledVersion $previous
+    }
+    # Running the rollback twice must not mark the restored version as the bad one.
+    if ($removed -and $removed -ne $previous) {
+        Set-Content -LiteralPath $SkipFile -Value $removed
+        Write-Log "Phiên bản $removed sẽ không tự động cài lại." 'Yellow'
+    }
     Write-Log "Đã khôi phục $($saved.Count) file từ bản sao lưu." 'Green'
 }
 
@@ -148,6 +186,11 @@ function Invoke-Update {
         return
     }
     if (-not $manifest.version -or -not $manifest.files) { Write-Log 'File cập nhật không hợp lệ, bỏ qua.' 'Yellow'; return }
+
+    if ($Mode -eq 'start' -and (Get-SkippedVersion) -eq $manifest.version) {
+        Write-Log "Bỏ qua phiên bản $($manifest.version) vì đã được khôi phục về bản cũ." 'Yellow'
+        return
+    }
 
     $installed = Get-InstalledVersion
     $entries = @($manifest.files | ForEach-Object {
@@ -167,7 +210,7 @@ function Invoke-Update {
     }
 
     if ($changed.Count -eq 0 -and $stale.Count -eq 0) {
-        Set-InstalledVersion $manifest.version
+        Complete-Update $manifest.version
         Write-Log "Đang dùng phiên bản mới nhất ($($manifest.version))." 'Green'
         return
     }
@@ -228,7 +271,7 @@ function Invoke-Update {
             $done.Add(@{ Target = $entry.Local; Backup = $backup })
             Move-IntoPlace (Join-Path $StagingDir $relative) $entry.Local
         }
-        Set-InstalledVersion $manifest.version
+        Complete-Update $manifest.version
         Write-Log "Đã cập nhật lên phiên bản $($manifest.version)." 'Green'
     } catch {
         Write-Log "Cập nhật thất bại, đang khôi phục phiên bản cũ. $($_.Exception.Message)" 'Red'
@@ -245,6 +288,7 @@ function Invoke-Update {
 # ---------------------------------------------------------------------------------------------
 Write-Log "===== BSK $App ($Mode$(if ($Rollback) { ', rollback' })) ====="
 try {
+    $updateLock = Enter-UpdateLock
     $running = @(Get-RunningApps)
     if ($running.Count -gt 0) {
         if ($Mode -eq 'update' -or $Rollback) {
@@ -253,9 +297,14 @@ try {
             $running | ForEach-Object { Write-Host "  PID $($_.ProcessId): $($_.CommandLine)" }
             $answer = Read-Host 'Đóng các chương trình này để cập nhật? (Y/N)'
             if ($answer -match '^[Yy]') {
-                $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+                $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
                 Start-Sleep -Seconds 3   # let Windows release the jar files
-                $running = @()
+                $running = @(Get-RunningApps)
+            }
+            if ($running.Count -gt 0) {
+                # Declined, or a program could not be closed. Starting would open a second copy.
+                Write-Log 'Chương trình BSK vẫn đang chạy nên không thay đổi gì.' 'Yellow'
+                exit 2
             }
         } elseif ($App -eq 'server' -and @($running | Where-Object { $_.CommandLine -match '(?i)server\.jar' }).Count -gt 0) {
             Write-Log 'Máy chủ đang chạy rồi.' 'Yellow'
