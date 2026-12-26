@@ -7,6 +7,7 @@ import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.common.packet.req.ClinicInfoRequest;
 import BsK.common.packet.req.GetDoctorGeneralInfo;
 import BsK.common.packet.req.GetProvinceRequest;
+import BsK.common.Protocol;
 import BsK.common.packet.req.LoginRequest;
 import BsK.common.packet.res.ErrorResponse;
 import BsK.common.packet.res.LoginSuccessResponse;
@@ -143,7 +144,7 @@ public class LoginPage extends JPanel {
             String password = new String(passwordChars);
             String username = loginField.getText();
             int shift = shiftComboBox.getSelectedIndex() - 1;
-            var loginRequest = new LoginRequest(username, password, shift);
+            var loginRequest = new LoginRequest(username, password, shift, Protocol.VERSION);
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), loginRequest);
         });
 

@@ -6,4 +6,6 @@ import lombok.Data;
 
 @AllArgsConstructor
 @Data
-public class HandshakeCompleteResponse implements Packet {}
+public class HandshakeCompleteResponse implements Packet {
+  int protocolVersion; // Protocol.VERSION of the server; 0 if the server is too old to send it
+}

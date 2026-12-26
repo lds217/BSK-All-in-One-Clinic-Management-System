@@ -6,6 +6,7 @@ import BsK.common.packet.PacketSerializer;
 import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
 import BsK.common.Error;
+import BsK.common.Protocol;
 import BsK.common.entity.Status;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
@@ -78,6 +79,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     if (packet instanceof LoginRequest loginRequest) {
       log.debug("Received login request: {}", loginRequest.getUsername());
       var user = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
+
+      // Checked again here because clients from before the version check ignore the handshake.
+      if (!Protocol.isCompatible(loginRequest.getProtocolVersion())) {
+        log.warn("Refused login from session {}: client protocol {}, server protocol {}",
+            user.getSessionId(), loginRequest.getProtocolVersion(), Protocol.VERSION);
+        ServerDashboard.getInstance().addLog("Từ chối đăng nhập từ " + ctx.channel().remoteAddress()
+            + ": phiên bản máy trạm không khớp với máy chủ. Hãy cập nhật BSK.");
+        // Old clients cannot read a new error code, so an existing one is used.
+        UserUtil.sendPacket(user.getSessionId(), new ErrorResponse(Error.UNKNOWN));
+        return;
+      }
+
       user.authenticate(loginRequest.getUsername(), loginRequest.getPassword());
 
       if (user.isAuthenticated()) {
@@ -170,7 +183,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String checkupType = rs.getString("checkup_type");
                     String conclusion = rs.getString("conclusion");
                     String reCheckupDate = rs.getString("reCheckupDate");
-                    String cccdDdcn = rs.getString("cccd_ddcn");
+                    String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                     String heartBeat = rs.getString("heart_beat");
                     String bloodPressure = rs.getString("blood_pressure");
                     String driveUrl = rs.getString("drive_url");
@@ -486,7 +499,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String customerNumber = rs.getString("customer_number");
                         String customerAddress = rs.getString("customer_address");
                         String customerGender = rs.getString("customer_gender");
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         
                         // No additional Java filtering - SQL wildcards handle everything
                         // "v_" matches "võ", "ve", "va", etc. - all are valid matches
@@ -499,7 +512,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String[] resultString = resultList.toArray(new String[0]);
                     String[][] resultArray = new String[resultString.length][];
                     for (int i = 0; i < resultString.length; i++) {
-                        resultArray[i] = resultString[i].split("\\|");
+                        // -1 keeps the last column (CCCD) when it is blank
+                        resultArray[i] = resultString[i].split("\\|", -1);
                     }
                     
                     // Update total count based on actual filtered results
@@ -783,10 +797,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(true, "Thêm bệnh nhân thành công", queueNumber));
                 broadcastQueueUpdate(shift);
                 if (shouldBroadcastCounter) { // Nếu STT không chỉ định, thì không cần gửi cho các client
-                    int maxCurId = SessionManager.getMaxSessionId();
-                    for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-                        UserUtil.sendPacket(sessionId, new SetCounterResponse(queueNumber, shift));
-                    }
+                    UserUtil.broadcastToAuthenticated(new SetCounterResponse(queueNumber, shift));
                 }
                 // Tạo thư mục Google Drive bất đồng bộ
                 createCheckupGoogleDriveFolderAsync(generatedCheckupId, addCheckupRequest.getCustomerId());
@@ -839,10 +850,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     stmt.executeUpdate();
                 }
 
-                int maxCurId = SessionManager.getMaxSessionId();
-                for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-                    UserUtil.sendPacket(sessionId, new SetCounterResponse(newCounter, shift));
-                }
+                UserUtil.broadcastToAuthenticated(new SetCounterResponse(newCounter, shift));
             }
         } catch (SQLException e) {
             log.error("Error during SetCounterRequest.", e);
@@ -879,10 +887,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         Status status = callPatientRequest.getStatus();
         String queueNumber = callPatientRequest.getQueueNumber();
         // send to all clients with the queue number included
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-            UserUtil.sendPacket(sessionId, new CallPatientResponse(checkupId, roomId, queueNumber, status));
-        }
+        UserUtil.broadcastToAuthenticated(new CallPatientResponse(checkupId, roomId, queueNumber, status));
       }
 
       if (packet instanceof SaveCheckupRequest saveCheckupRequest) {
@@ -1322,15 +1327,20 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                       originalFileName);
         }
     
+        // SECURITY: Only a numeric checkup ID and a plain file name are accepted, so the file
+        // cannot be written outside the checkup's image folder.
+        Path storageDir = checkupImageDir(checkupId);
+        Path filePath = fileInDir(storageDir, originalFileName);
+        if (filePath == null) {
+            log.warn("Rejected image upload with an invalid checkup ID or file name");
+            UserUtil.sendPacket(currentUser.getSessionId(), new UploadCheckupImageResponse(false, "Mã khám hoặc tên file không hợp lệ.", originalFileName));
+            return;
+        }
+
         try {
-            // 1. Define the storage directory
-            Path storageDir = Paths.get(Server.imageDbPath, checkupId.trim());
+            // 1. Create the storage directory
             Files.createDirectories(storageDir);
-    
-            // 2. Define the final file path using the original file name.
-            // This preserves the original extension (jpg, png, etc.).
-            Path filePath = storageDir.resolve(originalFileName);
-    
+
             // 3. Write the raw bytes directly to the file.
             // This is much faster and safer than decoding and re-encoding.
             Files.write(filePath, imageData);
@@ -1388,17 +1398,17 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                       fileName);
         }
     
-        if (fileName == null || fileName.trim().isEmpty()) {
-            UserUtil.sendPacket(currentUser.getSessionId(), 
+        // SECURITY: Only a numeric checkup ID and a plain file name are accepted, so nothing
+        // outside the checkup's image folder can be deleted.
+        Path filePath = fileInDir(checkupImageDir(checkupId), fileName);
+        if (filePath == null) {
+            log.warn("Rejected image delete with an invalid checkup ID or file name");
+            UserUtil.sendPacket(currentUser.getSessionId(),
                 new DeleteCheckupImageResponse(false, "Tên file không hợp lệ.", fileName));
             return;
         }
-    
+
         try {
-            // 1. Define the local file path
-            Path storageDir = Paths.get(Server.imageDbPath, checkupId.trim());
-            Path filePath = storageDir.resolve(fileName);
-    
             // 2. Delete the local file if it exists
             boolean localDeleted = false;
             if (Files.exists(filePath)) {
@@ -1429,6 +1439,13 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     }
 
       if (packet instanceof DeleteCheckupRequest deleteCheckupRequest) {
+        // Deleting a checkup removes its prescriptions, services and images for good,
+        // so only ADMIN may do it. The client only offers it on the admin data screen.
+        if (currentUser.getRole() != Role.ADMIN) {
+            log.warn("User {} without ADMIN role tried to delete checkup {}", currentUser.getUserId(), deleteCheckupRequest.getCheckupId());
+            UserUtil.sendPacket(currentUser.getSessionId(), new DeleteCheckupResponse(false, "Bạn không có quyền xóa phiếu khám."));
+            return;
+        }
         log.info("Recieved delete checkup request for checkupId: {}", deleteCheckupRequest.getCheckupId());
     
         long checkupId = deleteCheckupRequest.getCheckupId();
@@ -1539,8 +1556,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         List<String> imageNames = new ArrayList<>();
         List<byte[]> imageDatas = new ArrayList<>();
 
-        Path checkupDir = Paths.get(Server.imageDbPath, checkupId);
-        if (Files.exists(checkupDir) && Files.isDirectory(checkupDir)) {
+        // SECURITY: A non-numeric checkup ID could point at any folder, so it is treated as no images.
+        Path checkupDir = checkupImageDir(checkupId);
+        if (checkupDir != null && Files.exists(checkupDir) && Files.isDirectory(checkupDir)) {
             try {
                 List<Path> imagePaths = Files.list(checkupDir)
                     .filter(path -> {
@@ -1576,9 +1594,12 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         // No longer create a list for byte data: List<byte[]> imageDatas = new ArrayList<>();
         boolean success = false;
         String message = "";
-    
-        Path checkupDir = Paths.get(Server.imageDbPath, checkupId);
-        if (Files.exists(checkupDir) && Files.isDirectory(checkupDir)) {
+
+        Path checkupDir = checkupImageDir(checkupId);
+        if (checkupDir == null) {
+            log.warn("Rejected image sync with an invalid checkup ID");
+            message = "Invalid checkup ID";
+        } else if (Files.exists(checkupDir) && Files.isDirectory(checkupDir)) {
             try {
                 // We ONLY collect the names, not the file content
                 imageNames = Files.list(checkupDir)
@@ -1617,12 +1638,11 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         String message = "";
     
         try {
-            Path checkupDir = Paths.get(Server.imageDbPath, checkupId);
-            Path targetPath = checkupDir.resolve(imageName).normalize();
-    
             // CRITICAL SECURITY CHECK: Prevent directory traversal attacks (e.g., "../../../etc/passwd")
-            if (!targetPath.startsWith(checkupDir)) {
-                throw new SecurityException("Attempted directory traversal attack: " + imageName);
+            // through either the checkup ID or the image name.
+            Path targetPath = fileInDir(checkupImageDir(checkupId), imageName);
+            if (targetPath == null) {
+                throw new SecurityException("Invalid checkup ID or image name");
             }
     
             if (Files.exists(targetPath) && Files.isRegularFile(targetPath)) {
@@ -1699,10 +1719,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error fetching sender name for emergency, will use default.", e);
         }
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-          UserUtil.sendPacket(sessionId, new EmergencyResponse(senderName));
-        }
+        UserUtil.broadcastToAuthenticated(new EmergencyResponse(senderName));
       }
       if (packet instanceof GetCheckupDataRequest getCheckupDataRequest) {
         if (currentUser.getRole() != Role.ADMIN) {
@@ -1841,7 +1858,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String checkupType = rs.getString("checkup_type");
                         String conclusion = rs.getString("conclusion");
                         String reCheckupDate = String.valueOf(rs.getLong("reCheckupDate"));
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         String heartBeat = String.valueOf(rs.getInt("heart_beat"));
                         String bloodPressure = rs.getString("blood_pressure");
                         String driveUrl = rs.getString("drive_url");
@@ -1892,10 +1909,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       if (packet instanceof SimpleMessageRequest simpleMessageRequest) {
         log.debug("Received SimpleMessageRequest from {}", simpleMessageRequest.getSenderName());
         SimpleMessageResponse response = new SimpleMessageResponse(simpleMessageRequest.getSenderName(), simpleMessageRequest.getMessage());
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-          UserUtil.sendPacket(sessionId, response);
-        }
+        UserUtil.broadcastToAuthenticated(response);
         log.debug("Sent SimpleMessageResponse to all sessions");
       }
       if (packet instanceof AddMedicineRequest addMedicineRequest) {
@@ -2713,6 +2727,43 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
    * @param fileName The image/video filename
    * @return The checkup ID extracted from the filename, or null if not found or invalid format
    */
+  /**
+   * Returns the image folder for a checkup, or null if the ID is not a plain number.
+   * Checkup IDs come from the client, so they must never be used as a path as-is.
+   */
+  private Path checkupImageDir(String checkupId) {
+      if (checkupId == null) {
+          return null;
+      }
+      String id = checkupId.trim();
+      if (!id.matches("\\d{1,18}")) {
+          return null;
+      }
+      return Paths.get(Server.imageDbPath, id);
+  }
+
+  /**
+   * Returns the file with the given name directly inside the folder, or null if the name is
+   * not a plain file name (it contains a path separator, a drive or stream colon, or is "." or "..").
+   */
+  private Path fileInDir(Path dir, String fileName) {
+      if (dir == null || fileName == null || fileName.isBlank()) {
+          return null;
+      }
+      if (fileName.contains("/") || fileName.contains("\\") || fileName.contains(":")
+              || fileName.indexOf('\0') >= 0 || fileName.equals(".") || fileName.equals("..")) {
+          return null;
+      }
+      Path base = dir.toAbsolutePath().normalize();
+      Path target;
+      try {
+          target = base.resolve(fileName).normalize();
+      } catch (java.nio.file.InvalidPathException e) {
+          return null;
+      }
+      return base.equals(target.getParent()) ? target : null;
+  }
+
   private String extractCheckupIdFromFilename(String fileName) {
       if (fileName == null || fileName.isEmpty()) {
           return null;
@@ -2775,7 +2826,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       ServerDashboard.getInstance().addLog("New client connected: Session " + SessionId);
       ServerDashboard.incrementClients();
 
-      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse());
+      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse(Protocol.VERSION));
     } else {
       super.userEventTriggered(ctx, evt);
     }
@@ -3224,7 +3275,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 String checkupType = rs.getString("checkup_type");
                 String conclusion = rs.getString("conclusion");
                 String reCheckupDate = rs.getString("reCheckupDate");
-                String cccdDdcn = rs.getString("cccd_ddcn");
+                String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                 String heartBeat = rs.getString("heart_beat");
                 String bloodPressure = rs.getString("blood_pressure");
                 String driveUrl = rs.getString("drive_url");
@@ -3280,12 +3331,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             }
         }
 
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-            UserUtil.sendPacket(sessionId, new GetCheckUpQueueUpdateResponse(resultArray, shift));
-            UserUtil.sendPacket(sessionId, new TodayPatientCountResponse(totalPatientsToday));
-            UserUtil.sendPacket(sessionId, new RecheckCountResponse(totalRecheckToday));
-        }
+        UserUtil.broadcastToAuthenticated(new GetCheckUpQueueUpdateResponse(resultArray, shift));
+        UserUtil.broadcastToAuthenticated(new TodayPatientCountResponse(totalPatientsToday));
+        UserUtil.broadcastToAuthenticated(new RecheckCountResponse(totalRecheckToday));
         log.debug("send checkup queue update response to all clients");
         log.debug("send today patient count response to all clients");
         log.debug("send recheck count response to all clients");
