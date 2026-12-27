@@ -163,6 +163,9 @@ class DurabilityTest extends ServerTestBase {
                 AddCheckupResponse.class);
             assertTrue(c.isSuccess(), c.getError());
             numbers.add(c.getQueueNumber());
+            // Every check-in sends the whole queue to all stations. Without a pause a fast machine makes
+            // over 1000 of them here, and the server then needs minutes to send everything.
+            Thread.sleep(100);
           }
           return null;
         }));
