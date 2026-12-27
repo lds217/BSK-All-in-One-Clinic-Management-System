@@ -10,9 +10,13 @@ permissions:
 
 jobs:
   qa:
-    name: Server tests
+    name: Server tests (group ${{ matrix.group }})
     runs-on: windows-latest # same system as the clinic PCs; the server dashboard also needs a desktop
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show the result of every group
+      matrix:
+        group: [1, 2, 3, 4] # the groups in qa/run-tests.sh, each on its own machine
     defaults:
       run:
         shell: bash
@@ -26,19 +30,22 @@ jobs:
           cache: maven
           cache-dependency-path: qa/pom.xml
 
-      # One small test class first, so Maven has downloaded everything before run-tests.sh
-      # starts several Maven processes that share the same download folder.
-      - name: Download dependencies
-        run: mvn -B -ntp -q -f qa/pom.xml test -Dqa.run=warmup -Dtest=TransactionTest
+      - name: Run the tests
+        run: bash qa/run-tests.sh ${{ matrix.group }}
 
-      - name: Run all tests
-        run: bash qa/run-tests.sh
+      - name: Show the failed tests on the run page
+        if: failure()
+        run: |
+          text=$(grep -ahE '^\[ERROR\]   |COMPILATION|BUILD ERROR' qa/target/*.log | cut -c1-600 | head -30 || true)
+          text=${text:-No test result found; see the log of the previous step.}
+          text=${text//'%'/'%25'}; text=${text//$'\r'/}; text=${text//$'\n'/'%0A'}
+          echo "::error title=Failed tests::$text"
 
       - name: Keep the logs of a failed run
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-logs
+          name: test-logs-${{ matrix.group }}
           path: |
             qa/target/*.log
             qa/target/surefire-reports-*/
