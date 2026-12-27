@@ -1,0 +1,140 @@
+package BsK.qa;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import BsK.common.packet.Packet;
+import BsK.common.packet.req.*;
+import BsK.common.packet.res.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class DeleteAndImageTest extends ServerTestBase {
+
+  @Test
+  @DisplayName("deleting a visit removes its rows and images")
+  void deleteRemovesEverything() throws Exception {
+    TestClient admin = admin();
+    int patient = TestServer.addPatient("P", "0900000001");
+    int checkup = TestServer.addCheckup(patient);
+    Path image = image(checkup);
+    assertTrue(admin.request(new DeleteCheckupRequest(checkup, 0), DeleteCheckupResponse.class).isSuccess());
+    assertFalse(Files.exists(image));
+    assertEquals(0, TestServer.count("SELECT (SELECT COUNT(*) FROM Checkup)+(SELECT COUNT(*) FROM MedicineOrder)"));
+  }
+
+  @Test
+  @DisplayName("if deleting a visit fails, its images must still be there")
+  void failedDeleteKeepsImages() throws Exception {
+    TestClient admin = admin();
+    int patient = TestServer.addPatient("P", "0900000001");
+    int checkup = TestServer.addCheckup(patient);
+    Path image = image(checkup);
+    deleteDuringOtherWrite(admin, checkup);
+    boolean visitExists = TestServer.count("SELECT COUNT(*) FROM Checkup WHERE checkup_id=?", checkup) == 1;
+    assertEquals(visitExists, Files.exists(image),
+        "visit still in database: " + visitExists + ", images on disk: " + Files.exists(image));
+  }
+
+  @Test
+  @DisplayName("deleting a visit must wait for another station's save, not fail")
+  void deleteWaitsForOtherWriter() throws Exception {
+    TestClient admin = admin();
+    int patient = TestServer.addPatient("P", "0900000001");
+    int checkup = TestServer.addCheckup(patient);
+    Packet reply = deleteDuringOtherWrite(admin, checkup);
+    assertInstanceOf(DeleteCheckupResponse.class, reply, "Delete refused: " + reply);
+  }
+
+  @Test
+  @DisplayName("two different images with the same name must not silently replace each other")
+  void sameImageNameTogether() throws Exception {
+    // Names are IMG_<visit>_<yyyyMMdd_HHmmss>.jpg, with or without milliseconds.
+    List<TestClient> stations = users(2);
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    String name = "IMG_" + checkup + "_20260101_080000.jpg";
+    sendTogether(stations, i -> new UploadCheckupImageRequest("" + checkup, new byte[] {(byte) i, 1, 2}, name));
+    int accepted = 0;
+    for (TestClient s : stations) {
+      accepted += s.require(UploadCheckupImageResponse.class).isSuccess() ? 1 : 0;
+    }
+    try (var files = Files.list(Path.of("img_db", "" + checkup))) {
+      assertEquals(accepted, files.count(), "images on disk, after " + accepted + " uploads were confirmed");
+    }
+  }
+
+  @Test
+  @DisplayName("free name is kept, a repeated upload adds nothing, other content gets a suffix")
+  void imageNameRules() throws Exception {
+    TestClient station = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    Path dir = Path.of("img_db", "" + checkup);
+    String base = "IMG_" + checkup + "_20260101_080000";
+    byte[][] uploads = {{1, 1}, {1, 1}, {2, 2}, {3, 3, 3}, {2, 2}};
+    for (byte[] data : uploads) {
+      UploadCheckupImageResponse reply = station.request(
+          new UploadCheckupImageRequest("" + checkup, data, base + ".jpg"), UploadCheckupImageResponse.class);
+      assertTrue(reply.isSuccess(), reply.getMessage());
+      assertEquals(base + ".jpg", reply.getFileName(), "the reply must keep the client's name");
+    }
+    try (var files = Files.list(dir)) {
+      assertEquals(List.of(base + ".jpg", base + "_2.jpg", base + "_3.jpg"),
+          files.map(f -> f.getFileName().toString()).sorted().toList());
+    }
+    assertArrayEquals(uploads[0], Files.readAllBytes(dir.resolve(base + ".jpg")));
+    assertArrayEquals(uploads[2], Files.readAllBytes(dir.resolve(base + "_2.jpg")));
+    assertArrayEquals(uploads[3], Files.readAllBytes(dir.resolve(base + "_3.jpg")));
+  }
+
+  @Test
+  @DisplayName("an SQL error in the last step of a delete leaves all rows and images")
+  void sqlErrorKeepsRowsAndImages() throws Exception {
+    TestClient admin = admin();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    Path image = image(checkup);
+    String rows = "SELECT (SELECT COUNT(*) FROM Checkup)+(SELECT COUNT(*) FROM MedicineOrder)"
+        + "+(SELECT COUNT(*) FROM OrderItem)+(SELECT COUNT(*) FROM CheckupService)";
+    int before = TestServer.count(rows);
+    try (var c = TestServer.open(); var s = c.createStatement()) {
+      s.execute("CREATE TRIGGER qa_no_delete BEFORE DELETE ON Checkup BEGIN SELECT RAISE(ABORT, 'qa'); END");
+      try {
+        admin.request(new DeleteCheckupRequest(checkup, 0), ErrorResponse.class);
+      } finally {
+        s.execute("DROP TRIGGER qa_no_delete");
+      }
+    }
+    assertEquals(before, TestServer.count(rows));
+    assertTrue(Files.exists(image));
+  }
+
+  private static Path image(int checkup) throws Exception {
+    Path image = Path.of("img_db", "" + checkup, "IMG_" + checkup + "_20260101_070000.jpg");
+    Files.createDirectories(image.getParent());
+    return Files.write(image, new byte[] {1, 2, 3});
+  }
+
+  /** Returns DeleteCheckupResponse on success, ErrorResponse on failure. */
+  private static Packet deleteDuringOtherWrite(TestClient admin, int checkup) throws Exception {
+    try (var other = new TestServer.OtherWriter()) {
+      admin.send(new DeleteCheckupRequest(checkup, 0));
+      Thread.sleep(OTHER_WRITE_MS);
+    }
+    TestServer.awaitIdle();
+    DeleteCheckupResponse ok = admin.await(DeleteCheckupResponse.class, java.time.Duration.ofSeconds(1));
+    return ok != null ? ok : admin.require(ErrorResponse.class);
+  }
+
+  @org.junit.jupiter.api.BeforeEach
+  void removeImages() throws Exception {
+    Path root = Path.of("img_db");
+    if (Files.exists(root)) {
+      try (var walk = Files.walk(root)) {
+        for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+          Files.delete(p);
+        }
+      }
+    }
+  }
+}
