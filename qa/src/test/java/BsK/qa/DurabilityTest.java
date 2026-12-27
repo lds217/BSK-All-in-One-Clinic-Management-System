@@ -81,7 +81,7 @@ class DurabilityTest extends ServerTestBase {
         stations.add(Thread.startVirtualThread(() -> {
           try {
             for (int i = 0; ; i++) {
-              var p = client.request(new AddPatientRequest("P", "QA", 0L, "09" + station + (1000000 + i), "", "Nam", null),
+              var p = client.request(new AddPatientRequest("P" + station + "x" + i, "QA", 0L, "09" + station + (1000000 + i), "", "Nam", null),
                   AddPatientResponse.class);
               confirmedPatients.add(p.getPatientId());
               var c = client.request(new AddCheckupRequest(p.getPatientId(), 1, 2, "Khám", "CHỜ KHÁM", -1, 0),
@@ -123,7 +123,7 @@ class DurabilityTest extends ServerTestBase {
     TestClient desk = user();
     assertTrue(DatabaseManager.checkpointWAL("TRUNCATE"));
     for (int i = 0; i < 20; i++) {
-      assertTrue(desk.request(new AddPatientRequest("P", "QA", 0L, "093000000" + i, "", "Nam", null),
+      assertTrue(desk.request(new AddPatientRequest("P" + i, "QA", 0L, "093000000" + i, "", "Nam", null),
           AddPatientResponse.class).isSuccess());
     }
     long walBytes = Files.size(Path.of("database/BSK.db-wal"));
@@ -155,7 +155,7 @@ class DurabilityTest extends ServerTestBase {
         TestClient client = user();
         stations.add(threads.submit(() -> {
           for (int i = 0; !stop.get(); i++) {
-            var p = client.request(new AddPatientRequest("P", "QA", 0L, "09" + station + (1000000 + i), "", "Nam", null),
+            var p = client.request(new AddPatientRequest("P" + station + "x" + i, "QA", 0L, "09" + station + (1000000 + i), "", "Nam", null),
                 AddPatientResponse.class);
             assertTrue(p.isSuccess(), p.getMessage());
             patients.add(p.getPatientId());

@@ -40,6 +40,9 @@
                             <includes>
                                 <include>BsK/server/**</include>
                                 <include>BsK/common/**</include>
+                                <!-- Client classes that can be tested without the whole client -->
+                                <include>BsK/client/ui/component/DataDialog/NameSearchSync.java</include>
+                                <include>BsK/client/ui/component/common/AddDialog/DuplicatePatientPrompt.java</include>
                             </includes>
                             <excludes>
                                 <exclude>BsK/server/test/**</exclude>
