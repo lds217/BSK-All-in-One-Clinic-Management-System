@@ -43,6 +43,8 @@ public class AddDialog extends JDialog {
     private JTextField customerAddressField;
     private JDatePickerImpl dobPicker;
     private int autoSelectPatientId = -1;
+    /** The last patient sent to the server, in case it asks what to do about a duplicate. */
+    private AddPatientRequest lastAddPatientRequest;
 
     // --- Right Panel (Search & Table) ---
     private JTextField searchNameField; // Dedicated search field
@@ -877,7 +879,7 @@ public class AddDialog extends JDialog {
             try {
                 Date date = dateFormat.parse(dateText);
                 long timestamp = date.getTime(); // This converts the Date to milliseconds since epoch (long)
-                NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new AddPatientRequest(firstName, lastNameStr, timestamp,
+                sendAddPatientRequest(new AddPatientRequest(firstName, lastNameStr, timestamp,
                         patientPhone, address, patientGender, cccd));
             } catch (ParseException pe) {
                 pe.printStackTrace();
@@ -1144,13 +1146,20 @@ private void setupDebounceSearch() {
         addPatientButton.setEnabled(false); // Disable add patient button when a patient is selected
     }
 
+    private void sendAddPatientRequest(AddPatientRequest request) {
+        lastAddPatientRequest = request;
+        addPatientButton.setEnabled(false); // A second click would ask about the patient just added
+        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
+    }
+
     private void handleAddPatientResponse(AddPatientResponse response) {
         log.info("Received AddPatientResponse");
         
         // This entire block of logic will now be executed on the Swing EDT
         SwingUtilities.invokeLater(() -> {
             if (response.isSuccess()) {
-                JOptionPane.showMessageDialog(this, "Thêm bệnh nhân thành công");
+                JOptionPane.showMessageDialog(this, response.isUpdated()
+                        ? "Đã cập nhật thông tin bệnh nhân" : "Thêm bệnh nhân thành công");
     
                 // Now that the JOptionPane is closed, the connection is still alive.
                 // This packet will be sent successfully.
@@ -1162,9 +1171,22 @@ private void setupDebounceSearch() {
                 final int newPatientId = response.getPatientId();
                 autoSelectPatientId = newPatientId;
                 // Refresh the patient list in the dialog
-                sendGetRecentPatientRequest();
+                if (response.isUpdated()) {
+                    // An older patient is usually not among the latest ones, so look for exactly this one
+                    sendPatientSearchRequest(null, lastAddPatientRequest.getPatientPhone(), String.valueOf(newPatientId), 1);
+                } else {
+                    sendGetRecentPatientRequest();
+                }
     
+            } else if (response.getMatches() != null && !response.getMatches().isEmpty()) {
+                AddPatientRequest decided = DuplicatePatientPrompt.ask(this, lastAddPatientRequest, response.getMatches());
+                if (decided != null) {
+                    sendAddPatientRequest(decided);
+                } else {
+                    addPatientButton.setEnabled(true);
+                }
             } else {
+                addPatientButton.setEnabled(true);
                 JOptionPane.showMessageDialog(this, response.getMessage(), "Không thể thêm bệnh nhân", JOptionPane.WARNING_MESSAGE);
             }
         });

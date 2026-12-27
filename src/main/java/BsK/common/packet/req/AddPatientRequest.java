@@ -16,4 +16,14 @@ public class AddPatientRequest implements Packet {
     private String patientAddress;
     private String patientGender;
     private String patientCccdDdcn;
+    /** The existing patient whose data must be replaced, or 0 to add a new one. */
+    private int overwritePatientId;
+    /** Add the patient although another one has the same name and birth year. */
+    private boolean createAnyway;
+
+    public AddPatientRequest(String patientFirstName, String patientLastName, long patientDob, String patientPhone,
+                             String patientAddress, String patientGender, String patientCccdDdcn) {
+        this(patientFirstName, patientLastName, patientDob, patientPhone, patientAddress, patientGender,
+                patientCccdDdcn, 0, false);
+    }
 }

@@ -14,6 +14,7 @@ import BsK.server.Server;
 import BsK.server.ServerDashboard;
 import BsK.server.network.manager.SessionManager;
 import BsK.server.network.util.UserUtil;
+import BsK.server.service.PatientRegistration;
 import BsK.server.network.entity.Role;
 import BsK.server.network.entity.User;
 import BsK.server.security.PasswordHasher;
@@ -613,51 +614,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       if (packet instanceof AddPatientRequest addPatientRequest) {
         log.debug("Received AddPatientRequest");
         
-        String sql = "INSERT INTO Customer (customer_last_name, customer_first_name, customer_dob, customer_number, customer_address, customer_gender, cccd_ddcn) VALUES (?, ?, ?, ?, ?, ?, ?)";
-        
         try {
-            // Kiểm tra số điện thoại và thêm bệnh nhân trong cùng một transaction,
+            // Kiểm tra trùng và lưu bệnh nhân trong cùng một transaction,
             // để hai máy đăng ký cùng lúc không tạo ra hai bệnh nhân trùng nhau.
-            AddPatientResponse response = DatabaseManager.inWriteTransaction(conn -> {
-                // Kiểm tra bệnh nhân đã tồn tại theo số điện thoại
-                String checkPhoneSql = "SELECT customer_last_name, customer_first_name FROM Customer WHERE customer_number = ?";
-                try (PreparedStatement checkStatement = conn.prepareStatement(checkPhoneSql)) {
-                    checkStatement.setString(1, addPatientRequest.getPatientPhone());
-                    try (ResultSet existingPatient = checkStatement.executeQuery()) {
-                        if (existingPatient.next()) {
-                            String existingName = (existingPatient.getString(1) + " " + existingPatient.getString(2)).trim();
-                            log.info("Duplicate phone number detected while adding a patient");
-                            return new AddPatientResponse(false, -1,
-                                    "Bệnh nhân đã tồn tại! Số điện thoại " + addPatientRequest.getPatientPhone()
-                                            + " đã được đăng ký cho bệnh nhân: " + existingName);
-                        }
-                    }
-                }
-
-                try (PreparedStatement preparedStatement = conn.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
-                    preparedStatement.setString(1, addPatientRequest.getPatientLastName());
-                    preparedStatement.setString(2, addPatientRequest.getPatientFirstName());
-                    preparedStatement.setLong(3, addPatientRequest.getPatientDob());
-                    preparedStatement.setString(4, addPatientRequest.getPatientPhone());
-                    preparedStatement.setString(5, addPatientRequest.getPatientAddress());
-                    preparedStatement.setString(6, addPatientRequest.getPatientGender());
-                    preparedStatement.setString(7, CccdUtils.normalize(addPatientRequest.getPatientCccdDdcn()));
-                    preparedStatement.executeUpdate();
-
-                    // Lấy customerId vừa được tạo ra
-                    try (ResultSet generatedKeys = preparedStatement.getGeneratedKeys()) {
-                        if (!generatedKeys.next()) {
-                            // Nếu không lấy được ID, ném lỗi để kích hoạt rollback
-                            throw new SQLException("Creating patient failed, no ID obtained.");
-                        }
-                        return new AddPatientResponse(true, generatedKeys.getInt(1), "Thêm bệnh nhân thành công");
-                    }
-                }
-            });
+            AddPatientResponse response = DatabaseManager.inWriteTransaction(
+                    conn -> PatientRegistration.register(conn, addPatientRequest));
 
             // Đã commit: gửi phản hồi và thực hiện các tác vụ bất đồng bộ
             UserUtil.sendPacket(currentUser.getSessionId(), response);
-            if (response.isSuccess()) {
+            if (response.isUpdated()) {
+                log.info("Patient {} was updated instead of added again", response.getPatientId());
+                broadcastQueuesOfPatient(response.getPatientId());
+            } else if (response.isSuccess()) {
                 createPatientGoogleDriveFolderAsync(response.getPatientId(), addPatientRequest.getPatientLastName(), addPatientRequest.getPatientFirstName());
             }
         } catch (java.sql.SQLTransientConnectionException e) {
@@ -3339,6 +3307,23 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         try (ResultSet rs = stmt.executeQuery()) {
             return rs.next();
         }
+    }
+  }
+
+  /** Sends every queue of today that the patient is in, so that all stations show the new data. */
+  private void broadcastQueuesOfPatient(int patientId) {
+    String sql = "SELECT DISTINCT shift FROM Checkup WHERE customer_id = ? "
+        + "AND date(checkup_date / 1000, 'unixepoch', '+7 hours') = date('now', '+7 hours')";
+    try (Connection conn = DatabaseManager.getConnection();
+         PreparedStatement stmt = conn.prepareStatement(sql)) {
+        stmt.setInt(1, patientId);
+        try (ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                broadcastQueueUpdate(rs.getInt(1));
+            }
+        }
+    } catch (SQLException e) {
+        log.error("Could not refresh the queue after updating patient {}", patientId, e);
     }
   }
 

@@ -500,6 +500,8 @@ public class MedicineManagementPanel extends JPanel {
             @Override public void changedUpdate(DocumentEvent e) { filterMedicineTable(); }
         });
 
+        NameSearchSync.install(medicineNameField, medicineSearchField, () -> selectedMedicineId == null);
+
         listPanel.add(searchPanel, BorderLayout.NORTH);
         listPanel.add(new JScrollPane(medicineTable), BorderLayout.CENTER);
 

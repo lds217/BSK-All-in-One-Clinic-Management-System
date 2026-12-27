@@ -284,6 +284,8 @@ public class ServiceManagementPanel extends JPanel {
             @Override public void changedUpdate(DocumentEvent e) { filterServiceTable(); }
         });
 
+        NameSearchSync.install(serviceNameField, serviceSearchField, () -> selectedServiceId == null);
+
         listPanel.add(searchPanel, BorderLayout.NORTH);
         listPanel.add(new JScrollPane(serviceTable), BorderLayout.CENTER);
 

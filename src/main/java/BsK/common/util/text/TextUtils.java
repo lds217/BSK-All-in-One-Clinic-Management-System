@@ -32,6 +32,19 @@ public final class TextUtils {
     }
 
     /**
+     * Returns a form of a name for finding the same person: accents, upper/lower case and extra spaces
+     * do not matter ("NGUYỄN  Thị Đào" and "nguyen thi dao" are equal). Different names can share it
+     * ("Hồng" and "Hống"), so use it to ask, never to decide.
+     */
+    public static String nameKey(String name) {
+        if (name == null) {
+            return "";
+        }
+        return removeAccents(name).toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[\\s\\p{Z}]+", " ").trim();
+    }
+
+    /**
      * Converts Vietnamese patient name to English format suitable for file/folder names.
      * Removes accents, special characters, and formats for use in Google Drive folder names.
      *
