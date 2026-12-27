@@ -1,5 +1,6 @@
 package BsK.client.ui.component.LoginPage;
 
+import BsK.client.ui.component.common.Assets;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.ui.component.MainFrame;
@@ -7,6 +8,7 @@ import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.common.packet.req.ClinicInfoRequest;
 import BsK.common.packet.req.GetDoctorGeneralInfo;
 import BsK.common.packet.req.GetProvinceRequest;
+import BsK.common.Protocol;
 import BsK.common.packet.req.LoginRequest;
 import BsK.common.packet.res.ErrorResponse;
 import BsK.common.packet.res.LoginSuccessResponse;
@@ -27,8 +29,7 @@ public class LoginPage extends JPanel {
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
                 Graphics2D g2d = (Graphics2D) g;
-                ImageIcon icon = new ImageIcon("src/main/java/BsK/client/ui/assets/img/landingpagebg.jpeg");
-                Image image = icon.getImage();
+                Image image = Assets.background();
                 g2d.drawImage(image, 0, 0, getWidth(), getHeight(), this);
                 Color tint = new Color(0, 0, 0, 100); // Black tint with transparency
                 g2d.setColor(tint);
@@ -143,7 +144,7 @@ public class LoginPage extends JPanel {
             String password = new String(passwordChars);
             String username = loginField.getText();
             int shift = shiftComboBox.getSelectedIndex() - 1;
-            var loginRequest = new LoginRequest(username, password, shift);
+            var loginRequest = new LoginRequest(username, password, shift, Protocol.VERSION);
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), loginRequest);
         });
 

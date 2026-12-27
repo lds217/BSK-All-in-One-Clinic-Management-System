@@ -1,5 +1,6 @@
 package BsK.client.ui.component.CheckUpPage;
 
+import BsK.client.ui.component.common.Assets;
 import java.awt.Desktop;
 
 import BsK.client.LocalStorage;
@@ -547,9 +548,7 @@ public class CheckUpPage extends JPanel {
 
         // Load and set the icon
         try {
-            String iconPath = "src/main/java/BsK/client/ui/assets/icon/google-drive.png";
-            ImageIcon driveIcon = new ImageIcon(new ImageIcon(iconPath).getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH));
-            driveButton.setIcon(driveIcon);
+            driveButton.setIcon(Assets.icon("google-drive.png", 20));
         } catch (Exception e) {
             log.error("Failed to load Google Drive icon", e);
         }
@@ -1020,8 +1019,8 @@ public class CheckUpPage extends JPanel {
         tabbedPane.setForeground(new Color(63, 81, 181));
         
         // Add tabs with icons
-        ImageIcon patientIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/user.png");
-        ImageIcon checkupIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/health-check.png");
+        ImageIcon patientIcon = Assets.icon("user.png");
+        ImageIcon checkupIcon = Assets.icon("health-check.png");
         
         // Scale icons if needed
         if (patientIcon.getIconWidth() > 20) {
@@ -1781,22 +1780,17 @@ public class CheckUpPage extends JPanel {
     private JButton createActionButton(String iconName, String text, Color bgColor) {
         JButton button = new JButton(text);
         try {
-            String iconPath = "src/main/java/BsK/client/ui/assets/icon/" + iconName + ".png";
-            File iconFile = new File(iconPath);
-            if (!iconFile.exists()) {
-                 log.warn("Icon not found for button: {}, path: {}", iconName, iconPath);
+            ImageIcon icon = Assets.icon(iconName + ".png", 24);
+            if (icon == null) {
                  // Create a placeholder icon if the file is missing
                  BufferedImage placeholder = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
                  Graphics2D g = placeholder.createGraphics();
                  g.setPaint(Color.GRAY);
                  g.fillRect(0, 0, 24, 24);
                  g.dispose();
-                 button.setIcon(new ImageIcon(placeholder));
-            } else {
-                 ImageIcon icon = new ImageIcon(iconPath);
-                 Image scaledImg = icon.getImage().getScaledInstance(24, 24, Image.SCALE_SMOOTH);
-                 button.setIcon(new ImageIcon(scaledImg));
+                 icon = new ImageIcon(placeholder);
             }
+            button.setIcon(icon);
         } catch (Exception e) {
             log.error("Failed to load icon for button: {}", iconName, e);
         }
@@ -2973,17 +2967,17 @@ public class CheckUpPage extends JPanel {
         buttonPanel.setOpaque(false);
         
         takePictureButton = new JButton("<html>Chụp ảnh <font color='red'><b>(F5)</b></font></html>");
-        takePictureButton.setIcon(new ImageIcon("src/main/java/BsK/client/ui/assets/icon/camera.png"));
+        takePictureButton.setIcon(Assets.icon("camera.png"));
         takePictureButton.addActionListener(e -> handleTakePicture());
         takePictureButton.setEnabled(false);
         
         recordVideoButton = new JButton("<html>Quay video <font color='red'><b>(F6)</b></font></html>");
-        recordVideoButton.setIcon(new ImageIcon("src/main/java/BsK/client/ui/assets/icon/video-camera.png"));
+        recordVideoButton.setIcon(Assets.icon("video-camera.png"));
         recordVideoButton.addActionListener(e -> handleRecordVideo());
         recordVideoButton.setEnabled(false);
 
         openFolderButton = new JButton("Mở thư mục ảnh");
-        openFolderButton.setIcon(new ImageIcon("src/main/java/BsK/client/ui/assets/icon/folder.png"));
+        openFolderButton.setIcon(Assets.icon("folder.png"));
         openFolderButton.setEnabled(false); // Initially disabled
         openFolderButton.addActionListener(e -> {
             if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
@@ -3024,9 +3018,7 @@ public class CheckUpPage extends JPanel {
     // Helper method to load and scale the reload icon
     private ImageIcon getReloadIcon() {
         try {
-            ImageIcon reloadIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/reload.png");
-            Image scaledImage = reloadIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH);
-            return new ImageIcon(scaledImage);
+            return Assets.icon("reload.png", 16);
         } catch (Exception e) {
             log.debug("Could not load reload icon: {}", e.getMessage());
             return null;
@@ -4571,7 +4563,7 @@ public class CheckUpPage extends JPanel {
         public QueueManagementPage() {
             super(mainFrame, "Danh sách chờ khám", true); // Set as modal dialog
             
-            setIconImage(new ImageIcon("src/main/java/BsK/client/ui/assets/icon/database.png").getImage());
+            setIconImage(Assets.icon("database.png").getImage());
             setSize(1200, 700); // Increased size to accommodate filters and new column
             setLayout(new BorderLayout());
             

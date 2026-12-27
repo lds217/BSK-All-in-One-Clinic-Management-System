@@ -1,5 +1,6 @@
 package BsK.client.ui.component.DataDialog;
 
+import BsK.client.ui.component.common.Assets;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
@@ -728,15 +729,13 @@ public class DataDialog extends JDialog {
             setLayout(new FlowLayout(FlowLayout.CENTER, 5, 2));
 
             // Edit Button
-            ImageIcon editIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/edit.png");
-            editIcon.setImage(editIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH));
+            ImageIcon editIcon = Assets.icon("edit.png", 16);
             editButton = new JButton(editIcon);
             editButton.setPreferredSize(new Dimension(30, 25));
             editButton.setToolTipText("Sửa");
 
             // Delete Button
-            ImageIcon deleteIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/delete.png");
-            deleteIcon.setImage(deleteIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH));
+            ImageIcon deleteIcon = Assets.icon("delete.png", 16);
             deleteButton = new JButton(deleteIcon);
             deleteButton.setPreferredSize(new Dimension(30, 25));
             deleteButton.setToolTipText("Xóa");
@@ -766,15 +765,13 @@ public class DataDialog extends JDialog {
             panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 5, 2));
 
             // Edit Button Setup
-            ImageIcon editIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/edit.png");
-            editIcon.setImage(editIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH));
+            ImageIcon editIcon = Assets.icon("edit.png", 16);
             editButton = new JButton(editIcon);
             editButton.setPreferredSize(new Dimension(30, 25));
             editButton.setToolTipText("Sửa");
 
             // Delete Button Setup
-            ImageIcon deleteIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/delete.png");
-            deleteIcon.setImage(deleteIcon.getImage().getScaledInstance(16, 16, Image.SCALE_SMOOTH));
+            ImageIcon deleteIcon = Assets.icon("delete.png", 16);
             deleteButton = new JButton(deleteIcon);
             deleteButton.setPreferredSize(new Dimension(30, 25));
             deleteButton.setToolTipText("Xóa");

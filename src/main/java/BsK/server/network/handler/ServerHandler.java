@@ -6,6 +6,7 @@ import BsK.common.packet.PacketSerializer;
 import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
 import BsK.common.Error;
+import BsK.common.Protocol;
 import BsK.common.entity.Status;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
@@ -78,6 +79,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     if (packet instanceof LoginRequest loginRequest) {
       log.debug("Received login request: {}", loginRequest.getUsername());
       var user = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
+
+      // Checked again here because clients from before the version check ignore the handshake.
+      if (!Protocol.isCompatible(loginRequest.getProtocolVersion())) {
+        log.warn("Refused login from session {}: client protocol {}, server protocol {}",
+            user.getSessionId(), loginRequest.getProtocolVersion(), Protocol.VERSION);
+        ServerDashboard.getInstance().addLog("Từ chối đăng nhập từ " + ctx.channel().remoteAddress()
+            + ": phiên bản máy trạm không khớp với máy chủ. Hãy cập nhật BSK.");
+        // Old clients cannot read a new error code, so an existing one is used.
+        UserUtil.sendPacket(user.getSessionId(), new ErrorResponse(Error.UNKNOWN));
+        return;
+      }
+
       user.authenticate(loginRequest.getUsername(), loginRequest.getPassword());
 
       if (user.isAuthenticated()) {
@@ -170,7 +183,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String checkupType = rs.getString("checkup_type");
                     String conclusion = rs.getString("conclusion");
                     String reCheckupDate = rs.getString("reCheckupDate");
-                    String cccdDdcn = rs.getString("cccd_ddcn");
+                    String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                     String heartBeat = rs.getString("heart_beat");
                     String bloodPressure = rs.getString("blood_pressure");
                     String driveUrl = rs.getString("drive_url");
@@ -486,7 +499,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String customerNumber = rs.getString("customer_number");
                         String customerAddress = rs.getString("customer_address");
                         String customerGender = rs.getString("customer_gender");
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         
                         // No additional Java filtering - SQL wildcards handle everything
                         // "v_" matches "võ", "ve", "va", etc. - all are valid matches
@@ -499,7 +512,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     String[] resultString = resultList.toArray(new String[0]);
                     String[][] resultArray = new String[resultString.length][];
                     for (int i = 0; i < resultString.length; i++) {
-                        resultArray[i] = resultString[i].split("\\|");
+                        // -1 keeps the last column (CCCD) when it is blank
+                        resultArray[i] = resultString[i].split("\\|", -1);
                     }
                     
                     // Update total count based on actual filtered results
@@ -783,10 +797,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(true, "Thêm bệnh nhân thành công", queueNumber));
                 broadcastQueueUpdate(shift);
                 if (shouldBroadcastCounter) { // Nếu STT không chỉ định, thì không cần gửi cho các client
-                    int maxCurId = SessionManager.getMaxSessionId();
-                    for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-                        UserUtil.sendPacket(sessionId, new SetCounterResponse(queueNumber, shift));
-                    }
+                    UserUtil.broadcastToAuthenticated(new SetCounterResponse(queueNumber, shift));
                 }
                 // Tạo thư mục Google Drive bất đồng bộ
                 createCheckupGoogleDriveFolderAsync(generatedCheckupId, addCheckupRequest.getCustomerId());
@@ -839,10 +850,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     stmt.executeUpdate();
                 }
 
-                int maxCurId = SessionManager.getMaxSessionId();
-                for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-                    UserUtil.sendPacket(sessionId, new SetCounterResponse(newCounter, shift));
-                }
+                UserUtil.broadcastToAuthenticated(new SetCounterResponse(newCounter, shift));
             }
         } catch (SQLException e) {
             log.error("Error during SetCounterRequest.", e);
@@ -879,10 +887,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         Status status = callPatientRequest.getStatus();
         String queueNumber = callPatientRequest.getQueueNumber();
         // send to all clients with the queue number included
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-            UserUtil.sendPacket(sessionId, new CallPatientResponse(checkupId, roomId, queueNumber, status));
-        }
+        UserUtil.broadcastToAuthenticated(new CallPatientResponse(checkupId, roomId, queueNumber, status));
       }
 
       if (packet instanceof SaveCheckupRequest saveCheckupRequest) {
@@ -1714,10 +1719,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error fetching sender name for emergency, will use default.", e);
         }
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-          UserUtil.sendPacket(sessionId, new EmergencyResponse(senderName));
-        }
+        UserUtil.broadcastToAuthenticated(new EmergencyResponse(senderName));
       }
       if (packet instanceof GetCheckupDataRequest getCheckupDataRequest) {
         if (currentUser.getRole() != Role.ADMIN) {
@@ -1856,7 +1858,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String checkupType = rs.getString("checkup_type");
                         String conclusion = rs.getString("conclusion");
                         String reCheckupDate = String.valueOf(rs.getLong("reCheckupDate"));
-                        String cccdDdcn = rs.getString("cccd_ddcn");
+                        String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         String heartBeat = String.valueOf(rs.getInt("heart_beat"));
                         String bloodPressure = rs.getString("blood_pressure");
                         String driveUrl = rs.getString("drive_url");
@@ -1907,10 +1909,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       if (packet instanceof SimpleMessageRequest simpleMessageRequest) {
         log.debug("Received SimpleMessageRequest from {}", simpleMessageRequest.getSenderName());
         SimpleMessageResponse response = new SimpleMessageResponse(simpleMessageRequest.getSenderName(), simpleMessageRequest.getMessage());
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-          UserUtil.sendPacket(sessionId, response);
-        }
+        UserUtil.broadcastToAuthenticated(response);
         log.debug("Sent SimpleMessageResponse to all sessions");
       }
       if (packet instanceof AddMedicineRequest addMedicineRequest) {
@@ -2827,7 +2826,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       ServerDashboard.getInstance().addLog("New client connected: Session " + SessionId);
       ServerDashboard.incrementClients();
 
-      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse());
+      UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse(Protocol.VERSION));
     } else {
       super.userEventTriggered(ctx, evt);
     }
@@ -3276,7 +3275,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 String checkupType = rs.getString("checkup_type");
                 String conclusion = rs.getString("conclusion");
                 String reCheckupDate = rs.getString("reCheckupDate");
-                String cccdDdcn = rs.getString("cccd_ddcn");
+                String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                 String heartBeat = rs.getString("heart_beat");
                 String bloodPressure = rs.getString("blood_pressure");
                 String driveUrl = rs.getString("drive_url");
@@ -3332,12 +3331,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             }
         }
 
-        int maxCurId = SessionManager.getMaxSessionId();
-        for (int sessionId = 1; sessionId <= maxCurId; sessionId++) {
-            UserUtil.sendPacket(sessionId, new GetCheckUpQueueUpdateResponse(resultArray, shift));
-            UserUtil.sendPacket(sessionId, new TodayPatientCountResponse(totalPatientsToday));
-            UserUtil.sendPacket(sessionId, new RecheckCountResponse(totalRecheckToday));
-        }
+        UserUtil.broadcastToAuthenticated(new GetCheckUpQueueUpdateResponse(resultArray, shift));
+        UserUtil.broadcastToAuthenticated(new TodayPatientCountResponse(totalPatientsToday));
+        UserUtil.broadcastToAuthenticated(new RecheckCountResponse(totalRecheckToday));
         log.debug("send checkup queue update response to all clients");
         log.debug("send today patient count response to all clients");
         log.debug("send recheck count response to all clients");
