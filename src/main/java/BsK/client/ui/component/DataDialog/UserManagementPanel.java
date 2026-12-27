@@ -1,5 +1,6 @@
 package BsK.client.ui.component.DataDialog;
 
+import BsK.client.ui.component.common.Assets;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.common.entity.User;
@@ -173,9 +174,7 @@ public class UserManagementPanel extends JPanel {
 
         JButton viewPasswordButton = new JButton();
         try {
-            ImageIcon viewIcon = new ImageIcon("src/main/java/BsK/client/ui/assets/icon/view.png");
-            Image scaledImage = viewIcon.getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH);
-            viewPasswordButton.setIcon(new ImageIcon(scaledImage));
+            viewPasswordButton.setIcon(Assets.icon("view.png", 20));
         } catch (Exception e) {
             log.error("Could not load view icon", e);
             viewPasswordButton.setText("👁️"); // Fallback emoji

@@ -166,11 +166,7 @@ public class NavBar extends JPanel {
             label.setOpaque(false);
 
             try {
-                String iconPath = "src/main/java/BsK/client/ui/assets/icon/" + iconFileName;
-                ImageIcon originalIcon = new ImageIcon(iconPath);
-                Image scaledImage = originalIcon.getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH);
-                ImageIcon scaledIcon = new ImageIcon(scaledImage);
-                label.setIcon(scaledIcon);
+                label.setIcon(Assets.icon(iconFileName, 20));
             } catch (Exception e) {
                 System.err.println("Error loading icon: " + iconFileName + " for nav item: " + itemText);
                 e.printStackTrace();
@@ -516,10 +512,7 @@ public class NavBar extends JPanel {
         buttonLabel.setOpaque(false);
 
         try {
-            String iconPath = "src/main/java/BsK/client/ui/assets/icon/emergency.png";
-            ImageIcon originalIcon = new ImageIcon(iconPath);
-            Image scaledImage = originalIcon.getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH);
-            buttonLabel.setIcon(new ImageIcon(scaledImage));
+            buttonLabel.setIcon(Assets.icon("emergency.png", 20));
         } catch (Exception e) {
             System.err.println("Error loading icon: emergency.png. Using text fallback.");
             buttonLabel.setText("Khẩn cấp");
@@ -615,11 +608,7 @@ public class NavBar extends JPanel {
         buttonLabel.setBounds(0, 0, 55, 55); // Position the main icon
 
         try {
-            String iconPath = "src/main/java/BsK/client/ui/assets/icon/chat.png";
-            ImageIcon originalIcon = new ImageIcon(iconPath);
-            // Use a slightly smaller icon
-            Image scaledImage = originalIcon.getImage().getScaledInstance(24, 24, Image.SCALE_SMOOTH);
-            buttonLabel.setIcon(new ImageIcon(scaledImage));
+            buttonLabel.setIcon(Assets.icon("chat.png", 24)); // Use a slightly smaller icon
         } catch (Exception e) {
             log.error("Error loading icon: chat.png. Using text fallback.");
             buttonLabel.setText("Msg"); // Fallback text if icon fails

@@ -135,7 +135,7 @@ Most of these can also be changed from the client's **Cài đặt** (Settings) d
 
 ### 3. Run: server first, then client
 
-Run both from the **repository root**. Paths such as `database/`, `config/` and the UI icons under `src/main/java/BsK/client/ui/assets/` are resolved relative to the working directory.
+Run both from the **repository root**. Paths such as `database/` and `config/` are resolved relative to the working directory. UI images live in `src/main/resources/assets/` and are loaded from inside `bsk.jar`.
 
 From an IDE, use the included run configurations **BSK Server** and **BSK Client** (IntelliJ: `.idea/runConfigurations`, VS Code: `.vscode/launch.json`).
 
@@ -182,7 +182,7 @@ The report layouts live in `src/main/resources/print_forms/`:
 | `ultrasoundresult.jrxml` / `ultrasoundresult_potrait.jrxml` | Ultrasound result (landscape / portrait) |
 | `medserinvoice.jrxml` / `medserinvoice_A5.jrxml` | Medicine + service invoice (A4 / A5) |
 
-You can edit them with **Jaspersoft Studio**. The fonts (SVN-Arial, Times New Roman, Arial Narrow) are bundled as JasperReports font extensions so Vietnamese text renders correctly in PDFs.
+You can edit them with **Jaspersoft Studio**. Times New Roman is bundled as a JasperReports font extension so Vietnamese text renders correctly in PDFs.
 
 <p align="center"><img src="docs/screenshots/jasper-template-design.jpg" width="720" alt="Editing the invoice template in Jaspersoft Studio"></p>
 

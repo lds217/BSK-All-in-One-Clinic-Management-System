@@ -1,5 +1,6 @@
 package BsK.client.ui.component.RegisterPage;
 
+import BsK.client.ui.component.common.Assets;
 import BsK.client.ui.component.MainFrame;
 
 import javax.swing.*;
@@ -17,8 +18,7 @@ public class RegisterPage extends JPanel {
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
                 Graphics2D g2d = (Graphics2D) g;
-                ImageIcon icon = new ImageIcon("src/main/java/BsK/client/ui/assets/img/landingpagebg.jpeg");
-                Image image = icon.getImage();
+                Image image = Assets.background();
                 g2d.drawImage(image, 0, 0, getWidth(), getHeight(), this);
                 Color tint = new Color(0, 0, 0, 100); // Black tint with transparency
                 g2d.setColor(tint);
