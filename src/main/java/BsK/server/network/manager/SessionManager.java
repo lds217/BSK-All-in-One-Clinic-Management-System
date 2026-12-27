@@ -64,14 +64,20 @@ public class SessionManager {
     return sessionId;
   }
 
-  public static void onUserDisconnect(Channel channel) {
+  /**
+   * Forgets a closed connection, logged in or not.
+   *
+   * @return the session that this call removed, or null if there was none (any more)
+   */
+  public static Integer onUserDisconnect(Channel channel) {
     String channelId = channel.id().asLongText();
-    var user = CHANNEL_TO_USER_MAP.get(channelId);
-    if(user != null && user.getUserId() != -1) {
-      int oldSessionId = CHANNEL_SESSION_ID_MAP.remove(channelId);
+    Integer oldSessionId = CHANNEL_SESSION_ID_MAP.remove(channelId);
+    if (oldSessionId != null) {
       SESSION_ID_MAP.remove(oldSessionId);
-      CHANNEL_TO_CONNECTION_MAP.remove(channelId);
     }
+    CHANNEL_TO_USER_MAP.remove(channelId);
+    CHANNEL_TO_CONNECTION_MAP.remove(channelId);
+    return oldSessionId;
   }
 
   public static void updateUserRole(String channelId, String role, int userId) {

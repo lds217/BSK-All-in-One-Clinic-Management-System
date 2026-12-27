@@ -367,11 +367,11 @@ public class Server {
     }
 
     /**
-     * Backs up the complete database set (BSK.db + WAL files) to Google Drive.
-     * Creates a timestamped folder and uploads all database files.
+     * Backs up the database to Google Drive.
+     * Creates a timestamped folder and uploads one complete snapshot as BSK.db.
      * 
-     * This method backs up ALL database files (BSK.db, BSK.db-wal, BSK.db-shm) 
-     * to prevent data loss from uncommitted WAL transactions.
+     * The snapshot includes the newest records that are still only in the WAL file,
+     * so no other database file is needed to restore it.
      * 
      * @throws IOException if the backup fails
      */
@@ -392,23 +392,11 @@ public class Server {
             throw new IOException("Không tìm thấy tệp cơ sở dữ liệu: " + dbPath);
         }
 
-        // Check for WAL files
-        java.io.File walFile = new java.io.File(dbPath + "-wal");
-        java.io.File shmFile = new java.io.File(dbPath + "-shm");
-        
         dashboard.addLog("Đang kiểm tra các tệp cơ sở dữ liệu...");
         dashboard.addLog("  • BSK.db: " + (dbFile.length() / (1024 * 1024)) + " MB");
-        
-        if (walFile.exists() && walFile.length() > 0) {
-            dashboard.addLog("  • BSK.db-wal: " + (walFile.length() / (1024 * 1024)) + " MB (chứa dữ liệu chưa commit)");
-        }
-        
-        if (shmFile.exists()) {
-            dashboard.addLog("  • BSK.db-shm: " + (shmFile.length() / 1024) + " KB");
-        }
 
-        // Backup all files to a timestamped folder
-        dashboard.addLog("Đang tải lên tất cả các tệp database...");
+        // Upload a complete snapshot to a timestamped folder
+        dashboard.addLog("Đang tạo và tải lên bản sao đầy đủ của cơ sở dữ liệu...");
         String folderId = googleDriveService.backupCompleteDatabaseSet();
         
         dashboard.addLog("✅ Sao lưu hoàn tất! Tất cả tệp đã được lưu vào Google Drive.");

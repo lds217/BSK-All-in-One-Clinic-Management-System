@@ -7,6 +7,7 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow;
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.FileContent;
+import com.google.api.client.http.InputStreamContent;
 import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.client.util.store.FileDataStoreFactory;
@@ -14,12 +15,20 @@ import com.google.api.services.drive.Drive;
 import com.google.api.services.drive.DriveScopes;
 import com.google.api.services.drive.model.File;
 import com.google.api.services.drive.model.FileList;
+import BsK.server.database.DatabaseManager;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -435,11 +444,16 @@ public class GoogleDriveServiceOAuth {
         fileMetadata.setName(fileName);
         fileMetadata.setParents(Collections.singletonList(folderId));
         
-        FileContent mediaContent = new FileContent(mimeType, localFile);
-        
-        File uploadedFile = driveService.files().create(fileMetadata, mediaContent)
-                .setFields("id,webViewLink,webContentLink")
-                .execute();
+        File uploadedFile;
+        // Closed here because the Google library leaves the file open when the connection breaks,
+        // and Windows cannot delete an open file.
+        try (FileInputStream in = new FileInputStream(localFile)) {
+            InputStreamContent mediaContent = new InputStreamContent(mimeType, in);
+            mediaContent.setLength(localFile.length());
+            uploadedFile = driveService.files().create(fileMetadata, mediaContent)
+                    .setFields("id,webViewLink,webContentLink")
+                    .execute();
+        }
         
         log.info("Uploaded file: {} to folder {} (File ID: {})", fileName, folderId, uploadedFile.getId());
         return uploadedFile.getId();
@@ -504,7 +518,7 @@ public class GoogleDriveServiceOAuth {
      * @param dbFile The local database file to upload.
      * @return The ID of the uploaded file in Google Drive.
      * @throws IOException if the upload fails.
-     * @deprecated Use {@link #backupCompleteDatabaseSet()} instead to backup all WAL files
+     * @deprecated Use {@link #backupCompleteDatabaseSet()} instead, which includes the newest records
      */
     @Deprecated
     public String backupDatabaseFile(java.io.File dbFile) throws IOException {
@@ -529,77 +543,86 @@ public class GoogleDriveServiceOAuth {
     }
 
     /**
-     * Backs up the complete database set (BSK.db, BSK.db-wal, BSK.db-shm) to Google Drive.
-     * Creates a timestamped folder and uploads all database files to prevent data loss.
+     * Backs up the database to Google Drive: uploads one complete snapshot as "BSK.db" into a new
+     * timestamped folder. The snapshot contains everything saved before the backup started, including
+     * records that are still only in the WAL file, and stations can keep saving meanwhile.
      * 
-     * IMPORTANT: This method backs up ALL database files including WAL files to ensure
-     * no data is lost during backup.
+     * To restore, stop the server, remove BSK.db-wal and BSK.db-shm from the database folder and
+     * put this BSK.db there.
      * 
-     * @return The folder ID of the backup folder containing all database files
-     * @throws IOException if any file upload fails
+     * @return The folder ID of the backup folder containing the snapshot
+     * @throws IOException if the snapshot cannot be made, is damaged, or cannot be uploaded
      */
     public String backupCompleteDatabaseSet() throws IOException {
-        // 1. Define the main backup folder name
-        String backupFolderName = "_Database_Backups";
-        
-        // 2. Get or create the main backup folder
-        String mainBackupFolderId = findOrCreateFolder(this.rootFolderId, backupFolderName);
-        log.info("Using main database backup folder: {} (ID: {})", backupFolderName, mainBackupFolderId);
-        
-        // 3. Create a timestamped subfolder for this backup session
+        String dbPath = "database/BSK.db";
+        if (!new java.io.File(dbPath).exists()) {
+            throw new IOException("Main database file not found: " + dbPath);
+        }
+
         // Use Vietnam timezone for timestamp
         String timestamp = BsK.common.util.date.DateUtils.createVietnamDateFormat("yyyy-MM-dd_HH-mm-ss").format(new java.util.Date());
-        String sessionFolderName = "Backup_" + timestamp;
-        String sessionFolderId = findOrCreateFolder(mainBackupFolderId, sessionFolderName);
-        log.info("Created backup session folder: {} (ID: {})", sessionFolderName, sessionFolderId);
-        
-        // 4. Define all database files
-        String dbBasePath = "database/BSK.db";
-        java.io.File mainDbFile = new java.io.File(dbBasePath);
-        java.io.File walFile = new java.io.File(dbBasePath + "-wal");
-        java.io.File shmFile = new java.io.File(dbBasePath + "-shm");
-        
-        int filesUploaded = 0;
-        
-        // 5. Upload main database file (required)
-        if (!mainDbFile.exists()) {
-            throw new IOException("Main database file not found: " + dbBasePath);
+        Path tempDir = Files.createTempDirectory("bsk-backup-");
+        try {
+            // 1. Make the snapshot first, so a failure leaves no empty folder on Google Drive
+            Path snapshot = tempDir.resolve("BSK.db");
+            createVerifiedSnapshot(snapshot);
+
+            // 2. Get or create the main backup folder
+            String backupFolderName = "_Database_Backups";
+            String mainBackupFolderId = findOrCreateFolder(this.rootFolderId, backupFolderName);
+            log.info("Using main database backup folder: {} (ID: {})", backupFolderName, mainBackupFolderId);
+
+            // 3. Create a timestamped subfolder for this backup session
+            String sessionFolderName = "Backup_" + timestamp;
+            String sessionFolderId = findOrCreateFolder(mainBackupFolderId, sessionFolderName);
+            log.info("Created backup session folder: {} (ID: {})", sessionFolderName, sessionFolderId);
+
+            // 4. Upload the snapshot
+            log.info("Uploading database snapshot: BSK.db ({} MB)", Files.size(snapshot) / (1024 * 1024));
+            uploadFileToFolder(sessionFolderId, snapshot.toFile(), "BSK.db");
+            log.info("🎉 Database backup complete! Uploaded to folder: {}", sessionFolderName);
+
+            return sessionFolderId;
+        } catch (RuntimeException e) {
+            throw new IOException(e.getMessage(), e);
+        } finally {
+            deleteTemporaryFiles(tempDir);
         }
-        
-        log.info("Uploading main database file: BSK.db ({} MB)", mainDbFile.length() / (1024 * 1024));
-        uploadFileToFolder(sessionFolderId, mainDbFile, "BSK.db");
-        filesUploaded++;
-        log.info("✅ Uploaded BSK.db");
-        
-        // 6. Upload WAL file (if exists)
-        if (walFile.exists()) {
-            long walSizeMB = walFile.length() / (1024 * 1024);
-            log.info("Uploading WAL file: BSK.db-wal ({} MB)", walSizeMB);
-            
-            if (walSizeMB > 0) {
-                uploadFileToFolder(sessionFolderId, walFile, "BSK.db-wal");
-                filesUploaded++;
-                log.info("✅ Uploaded BSK.db-wal");
-            } else {
-                log.info("⏭️  Skipping empty WAL file");
+    }
+
+    private static void createVerifiedSnapshot(Path snapshot) throws IOException {
+        try {
+            DatabaseManager.writeSnapshot(snapshot);
+            try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + snapshot);
+                 Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("PRAGMA quick_check")) {
+                String result = rs.next() ? rs.getString(1) : "no result";
+                if (!"ok".equalsIgnoreCase(result)) {
+                    throw new IOException("Bản sao cơ sở dữ liệu bị lỗi: " + result);
+                }
             }
-        } else {
-            log.info("ℹ️  No WAL file found (database may have been checkpointed)");
+        } catch (SQLException e) {
+            throw new IOException("Không thể tạo bản sao cơ sở dữ liệu: " + e.getMessage(), e);
         }
-        
-        // 7. Upload SHM file (if exists)
-        if (shmFile.exists()) {
-            log.info("Uploading shared memory file: BSK.db-shm");
-            uploadFileToFolder(sessionFolderId, shmFile, "BSK.db-shm");
-            filesUploaded++;
-            log.info("✅ Uploaded BSK.db-shm");
-        } else {
-            log.info("ℹ️  No shared memory file found");
+    }
+
+    /** The files contain patient data. If deleting fails now, it is tried again when the server stops. */
+    private static void deleteTemporaryFiles(Path dir) {
+        java.io.File[] files = dir.toFile().listFiles();
+        for (java.io.File file : files != null ? files : new java.io.File[0]) {
+            deleteTemporaryFile(dir, file.toPath());
         }
-        
-        log.info("🎉 Database backup complete! {} file(s) uploaded to folder: {}", filesUploaded, sessionFolderName);
-        
-        return sessionFolderId;
+        deleteTemporaryFile(dir, dir);
+    }
+
+    private static void deleteTemporaryFile(Path dir, Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.error("Could not delete temporary backup file {}", file, e);
+            dir.toFile().deleteOnExit(); // deleted in reverse order: the file first, then its folder
+            file.toFile().deleteOnExit();
+        }
     }
 
     /**

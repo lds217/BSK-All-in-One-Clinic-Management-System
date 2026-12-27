@@ -166,6 +166,59 @@ public class DatabaseManager {
         return conn;
     }
 
+    /** Database work that must be saved completely or not at all. */
+    @FunctionalInterface
+    public interface TransactionWork<T> {
+        T run(Connection conn) throws SQLException;
+    }
+
+    /**
+     * Runs the work in one write transaction: commits if it returns, rolls back if it throws.
+     *
+     * The write lock is taken at the start (BEGIN IMMEDIATE), so what the work reads cannot be changed
+     * by another station before it writes. It also makes SQLite wait for another writer (busy_timeout);
+     * a transaction that reads first and writes later fails at once with "database is locked".
+     *
+     * Send responses and broadcasts, and delete files, after this method returns: only then is the data
+     * saved and the connection back in the pool. Do not call getConnection() or this method inside the work,
+     * and do not use setAutoCommit/commit/rollback on the connection.
+     */
+    public static <T> T inWriteTransaction(TransactionWork<T> work) throws SQLException {
+        try (Connection conn = getConnection();
+             Statement tx = conn.createStatement()) {
+            tx.execute("BEGIN IMMEDIATE");
+            try {
+                T result = work.run(conn);
+                tx.execute("COMMIT");
+                return result;
+            } catch (SQLException | RuntimeException | java.lang.Error e) {
+                try {
+                    tx.execute("ROLLBACK");
+                } catch (SQLException rollbackError) {
+                    // Never give a connection with an open transaction back to the pool.
+                    e.addSuppressed(rollbackError);
+                    dataSource.evictConnection(conn);
+                }
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Writes a complete copy of the database, as it is at this moment, to a new file. Records that are
+     * still only in the WAL file are included. Other stations can keep saving meanwhile (WAL mode).
+     *
+     * @param target the file to create; it must not exist yet
+     */
+    public static void writeSnapshot(java.nio.file.Path target) throws SQLException {
+        // VACUUM cannot run inside a transaction: do not call this from inWriteTransaction.
+        try (Connection conn = getConnection();
+             java.sql.PreparedStatement stmt = conn.prepareStatement("VACUUM INTO ?")) {
+            stmt.setString(1, target.toAbsolutePath().toString());
+            stmt.execute();
+        }
+    }
+
     /**
      * Gracefully closes the database connection pool.
      * IMPORTANT: Performs a checkpoint before closing to ensure all WAL data

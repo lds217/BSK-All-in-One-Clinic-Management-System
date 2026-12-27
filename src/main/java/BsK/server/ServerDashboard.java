@@ -16,6 +16,7 @@ import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Vector;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import BsK.server.network.entity.ClientConnection;
@@ -35,7 +36,7 @@ public class ServerDashboard extends JFrame {
     private JButton googleDriveButton;
     private JToggleButton autoScrollToggle;
     private JTextField searchField;
-    private static int connectedClients = 0;
+    private static final AtomicInteger connectedClients = new AtomicInteger();
     private static ServerDashboard instance;
     // Use Vietnam timezone (UTC+7) for consistent time display
     private final SimpleDateFormat timeFormat = DateUtils.createVietnamDateFormat("HH:mm:ss");
@@ -437,8 +438,9 @@ public class ServerDashboard extends JFrame {
             }
             
             // Peak connections
-            if (connectedClients > peakConnections) {
-                peakConnections = connectedClients;
+            int currentClients = connectedClients.get();
+            if (currentClients > peakConnections) {
+                peakConnections = currentClients;
                 SwingUtilities.invokeLater(() -> 
                     peakConnectionsLabel.setText(String.format("Đỉnh: %d", peakConnections))
                 );
@@ -523,19 +525,19 @@ public class ServerDashboard extends JFrame {
     }
 
     public static void incrementClients() {
-        connectedClients++;
+        connectedClients.incrementAndGet();
         updateClientCount();
     }
 
     public static void decrementClients() {
-        connectedClients = Math.max(0, connectedClients - 1);
+        connectedClients.updateAndGet(clients -> Math.max(0, clients - 1));
         updateClientCount();
     }
 
     private static void updateClientCount() {
         if (instance != null) {
             SwingUtilities.invokeLater(() -> {
-                instance.clientsLabel.setText("Máy con: " + connectedClients);
+                instance.clientsLabel.setText("Máy con: " + connectedClients.get());
                 instance.refreshNetworkTable();
             });
         }

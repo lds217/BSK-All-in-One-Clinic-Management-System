@@ -65,6 +65,29 @@ import java.util.stream.Stream;
 @Slf4j
 public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFrame> {
 
+  /**
+   * Sends all queue and counter broadcasts, one after another. Each task reads the database when it runs, so
+   * the last broadcast always shows the newest state. It must not be a Netty thread: a write from a channel's
+   * own event loop overtakes writes that other threads have queued for that channel.
+   */
+  private static final java.util.concurrent.ExecutorService BROADCAST_EXECUTOR =
+      java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "queue-broadcast");
+        thread.setDaemon(true);
+        return thread;
+      });
+
+  /** The same check-in sent again from one station within this time is a double click. */
+  private static final long DOUBLE_CLICK_NANOS = java.time.Duration.ofSeconds(3).toNanos();
+
+  /** Result of the check-in transaction. If refusal is not null, nothing was written. */
+  private record CheckIn(int checkupId, int queueNumber, boolean counterChanged, String refusal) {}
+
+  // Last successful check-in of this connection. Only its own event loop uses these fields.
+  private AddCheckupRequest lastCheckIn;
+  private AddCheckupResponse lastCheckInResponse;
+  private long lastCheckInNanos;
+
   @Override
   protected void channelRead0(ChannelHandlerContext ctx, TextWebSocketFrame frame) {
     // Update last activity time for the client
@@ -155,7 +178,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 UserUtil.sendPacket(currentUser.getSessionId(), new GetCheckUpQueueResponse(new String[0][0]));
             } else {
                 // Phần code xử lý logic bên trong không thay đổi
-                ArrayList<String> resultList = new ArrayList<>();
+                ArrayList<String[]> resultList = new ArrayList<>();
                 while (rs.next()) {
                     String checkupId = rs.getString("checkup_id");
                     String checkupDate = rs.getString("checkup_date");
@@ -192,7 +215,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     if (driveUrl == null) {
                         driveUrl = "";
                     }
-                    String result = String.join("|", checkupId,
+                    String[] result = textRow(checkupId,
                             checkupDate, customerLastName, customerFirstName,
                             doctorLastName + " " + doctorFirstName, suggestion,
                             diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
@@ -202,11 +225,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     resultList.add(result);
                 }
     
-                String[] resultString = resultList.toArray(new String[0]);
-                String[][] resultArray = new String[resultString.length][];
-                for (int i = 0; i < resultString.length; i++) {
-                    resultArray[i] = resultString[i].split("\\|");
-                }
+                String[][] resultArray = resultList.toArray(new String[0][]);
                 UserUtil.sendPacket(currentUser.getSessionId(), new GetCheckUpQueueResponse(resultArray));
             }
         } catch (SQLException e) {
@@ -233,20 +252,16 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 log.warn("No data found in the doctor table.");
                 UserUtil.sendPacket(currentUser.getSessionId(), new GetDoctorGeneralInfoResponse(new String[0][0]));
             } else {
-                ArrayList<String> resultList = new ArrayList<>();
+                ArrayList<String[]> resultList = new ArrayList<>();
                 while (rs.next()) {
                     String doctorName = rs.getString(1); // Full name (concatenated)
                     String doctorId = rs.getString(2);   // Doctor ID
                     boolean deleted = rs.getBoolean(3);  // Deleted flag
                     String deletedStr = deleted ? "1" : "0";
-                    resultList.add(doctorName + "|" + doctorId + "|" + deletedStr);
+                    resultList.add(textRow(doctorName, doctorId, deletedStr));
                 }
                 
-                String[] resultString = resultList.toArray(new String[0]);
-                String[][] resultArray = new String[resultString.length][];
-                for (int i = 0; i < resultString.length; i++) {
-                    resultArray[i] = resultString[i].split("\\|");
-                }
+                String[][] resultArray = resultList.toArray(new String[0][]);
                 
                 UserUtil.sendPacket(currentUser.getSessionId(), new GetDoctorGeneralInfoResponse(resultArray));
                 log.debug("Sent response to client GetDoctorGeneralInfo");
@@ -489,7 +504,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 
                 try (ResultSet rs = stmt.executeQuery()) {
                     // Xử lý kết quả với wildcard-based matching (no filtering needed - wildcards handle it)
-                    ArrayList<String> resultList = new ArrayList<>();
+                    ArrayList<String[]> resultList = new ArrayList<>();
                     while (rs.next()) {
                         String customerId = rs.getString("customer_id");
                         String customerLastName = rs.getString("customer_last_name");
@@ -504,17 +519,12 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         // No additional Java filtering - SQL wildcards handle everything
                         // "v_" matches "võ", "ve", "va", etc. - all are valid matches
     
-                        String result = String.join("|", customerId, customerLastName + " " + customerFirstName,
+                        String[] result = textRow(customerId, customerLastName + " " + customerFirstName,
                                 year, customerNumber, customerAddress, customerGender, customerDob, cccdDdcn);
                         resultList.add(result);
                     }
     
-                    String[] resultString = resultList.toArray(new String[0]);
-                    String[][] resultArray = new String[resultString.length][];
-                    for (int i = 0; i < resultString.length; i++) {
-                        // -1 keeps the last column (CCCD) when it is blank
-                        resultArray[i] = resultString[i].split("\\|", -1);
-                    }
+                    String[][] resultArray = resultList.toArray(new String[0][]);
                     
                     // Update total count based on actual filtered results
                     int actualCount = resultArray.length;
@@ -605,92 +615,84 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         
         String sql = "INSERT INTO Customer (customer_last_name, customer_first_name, customer_dob, customer_number, customer_address, customer_gender, cccd_ddcn) VALUES (?, ?, ?, ?, ?, ?, ?)";
         
-        // SỬA ĐỔI: Bắt đầu bằng try-with-resources để lấy Connection từ pool
-        try (Connection conn = DatabaseManager.getConnection()) {
-
-            // Kiểm tra bệnh nhân đã tồn tại theo số điện thoại
-            String checkPhoneSql = "SELECT customer_last_name, customer_first_name FROM Customer WHERE customer_number = ?";
-            try (PreparedStatement checkStatement = conn.prepareStatement(checkPhoneSql)) {
-                checkStatement.setString(1, addPatientRequest.getPatientPhone());
-                try (ResultSet existingPatient = checkStatement.executeQuery()) {
-                    if (existingPatient.next()) {
-                        String existingName = (existingPatient.getString(1) + " " + existingPatient.getString(2)).trim();
-                        log.info("Duplicate phone number detected while adding a patient");
-                        UserUtil.sendPacket(currentUser.getSessionId(), new AddPatientResponse(false, -1,
-                                "Bệnh nhân đã tồn tại! Số điện thoại " + addPatientRequest.getPatientPhone()
-                                        + " đã được đăng ký cho bệnh nhân: " + existingName));
-                        return;
+        try {
+            // Kiểm tra số điện thoại và thêm bệnh nhân trong cùng một transaction,
+            // để hai máy đăng ký cùng lúc không tạo ra hai bệnh nhân trùng nhau.
+            AddPatientResponse response = DatabaseManager.inWriteTransaction(conn -> {
+                // Kiểm tra bệnh nhân đã tồn tại theo số điện thoại
+                String checkPhoneSql = "SELECT customer_last_name, customer_first_name FROM Customer WHERE customer_number = ?";
+                try (PreparedStatement checkStatement = conn.prepareStatement(checkPhoneSql)) {
+                    checkStatement.setString(1, addPatientRequest.getPatientPhone());
+                    try (ResultSet existingPatient = checkStatement.executeQuery()) {
+                        if (existingPatient.next()) {
+                            String existingName = (existingPatient.getString(1) + " " + existingPatient.getString(2)).trim();
+                            log.info("Duplicate phone number detected while adding a patient");
+                            return new AddPatientResponse(false, -1,
+                                    "Bệnh nhân đã tồn tại! Số điện thoại " + addPatientRequest.getPatientPhone()
+                                            + " đã được đăng ký cho bệnh nhân: " + existingName);
+                        }
                     }
                 }
-            }
 
-            // 1. Bắt đầu transaction trên kết nối vừa mượn
-            conn.setAutoCommit(false);
-            
-            try (PreparedStatement preparedStatement = conn.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
-                
-                preparedStatement.setString(1, addPatientRequest.getPatientLastName());
-                preparedStatement.setString(2, addPatientRequest.getPatientFirstName());
-                preparedStatement.setLong(3, addPatientRequest.getPatientDob());
-                preparedStatement.setString(4, addPatientRequest.getPatientPhone());
-                preparedStatement.setString(5, addPatientRequest.getPatientAddress());
-                preparedStatement.setString(6, addPatientRequest.getPatientGender());
-                preparedStatement.setString(7, CccdUtils.normalize(addPatientRequest.getPatientCccdDdcn()));
-                preparedStatement.executeUpdate();
-    
-                // Lấy customerId vừa được tạo ra
-                int customerId = 0;
-                try (ResultSet generatedKeys = preparedStatement.getGeneratedKeys()) {
-                    if (generatedKeys.next()) {
-                        customerId = generatedKeys.getInt(1);
-                    } else {
-                        // Nếu không lấy được ID, ném lỗi để kích hoạt rollback
-                        throw new SQLException("Creating patient failed, no ID obtained.");
+                try (PreparedStatement preparedStatement = conn.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
+                    preparedStatement.setString(1, addPatientRequest.getPatientLastName());
+                    preparedStatement.setString(2, addPatientRequest.getPatientFirstName());
+                    preparedStatement.setLong(3, addPatientRequest.getPatientDob());
+                    preparedStatement.setString(4, addPatientRequest.getPatientPhone());
+                    preparedStatement.setString(5, addPatientRequest.getPatientAddress());
+                    preparedStatement.setString(6, addPatientRequest.getPatientGender());
+                    preparedStatement.setString(7, CccdUtils.normalize(addPatientRequest.getPatientCccdDdcn()));
+                    preparedStatement.executeUpdate();
+
+                    // Lấy customerId vừa được tạo ra
+                    try (ResultSet generatedKeys = preparedStatement.getGeneratedKeys()) {
+                        if (!generatedKeys.next()) {
+                            // Nếu không lấy được ID, ném lỗi để kích hoạt rollback
+                            throw new SQLException("Creating patient failed, no ID obtained.");
+                        }
+                        return new AddPatientResponse(true, generatedKeys.getInt(1), "Thêm bệnh nhân thành công");
                     }
                 }
-                
-                // 2. Nếu mọi thứ thành công, commit transaction
-                conn.commit();
-                
-                // 3. Gửi phản hồi thành công và thực hiện các tác vụ bất đồng bộ
-                UserUtil.sendPacket(currentUser.getSessionId(), new AddPatientResponse(true, customerId, "Thêm bệnh nhân thành công"));
-                createPatientGoogleDriveFolderAsync(customerId, addPatientRequest.getPatientLastName(), addPatientRequest.getPatientFirstName());
-    
-            } catch (SQLException e) {
-                // 4. Nếu có bất kỳ lỗi nào xảy ra trong khối try bên trong, rollback lại
-                log.error("Error during AddPatient transaction, rolling back.", e);
-                conn.rollback();
-                
-                // Gửi phản hồi lỗi về client
-                String errorMessage = e.getMessage();
-                UserUtil.sendPacket(currentUser.getSessionId(), new AddPatientResponse(false, -1, "Lỗi: " + errorMessage));
-            } finally {
-                // 5. Rất quan trọng: Luôn trả lại trạng thái auto-commit về true
-                // trước khi kết nối được trả về pool bởi try-with-resources
-                conn.setAutoCommit(true);
+            });
+
+            // Đã commit: gửi phản hồi và thực hiện các tác vụ bất đồng bộ
+            UserUtil.sendPacket(currentUser.getSessionId(), response);
+            if (response.isSuccess()) {
+                createPatientGoogleDriveFolderAsync(response.getPatientId(), addPatientRequest.getPatientLastName(), addPatientRequest.getPatientFirstName());
             }
-    
-        } catch (SQLException e) {
-            // Khối catch này chỉ bắt lỗi khi không thể lấy được kết nối từ pool
+        } catch (java.sql.SQLTransientConnectionException e) {
+            // Không lấy được kết nối từ pool
             log.error("Failed to get DB connection for AddPatientRequest", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new AddPatientResponse(false, -1, "Lỗi: Không thể kết nối CSDL."));
+        } catch (SQLException e) {
+            log.error("Error during AddPatient transaction, rolled back.", e);
+            UserUtil.sendPacket(currentUser.getSessionId(), new AddPatientResponse(false, -1, "Lỗi: " + e.getMessage()));
         }
       }
 
       if (packet instanceof AddCheckupRequest addCheckupRequest) {
         log.debug("Received AddCheckupRequest to add for customer {}", addCheckupRequest.getCustomerId());
     
-        // --- SỬA ĐỔI QUAN TRỌNG: Sử dụng một kết nối riêng từ pool cho toàn bộ giao dịch ---
-        // try-with-resources sẽ đảm bảo kết nối được trả về pool ngay cả khi có lỗi.
-    
-        try (Connection conn = DatabaseManager.getConnection()) {
-            int generatedCheckupId = 0;
-            int queueNumber = addCheckupRequest.getQueueNumber();
-            int shift = addCheckupRequest.getShift();
-            boolean shouldBroadcastCounter = false;
-            try {
-                // 1. Bắt đầu một transaction trên kết nối CỤC BỘ (conn) này
-                conn.setAutoCommit(false);
+        if (addCheckupRequest.equals(lastCheckIn) && System.nanoTime() - lastCheckInNanos < DOUBLE_CLICK_NANOS) {
+            log.info("Ignored repeated AddCheckupRequest for customer {}", addCheckupRequest.getCustomerId());
+            UserUtil.sendPacket(currentUser.getSessionId(), lastCheckInResponse);
+            return;
+        }
+
+        int shift = addCheckupRequest.getShift();
+        try {
+            CheckIn checkIn = DatabaseManager.inWriteTransaction(conn -> {
+                int generatedCheckupId = 0;
+                int queueNumber = addCheckupRequest.getQueueNumber();
+                boolean shouldBroadcastCounter = false;
+
+                // 1. Bệnh nhân và bác sĩ phải tồn tại, nếu không phiếu khám sẽ không hiện trong hàng đợi
+                if (!rowExists(conn, "SELECT 1 FROM Customer WHERE customer_id = ?", addCheckupRequest.getCustomerId())) {
+                    return new CheckIn(0, -1, false, "Không tìm thấy bệnh nhân. Vui lòng chọn lại bệnh nhân.");
+                }
+                if (!rowExists(conn, "SELECT 1 FROM Doctor WHERE doctor_id = ?", addCheckupRequest.getDoctorId())) {
+                    return new CheckIn(0, -1, false, "Không tìm thấy bác sĩ. Vui lòng chọn lại bác sĩ.");
+                }
     
                 // 2. LẤY SỐ THỨ TỰ (QUEUE NUMBER)
                 if (queueNumber == -1) { // if queue number is -1, means the queue number is not provided, so we need to get the queue number from the database
@@ -790,34 +792,30 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     updateStmt.executeUpdate();
                 }
     
-                // 6. Nếu tất cả các bước thành công, commit transaction
-                conn.commit();
-    
-                // Gửi phản hồi thành công và broadcast cập nhật
-                UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(true, "Thêm bệnh nhân thành công", queueNumber));
-                broadcastQueueUpdate(shift);
-                if (shouldBroadcastCounter) { // Nếu STT không chỉ định, thì không cần gửi cho các client
-                    UserUtil.broadcastToAuthenticated(new SetCounterResponse(queueNumber, shift));
-                }
-                // Tạo thư mục Google Drive bất đồng bộ
-                createCheckupGoogleDriveFolderAsync(generatedCheckupId, addCheckupRequest.getCustomerId());
-    
-            } catch (SQLException e) {
-                // Nếu có bất kỳ lỗi nào trong khối try ở trên, rollback transaction
-                log.error("SQLException during AddCheckupRequest, rolling back transaction.", e);
-                conn.rollback(); // Quan trọng: rollback trên kết nối cục bộ
-                
-                // Gửi phản hồi lỗi về client
-                String errorMessage = e.getMessage();
-                UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(false, "Lỗi Server: " + errorMessage, -1));
+                return new CheckIn(generatedCheckupId, queueNumber, shouldBroadcastCounter, null);
+            });
+
+            if (checkIn.refusal() != null) {
+                log.warn("Refused AddCheckupRequest: customer {} or doctor {} does not exist",
+                    addCheckupRequest.getCustomerId(), addCheckupRequest.getDoctorId());
+                UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(false, checkIn.refusal(), -1));
+                return;
             }
-            // KHÔNG CẦN khối `finally` để `setAutoCommit(true)`.
-            // HikariCP sẽ tự động reset trạng thái của kết nối khi nó được trả về pool.
-    
+
+            // 6. Đã commit: gửi phản hồi thành công và broadcast cập nhật
+            lastCheckIn = addCheckupRequest;
+            lastCheckInResponse = new AddCheckupResponse(true, "Thêm bệnh nhân thành công", checkIn.queueNumber());
+            lastCheckInNanos = System.nanoTime();
+            UserUtil.sendPacket(currentUser.getSessionId(), lastCheckInResponse);
+            broadcastQueueUpdate(shift);
+            if (checkIn.counterChanged()) { // Nếu STT không chỉ định, thì không cần gửi cho các client
+                broadcastCounter(shift);
+            }
+            // Tạo thư mục Google Drive bất đồng bộ
+            createCheckupGoogleDriveFolderAsync(checkIn.checkupId(), addCheckupRequest.getCustomerId());
         } catch (SQLException e) {
-            // Lỗi này xảy ra nếu không thể lấy kết nối từ pool, hoặc có lỗi nghiêm trọng khi rollback
-            log.error("Critical error during database transaction management for AddCheckupRequest.", e);
-            UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(false, "Lỗi hệ thống: Không thể xử lý giao dịch CSDL.", -1));
+            log.error("SQLException during AddCheckupRequest, nothing was saved.", e);
+            UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(false, "Lỗi Server: " + e.getMessage(), -1));
         }
       }
 
@@ -825,7 +823,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.debug("Received SetCounterRequest to set counter to {}", setCounterRequest.getCounter());
         int shift = setCounterRequest.getShift();
     
-        try (Connection conn = DatabaseManager.getConnection()) {
+        try {
+          boolean changed = DatabaseManager.inWriteTransaction(conn -> {
             int currentMax = 0;
             String getMaxSql = "SELECT current_count FROM DailyQueueCounter WHERE date = date('now', '+7 hours') AND shift = ?";
             try (PreparedStatement stmt = conn.prepareStatement(getMaxSql)) {
@@ -849,9 +848,13 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     stmt.setInt(3, newCounter);
                     stmt.executeUpdate();
                 }
-
-                UserUtil.broadcastToAuthenticated(new SetCounterResponse(newCounter, shift));
+                return true;
             }
+            return false;
+          });
+          if (changed) {
+              broadcastCounter(shift);
+          }
         } catch (SQLException e) {
             log.error("Error during SetCounterRequest.", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
@@ -893,11 +896,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       if (packet instanceof SaveCheckupRequest saveCheckupRequest) {
         log.debug("Received SaveCheckupRequest to save checkup {}", saveCheckupRequest.getCheckupId());
     
-        // --- SỬA ĐỔI QUAN TRỌNG: Lấy một kết nối riêng từ pool cho toàn bộ giao dịch ---
-        try (Connection conn = DatabaseManager.getConnection()) {
-            try {
-                // 1. Bắt đầu transaction trên kết nối CỤC BỘ (conn)
-                conn.setAutoCommit(false);
+        String saveError = null;
+        try {
+            boolean checkupExists = DatabaseManager.inWriteTransaction(conn -> {
+                // 1. Lần khám có thể đã bị máy khác xóa: khi đó không ghi gì cả
+                try (PreparedStatement existsStmt = conn.prepareStatement("SELECT 1 FROM Checkup WHERE checkup_id = ?")) {
+                    existsStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                    try (ResultSet rs = existsStmt.executeQuery()) {
+                        if (!rs.next()) {
+                            return false;
+                        }
+                    }
+                }
     
                 // 2. CẬP NHẬT THÔNG TIN KHÁCH HÀNG (CUSTOMER)
                 String customerSql = """
@@ -929,6 +939,18 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 // 3. XỬ LÝ ĐƠN THUỐC (MEDICINE PRESCRIPTION)
                 Integer newPrescriptionId = null;
     
+                // Giữ lại người tạo đơn (processed_by) vì MedicineOrder bị xóa và tạo lại
+                Object processedBy = null;
+                try (PreparedStatement processedByStmt = conn.prepareStatement(
+                        "SELECT processed_by FROM MedicineOrder WHERE checkup_id = ? AND processed_by IS NOT NULL ORDER BY prescription_id LIMIT 1")) {
+                    processedByStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                    try (ResultSet rs = processedByStmt.executeQuery()) {
+                        if (rs.next()) {
+                            processedBy = rs.getObject(1);
+                        }
+                    }
+                }
+    
                 // Xóa dữ liệu cũ của đơn thuốc liên quan đến lần khám này
                 try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM OrderItem WHERE checkup_id = ?")) {
                     deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
@@ -943,7 +965,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 // Nếu có đơn thuốc mới, tạo lại từ đầu
                 if (saveCheckupRequest.getMedicinePrescription() != null && saveCheckupRequest.getMedicinePrescription().length > 0) {
                     // A. Chèn vào MedicineOrder để lấy prescription_id mới
-                    String medicineOrderSql = "INSERT INTO MedicineOrder (checkup_id, customer_id, total_amount, status, payment_status) VALUES (?, ?, ?, ?, ?)";
+                    String medicineOrderSql = "INSERT INTO MedicineOrder (checkup_id, customer_id, total_amount, status, payment_status, processed_by) VALUES (?, ?, ?, ?, ?, ?)";
                     try (PreparedStatement medicineOrderStmt = conn.prepareStatement(medicineOrderSql, PreparedStatement.RETURN_GENERATED_KEYS)) {
                         double totalMedicineAmount = 0;
                         for (String[] medicine : saveCheckupRequest.getMedicinePrescription()) {
@@ -954,6 +976,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         medicineOrderStmt.setDouble(3, totalMedicineAmount);
                         medicineOrderStmt.setString(4, "Pending"); // status
                         medicineOrderStmt.setString(5, "Unpaid");  // payment_status
+                        medicineOrderStmt.setObject(6, processedBy); // có thể null
                         medicineOrderStmt.executeUpdate();
     
                         try (ResultSet generatedKeys = medicineOrderStmt.getGeneratedKeys()) {
@@ -1008,7 +1031,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     checkupStmt.setDouble(10, saveCheckupRequest.getCustomerHeight());
                     checkupStmt.setInt(11, saveCheckupRequest.getHeartBeat());
                     checkupStmt.setString(12, saveCheckupRequest.getBloodPressure());
-                    checkupStmt.setInt(13, saveCheckupRequest.getDoctorUltrasoundId());
+                    checkupStmt.setObject(13, saveCheckupRequest.getDoctorUltrasoundId()); // null khi không chọn bác sĩ siêu âm
                     checkupStmt.setInt(14, saveCheckupRequest.getDoctorId());
                     checkupStmt.setLong(15, saveCheckupRequest.getCheckupDate());
                     checkupStmt.setInt(16, saveCheckupRequest.getCheckupId()); // WHERE clause
@@ -1038,25 +1061,32 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     }
                 }
     
-                // 6. Hoàn tất và COMMIT giao dịch
-                conn.commit();
-                log.info("Successfully saved checkup transaction for checkup_id: {}", saveCheckupRequest.getCheckupId());
-                broadcastQueueUpdate(saveCheckupRequest.getShift());
-                UserUtil.sendPacket(currentUser.getSessionId(), new SaveCheckupRes(true, "Lưu thông tin khám bệnh thành công."));
-    
-            } catch (SQLException e) {
-                // Nếu có lỗi, ROLLBACK toàn bộ giao dịch
-                log.error("Error during save checkup transaction, rolling back.", e);
-                conn.rollback();
-                // Send SaveCheckupRes with error instead of generic ErrorResponse for better client handling
-                UserUtil.sendPacket(currentUser.getSessionId(), new SaveCheckupRes(false, "Lỗi database: " + e.getMessage()));
+                return true;
+            });
+            if (!checkupExists) {
+                log.warn("Checkup {} no longer exists, nothing saved", saveCheckupRequest.getCheckupId());
+                saveError = "Lượt khám này không còn tồn tại, có thể đã bị xóa. Dữ liệu chưa được lưu.";
             }
-            // Không cần khối `finally` để reset auto-commit. HikariCP sẽ tự lo việc này.
-    
-        } catch (SQLException e) {
-            // Lỗi này xảy ra nếu không thể lấy kết nối từ pool hoặc có lỗi khi rollback
+        } catch (java.sql.SQLTransientConnectionException e) {
+            // Không lấy được kết nối từ pool
             log.error("Critical error during database transaction management for SaveCheckupRequest.", e);
-            UserUtil.sendPacket(currentUser.getSessionId(), new SaveCheckupRes(false, "Lỗi hệ thống: Không thể xử lý giao dịch CSDL."));
+            saveError = "Lỗi hệ thống: Không thể xử lý giao dịch CSDL.";
+        } catch (SQLException e) {
+            log.error("Error during save checkup transaction, rolled back.", e);
+            saveError = "Lỗi database: " + e.getMessage();
+        } catch (RuntimeException e) {
+            // Dữ liệu gửi lên bị thiếu hoặc sai định dạng (số, mảng)
+            log.error("Invalid data in SaveCheckupRequest for checkup_id: {}, rolled back.", saveCheckupRequest.getCheckupId(), e);
+            saveError = "Dữ liệu không hợp lệ (thiếu hoặc sai định dạng số). Dữ liệu chưa được lưu.";
+        }
+
+        // Kết nối đã được trả về pool, broadcast cần một kết nối khác
+        if (saveError == null) {
+            log.info("Successfully saved checkup transaction for checkup_id: {}", saveCheckupRequest.getCheckupId());
+            broadcastQueueUpdate(saveCheckupRequest.getShift());
+            UserUtil.sendPacket(currentUser.getSessionId(), new SaveCheckupRes(true, "Lưu thông tin khám bệnh thành công."));
+        } else {
+            UserUtil.sendPacket(currentUser.getSessionId(), new SaveCheckupRes(false, saveError));
         }
       }
       
@@ -1338,19 +1368,16 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         }
 
         try {
-            // 1. Create the storage directory
-            Files.createDirectories(storageDir);
-
-            // 3. Write the raw bytes directly to the file.
-            // This is much faster and safer than decoding and re-encoding.
-            Files.write(filePath, imageData);
-            log.info("Successfully saved original image to {}", filePath);
+            // 1. Save the raw bytes. The stored name differs from the original one
+            // if another image already has that name.
+            String storedFileName = storeCheckupImage(checkupId.trim(), storageDir, originalFileName, imageData);
+            log.info("Successfully saved original image to {}", storageDir.resolve(storedFileName));
     
             // 4. Send a success response back to the client
             UserUtil.sendPacket(currentUser.getSessionId(), new UploadCheckupImageResponse(true, "Tải ảnh lên thành công.", originalFileName));
     
             // 5. Asynchronously upload to Google Drive (your existing logic)
-            uploadCheckupImageToGoogleDriveAsync(checkupId, originalFileName, imageData);
+            uploadCheckupImageToGoogleDriveAsync(checkupId, storedFileName, imageData);
     
         } catch (IOException e) {
             log.error("Failed to save uploaded image for checkupId {}: {}", checkupId, e.getMessage());
@@ -1451,100 +1478,71 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         long checkupId = deleteCheckupRequest.getCheckupId();
         String checkupIdStr = String.valueOf(checkupId);
 
-        Connection connection = null;
         try {
-            connection = DatabaseManager.getConnection();
-            connection.setAutoCommit(false);
-
-            // 1. Get drive_folder_id before deleting the checkup record
-            String driveFolderId = null;
-            try (PreparedStatement ps = connection.prepareStatement("SELECT drive_folder_id FROM main.Checkup WHERE checkup_id = ?")) {
-                ps.setLong(1, checkupId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        driveFolderId = rs.getString("drive_folder_id");
+            String driveFolderId = DatabaseManager.inWriteTransaction(connection -> {
+                // 1. Get drive_folder_id before deleting the checkup record
+                String folderId = null;
+                try (PreparedStatement ps = connection.prepareStatement("SELECT drive_folder_id FROM main.Checkup WHERE checkup_id = ?")) {
+                    ps.setLong(1, checkupId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            folderId = rs.getString("drive_folder_id");
+                        }
                     }
                 }
-            }
 
-            // 2. Delete local and cloud images/folders
+                // 2. Define the SQL DELETE statements in the correct order
+                String deleteOrderItemsSQL = "DELETE FROM main.OrderItem WHERE prescription_id IN (SELECT prescription_id FROM main.MedicineOrder WHERE checkup_id = ?)";
+                String deleteMedicineOrderSQL = "DELETE FROM main.MedicineOrder WHERE checkup_id = ?";
+                String deleteCheckupServiceSQL = "DELETE FROM main.CheckupService WHERE checkup_id = ?";
+                String deleteCheckupSQL = "DELETE FROM main.Checkup WHERE checkup_id = ?";
+
+                // 3. Execute deletes in order
+                try (PreparedStatement psOrderItems = connection.prepareStatement(deleteOrderItemsSQL)) {
+                    psOrderItems.setLong(1, checkupId);
+                    psOrderItems.executeUpdate();
+                }
+
+                try (PreparedStatement psMedicineOrder = connection.prepareStatement(deleteMedicineOrderSQL)) {
+                    psMedicineOrder.setLong(1, checkupId);
+                    psMedicineOrder.executeUpdate();
+                }
+
+                try (PreparedStatement psCheckupService = connection.prepareStatement(deleteCheckupServiceSQL)) {
+                    psCheckupService.setLong(1, checkupId);
+                    psCheckupService.executeUpdate();
+                }
+
+                try (PreparedStatement psCheckup = connection.prepareStatement(deleteCheckupSQL)) {
+                    psCheckup.setLong(1, checkupId);
+                    int rowsAffected = psCheckup.executeUpdate();
+                    if (rowsAffected == 0) {
+                        log.warn("Warning: Checkup with ID " + checkupId + " not found.");
+                    }
+                }
+                return folderId;
+            });
+            log.info("Successfully deleted checkup " + checkupId + " and all associated data.");
+            lastCheckIn = null; // the same patient may be added again right away
+
+            // 4. Delete local and cloud images only now: files cannot be rolled back.
+            // The checkup is already gone, so a failure here is only logged.
+            try {
+                deleteLocalCheckupImageFolder(checkupIdStr);
+            } catch (IOException | RuntimeException e) {
+                log.error("Failed to delete local image folder for checkupId {}", checkupId, e);
+            }
             if (driveFolderId != null && !driveFolderId.trim().isEmpty()) {
                 deleteCheckupImagesFromGoogleDriveAsync(driveFolderId);
             }
-            deleteLocalCheckupImageFolder(checkupIdStr);
-            
-            // 3. Define the SQL DELETE statements in the correct order
-            String deleteOrderItemsSQL = "DELETE FROM main.OrderItem WHERE prescription_id IN (SELECT prescription_id FROM main.MedicineOrder WHERE checkup_id = ?)";
-            String deleteMedicineOrderSQL = "DELETE FROM main.MedicineOrder WHERE checkup_id = ?";
-            String deleteCheckupServiceSQL = "DELETE FROM main.CheckupService WHERE checkup_id = ?";
-            String deleteCheckupSQL = "DELETE FROM main.Checkup WHERE checkup_id = ?";
 
-            // 4. Execute deletes in order
-            try (PreparedStatement psOrderItems = connection.prepareStatement(deleteOrderItemsSQL)) {
-                psOrderItems.setLong(1, checkupId);
-                psOrderItems.executeUpdate();
-            }
-
-            try (PreparedStatement psMedicineOrder = connection.prepareStatement(deleteMedicineOrderSQL)) {
-                psMedicineOrder.setLong(1, checkupId);
-                psMedicineOrder.executeUpdate();
-            }
-
-            try (PreparedStatement psCheckupService = connection.prepareStatement(deleteCheckupServiceSQL)) {
-                psCheckupService.setLong(1, checkupId);
-                psCheckupService.executeUpdate();
-            }
-
-            try (PreparedStatement psCheckup = connection.prepareStatement(deleteCheckupSQL)) {
-                psCheckup.setLong(1, checkupId);
-                int rowsAffected = psCheckup.executeUpdate();
-                if (rowsAffected == 0) {
-                    log.warn("Warning: Checkup with ID " + checkupId + " not found.");
-                }
-            }
-
-            // 5. If all statements executed without error, commit the transaction
-            connection.commit();
-            log.info("Successfully deleted checkup " + checkupId + " and all associated data.");
             broadcastQueueUpdate(deleteCheckupRequest.getShift());
             UserUtil.sendPacket(currentUser.getSessionId(), new DeleteCheckupResponse(true, "Xóa phiếu khám thành công."));
 
         } catch (SQLException e) {
-            // 6. If any SQL error occurs, roll back the entire transaction
-            log.info("SQL error during deletion. Rolling back transaction for checkup ID: " + checkupId);
-            e.printStackTrace();
-            if (connection != null) {
-                try {
-                    connection.rollback();
-                } catch (SQLException ex) {
-                    System.err.println("Failed to rollback transaction.");
-                    ex.printStackTrace();
-                }
-            }
+            // The transaction was rolled back; rows and images are untouched
+            log.error("SQL error during deletion of checkup {}, rolled back", checkupId, e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
-        
-        } catch (IOException e) {
-            log.error("Failed to delete local image folder for checkupId {}: {}", checkupId, e.getMessage());
-            if (connection != null) {
-                try {
-                    connection.rollback();
-                } catch (SQLException ex) {
-                    log.error("Failed to rollback transaction after IOException", ex);
-                }
-            }
-            UserUtil.sendPacket(currentUser.getSessionId(), 
-                new DeleteCheckupResponse(false, "Lỗi khi xóa thư mục ảnh: " + e.getMessage()));
-
-        } finally {
-            // 7. Always return the connection to the pool
-            if (connection != null) {
-                try {
-                    connection.setAutoCommit(true);
-                    connection.close();
-                } catch (SQLException e) {
-                    e.printStackTrace();
-                }
-            }
         }
     }
 
@@ -1678,6 +1676,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         
         // SỬA ĐỔI: Sử dụng try-with-resources để quản lý kết nối và statement an toàn
         String sql = "UPDATE Checkup SET remind_date = ? WHERE checkup_id = ?";
+        boolean updated = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -1687,8 +1686,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int affectedRows = stmt.executeUpdate();
             if (affectedRows > 0) {
                 log.info("Updated remind_date for checkup_id: {}", addRemindDateRequest.getCheckupId());
-                // Giả sử hàm getRecheckUpList đã được triển khai an toàn
-                getRecheckUpList(currentUser.getSessionId()); 
+                updated = true;
             } else {
                 log.warn("No checkup found with id {} to update remind_date.", addRemindDateRequest.getCheckupId());
             }
@@ -1696,6 +1694,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error updating remind_date", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (updated) {
+            getRecheckUpList(currentUser.getSessionId());
         }
       }
       if (packet instanceof EmergencyRequest emergencyRequest) {
@@ -1924,6 +1926,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                                   med_selling_price, preferred_note, supplement, deleted, route) 
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
+        boolean added = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -1939,11 +1942,15 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             
             stmt.executeUpdate();
             log.info("Added medicine successfully: {}", addMedicineRequest.getName());
-            getMedInfo(currentUser.getSessionId());
+            added = true;
     
         } catch (SQLException e) {
             log.error("Error adding medicine", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (added) {
+            getMedInfo(currentUser.getSessionId());
         }
       }
       if (packet instanceof EditMedicineRequest editMedicineRequest) {
@@ -1960,6 +1967,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 med_selling_price = ?, preferred_note = ?, supplement = ?, deleted = ?, route = ? 
             WHERE med_id = ?
             """;
+        boolean updated = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -1977,8 +1985,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int affectedRows = stmt.executeUpdate();
             if (affectedRows > 0) {
                 log.info("Updated medicine successfully: {}", editMedicineRequest.getName());
-                // Giả sử hàm getMedInfo đã được triển khai an toàn
-                getMedInfo(currentUser.getSessionId());
+                updated = true;
             } else {
                 log.warn("No medicine found with ID {} to update.", editMedicineRequest.getId());
             }
@@ -1986,6 +1993,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error updating medicine", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (updated) {
+            getMedInfo(currentUser.getSessionId());
         }
       }
       if (packet instanceof AddServiceRequest addServiceRequest) {
@@ -1996,6 +2007,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Received AddServiceRequest for service: {}", addServiceRequest.getName());
     
         String sql = "INSERT INTO Service (service_name, service_cost, deleted) VALUES (?, ?, ?)";
+        boolean added = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -2005,12 +2017,15 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             stmt.executeUpdate();
             
             log.info("Added service successfully: {}", addServiceRequest.getName());
-            // Giả sử hàm getSerInfo đã được triển khai an toàn
-            getSerInfo(currentUser.getSessionId());
+            added = true;
     
         } catch (SQLException e) {
             log.error("Error adding service", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (added) {
+            getSerInfo(currentUser.getSessionId());
         }
     }
     
@@ -2022,6 +2037,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Received EditServiceRequest for service ID: {}", editServiceRequest.getId());
     
         String sql = "UPDATE Service SET service_name = ?, service_cost = ?, deleted = ? WHERE service_id = ?";
+        boolean updated = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -2033,7 +2049,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int affectedRows = stmt.executeUpdate();
             if (affectedRows > 0) {
                 log.info("Updated service successfully: {}", editServiceRequest.getName());
-                getSerInfo(currentUser.getSessionId());
+                updated = true;
             } else {
                 log.warn("No service found with ID {} to update.", editServiceRequest.getId());
             }
@@ -2041,6 +2057,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error updating service", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (updated) {
+            getSerInfo(currentUser.getSessionId());
         }
       }
 
@@ -2057,6 +2077,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Received AddDoctorRequest for doctor: {} {}", addDoctorRequest.getLastName(), addDoctorRequest.getFirstName());
     
         String sql = "INSERT INTO Doctor (doctor_last_name, doctor_first_name, deleted) VALUES (?, ?, ?)";
+        boolean added = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -2066,11 +2087,15 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             
             stmt.executeUpdate();
             log.info("Added doctor successfully: {} {}", addDoctorRequest.getLastName(), addDoctorRequest.getFirstName());
-            getDoctorInfo(currentUser.getSessionId());
+            added = true;
     
         } catch (SQLException e) {
             log.error("Error adding doctor", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (added) {
+            getDoctorInfo(currentUser.getSessionId());
         }
       }
 
@@ -2082,6 +2107,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Received EditDoctorRequest for doctor ID: {}", editDoctorRequest.getId());
     
         String sql = "UPDATE Doctor SET doctor_last_name = ?, doctor_first_name = ?, deleted = ? WHERE doctor_id = ?";
+        boolean updated = false;
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
@@ -2093,7 +2119,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int affectedRows = stmt.executeUpdate();
             if (affectedRows > 0) {
                 log.info("Updated doctor successfully: {} {}", editDoctorRequest.getLastName(), editDoctorRequest.getFirstName());
-                getDoctorInfo(currentUser.getSessionId());
+                updated = true;
             } else {
                 log.warn("No doctor found with ID {} to update.", editDoctorRequest.getId());
             }
@@ -2101,6 +2127,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         } catch (SQLException e) {
             log.error("Error updating doctor", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+        // Only now is the connection back in the pool; the list needs one itself.
+        if (updated) {
+            getDoctorInfo(currentUser.getSessionId());
         }
       }
 
@@ -2127,20 +2157,31 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         }
 
         String sql = "INSERT INTO User (user_name, password, last_name, first_name, role_name, deleted) VALUES (?, ?, ?, ?, ?, ?)";
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            
-            stmt.setString(1, addUserRequest.getUserName());
-            stmt.setString(2, PasswordHasher.hash(addUserRequest.getPassword()));
-            stmt.setString(3, addUserRequest.getLastName());
-            stmt.setString(4, addUserRequest.getFirstName());
-            stmt.setString(5, addUserRequest.getRole());
-            stmt.setBoolean(6, addUserRequest.getDeleted());
-            
-            stmt.executeUpdate();
-            
-            log.info("Added user successfully: {}", addUserRequest.getUserName());
-            getAllUser(currentUser.getSessionId());
+        try {
+            String passwordHash = PasswordHasher.hash(addUserRequest.getPassword()); // slow, so before the transaction
+            boolean added = DatabaseManager.inWriteTransaction(conn -> {
+                if (!addUserRequest.getDeleted() && isUserNameTaken(conn, addUserRequest.getUserName(), -1)) {
+                    return false;
+                }
+                try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                    stmt.setString(1, addUserRequest.getUserName());
+                    stmt.setString(2, passwordHash);
+                    stmt.setString(3, addUserRequest.getLastName());
+                    stmt.setString(4, addUserRequest.getFirstName());
+                    stmt.setString(5, addUserRequest.getRole());
+                    stmt.setBoolean(6, addUserRequest.getDeleted());
+                    stmt.executeUpdate();
+                    return true;
+                }
+            });
+
+            if (added) {
+                log.info("Added user successfully: {}", addUserRequest.getUserName());
+                getAllUser(currentUser.getSessionId());
+            } else {
+                log.warn("Attempted to add a user with a duplicate username: {}", addUserRequest.getUserName());
+                UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.USERNAME_EXISTS));
+            }
     
         } catch (SQLException e) {
             // Xử lý lỗi nếu username đã tồn tại
@@ -2177,31 +2218,35 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             isPasswordIncluded = false;
         }
     
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-    
-            if (isPasswordIncluded) {
-                stmt.setString(1, editUserRequest.getUserName());
-                stmt.setString(2, PasswordHasher.hash(newPassword));
-                stmt.setString(3, editUserRequest.getLastName());
-                stmt.setString(4, editUserRequest.getFirstName());
-                stmt.setString(5, editUserRequest.getRole());
-                stmt.setBoolean(6, editUserRequest.getDeleted());
-                stmt.setInt(7, Integer.parseInt(editUserRequest.getId())); // SỬA LỖI: Chuyển ID sang kiểu int
-            } else {
-                stmt.setString(1, editUserRequest.getUserName());
-                stmt.setString(2, editUserRequest.getLastName());
-                stmt.setString(3, editUserRequest.getFirstName());
-                stmt.setString(4, editUserRequest.getRole());
-                stmt.setBoolean(5, editUserRequest.getDeleted());
-                stmt.setInt(6, Integer.parseInt(editUserRequest.getId())); // SỬA LỖI: Chuyển ID sang kiểu int
-            }
-            
-            int affectedRows = stmt.executeUpdate();
+        try {
+            int userId = Integer.parseInt(editUserRequest.getId()); // SỬA LỖI: Chuyển ID sang kiểu int
+            String passwordHash = isPasswordIncluded ? PasswordHasher.hash(newPassword) : null; // slow, so before the transaction
+            // -1: the name belongs to another account
+            int affectedRows = DatabaseManager.inWriteTransaction(conn -> {
+                if (!editUserRequest.getDeleted() && isUserNameTaken(conn, editUserRequest.getUserName(), userId)) {
+                    return -1;
+                }
+                try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                    int column = 1;
+                    stmt.setString(column++, editUserRequest.getUserName());
+                    if (isPasswordIncluded) {
+                        stmt.setString(column++, passwordHash);
+                    }
+                    stmt.setString(column++, editUserRequest.getLastName());
+                    stmt.setString(column++, editUserRequest.getFirstName());
+                    stmt.setString(column++, editUserRequest.getRole());
+                    stmt.setBoolean(column++, editUserRequest.getDeleted());
+                    stmt.setInt(column, userId);
+                    return stmt.executeUpdate();
+                }
+            });
     
             if (affectedRows > 0) {
                 log.info("Updated user successfully: {}", editUserRequest.getUserName());
                 getAllUser(currentUser.getSessionId());
+            } else if (affectedRows < 0) {
+                log.warn("Attempted to update a user with a duplicate username: {}", editUserRequest.getUserName());
+                UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.USERNAME_EXISTS));
             } else {
                 log.warn("No user found with ID {} to update.", editUserRequest.getId());
             }
@@ -2417,6 +2462,35 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 }
 
 
+  /**
+   * Whether another active account has this user name. An active account may always keep its own name,
+   * even if an older version allowed a second account with the same one.
+   */
+  private static boolean isUserNameTaken(Connection conn, String userName, int ownUserId) throws SQLException {
+    String sql = """
+        SELECT 1 FROM User
+        WHERE user_name = ? AND IFNULL(deleted, 0) = 0
+          AND NOT EXISTS (SELECT 1 FROM User
+                          WHERE user_id = ? AND user_name = ? AND IFNULL(deleted, 0) = 0)
+        """;
+    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+        stmt.setString(1, userName);
+        stmt.setInt(2, ownUserId);
+        stmt.setString(3, userName);
+        try (ResultSet rs = stmt.executeQuery()) {
+            return rs.next();
+        }
+    }
+  }
+
+  /** One row of a list response. A missing value is sent as the text "null", which the clients expect. */
+  private static String[] textRow(String... columns) {
+    for (int i = 0; i < columns.length; i++) {
+        columns[i] = String.valueOf(columns[i]);
+    }
+    return columns;
+  }
+
   private void getAllUser(int sessionId) {
     log.debug("Fetching all users for session: {}", sessionId);
     // Cột 'password' chỉ chứa mã băm; chỉ ADMIN mới gọi được hàm này.
@@ -2427,8 +2501,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         PreparedStatement stmt = conn.prepareStatement(sql);
         ResultSet rs = stmt.executeQuery()) {
         
-        // GIỮ NGUYÊN LOGIC GỐC: Xây dựng mảng String[][] qua các bước join và split
-        ArrayList<String> resultList = new ArrayList<>();
+        ArrayList<String[]> resultList = new ArrayList<>();
         while (rs.next()) {
             String userId = rs.getString("user_id");
             String userName = rs.getString("user_name");
@@ -2436,17 +2509,13 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             String lastName = rs.getString("last_name");
             String firstName = rs.getString("first_name");
             String role = rs.getString("role_name");
-            String deleted = String.valueOf(rs.getBoolean("deleted")); // Lấy giá trị boolean an toàn
+            String deleted = rs.getBoolean("deleted") ? "1" : "0"; // UserManagementPanel expects "0"/"1", like the other lists
 
-            String result = String.join("|", userId, userName, lastName, firstName, password, role, deleted);
+            String[] result = textRow(userId, userName, lastName, firstName, password, role, deleted);
             resultList.add(result);
         }
 
-        String[] resultString = resultList.toArray(new String[0]);
-        String[][] resultArray = new String[resultString.length][];
-        for (int i = 0; i < resultString.length; i++) {
-            resultArray[i] = resultString[i].split("\\|");
-        }
+        String[][] resultArray = resultList.toArray(new String[0][]);
         
         UserUtil.sendPacket(sessionId, new GetAllUserInfoResponse(resultArray));
         
@@ -2471,8 +2540,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         PreparedStatement stmt = conn.prepareStatement(sql);
         ResultSet rs = stmt.executeQuery()) {
 
-        // GIỮ NGUYÊN LOGIC GỐC: Xây dựng mảng String[][] qua các bước join và split
-        ArrayList<String> resultList = new ArrayList<>();
+        ArrayList<String[]> resultList = new ArrayList<>();
         while (rs.next()) {
             String serId = rs.getString("service_id");
             String serName = rs.getString("service_name");
@@ -2480,15 +2548,11 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             // Lấy giá trị boolean một cách an toàn và chuyển thành String
             String deleted = rs.getBoolean("deleted") ? "1" : "0";
 
-            String result = String.join("|", serId, serName, serPrice, deleted);
+            String[] result = textRow(serId, serName, serPrice, deleted);
             resultList.add(result);
         }
 
-        String[] resultString = resultList.toArray(new String[0]);
-        String[][] resultArray = new String[resultString.length][];
-        for (int i = 0; i < resultString.length; i++) {
-            resultArray[i] = resultString[i].split("\\|");
-        }
+        String[][] resultArray = resultList.toArray(new String[0][]);
         log.debug("service info: {}", resultArray);
         UserUtil.sendPacket(sessionId, new GetSerInfoResponse(resultArray));
 
@@ -2518,8 +2582,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         PreparedStatement stmt = conn.prepareStatement(sql);
         ResultSet rs = stmt.executeQuery()) {
         
-        // GIỮ NGUYÊN LOGIC GỐC: Xây dựng mảng String[][] qua các bước join và split
-        ArrayList<String> resultList = new ArrayList<>();
+        ArrayList<String[]> resultList = new ArrayList<>();
         while (rs.next()) {
             String medId = rs.getString("med_id");
             String medName = rs.getString("med_name");
@@ -2534,7 +2597,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             String supplement = rs.getBoolean("supplement") ? "1" : "0";
             String deleted = rs.getBoolean("deleted") ? "1" : "0";
 
-            String result = String.join("|", 
+            String[] result = textRow(
                 medId, 
                 medName, 
                 medCompany != null ? medCompany : "", 
@@ -2549,12 +2612,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             resultList.add(result);
         }
 
-        String[] resultString = resultList.toArray(new String[0]);
-        String[][] resultArray = new String[resultString.length][];
-        for (int i = 0; i < resultString.length; i++) {
-            // Giữ nguyên tham số -1 để đảm bảo số cột chính xác
-            resultArray[i] = resultString[i].split("\\|", -1);
-        }
+        String[][] resultArray = resultList.toArray(new String[0][]);
 
         UserUtil.sendPacket(sessionId, new GetMedInfoResponse(resultArray));
 
@@ -2582,7 +2640,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         PreparedStatement stmt = conn.prepareStatement(sql);
         ResultSet rs = stmt.executeQuery()) {
         
-        ArrayList<String> resultList = new ArrayList<>();
+        ArrayList<String[]> resultList = new ArrayList<>();
         while (rs.next()) {
             String doctorId = rs.getString("doctor_id");
             String doctorLastName = rs.getString("doctor_last_name");
@@ -2591,7 +2649,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             // Lấy giá trị boolean một cách an toàn và chuyển thành String "1" hoặc "0"
             String deleted = rs.getBoolean("deleted") ? "1" : "0";
 
-            String result = String.join("|", 
+            String[] result = textRow(
                 doctorId, 
                 doctorLastName != null ? doctorLastName : "", 
                 doctorFirstName != null ? doctorFirstName : "", 
@@ -2600,11 +2658,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             resultList.add(result);
         }
 
-        String[] resultString = resultList.toArray(new String[0]);
-        String[][] resultArray = new String[resultString.length][];
-        for (int i = 0; i < resultString.length; i++) {
-            resultArray[i] = resultString[i].split("\\|", -1);
-        }
+        String[][] resultArray = resultList.toArray(new String[0][]);
 
         UserUtil.sendPacket(sessionId, new GetDoctorInfoResponse(resultArray));
 
@@ -2807,14 +2861,26 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
   @Override
   public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
     if (cause instanceof IOException) {
-      var user = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
-      if (user != null) {
-        ServerDashboard.getInstance().addLog("Client disconnected: Session " + user.getSessionId());
-      }
-      SessionManager.onUserDisconnect(ctx.channel());
+      removeSession(ctx);
     } else {
       log.error("ERROR: ", cause);
       ServerDashboard.getInstance().addLog("Error: " + cause.getMessage());
+    }
+  }
+
+  /** Runs for every closed connection, also after a normal close or a network error. */
+  @Override
+  public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+    removeSession(ctx);
+    super.channelInactive(ctx);
+  }
+
+  /** Safe to call twice for one connection: only the call that removes the session logs and counts it. */
+  private void removeSession(ChannelHandlerContext ctx) {
+    Integer sessionId = SessionManager.onUserDisconnect(ctx.channel());
+    if (sessionId != null) {
+      ServerDashboard.getInstance().addLog("Client disconnected: Session " + sessionId);
+      ServerDashboard.decrementClients();
     }
   }
 
@@ -3198,19 +3264,68 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     });
   }
 
+  /** Held while images are stored or a whole image folder is deleted, so a name cannot be taken twice. */
+  private static final Object IMAGE_STORE_LOCK = new Object();
+
+  /**
+   * Saves an uploaded image without ever replacing a different one, and returns the name it is stored under.
+   * If the name is taken by other content, "_2", "_3", ... is added before the extension.
+   * If the same content is already stored (a repeated upload), nothing is written.
+   */
+  private String storeCheckupImage(String checkupId, Path dir, String fileName, byte[] data) throws IOException {
+    int dot = fileName.lastIndexOf('.');
+    String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+    String extension = dot > 0 ? fileName.substring(dot) : "";
+
+    synchronized (IMAGE_STORE_LOCK) {
+        Files.createDirectories(dir);
+        String name = fileName;
+        Path target = fileInDir(dir, name);
+        for (int n = 2; target != null && Files.exists(target); n++) {
+            if (Files.isRegularFile(target) && Files.size(target) == data.length
+                    && java.util.Arrays.equals(Files.readAllBytes(target), data)) {
+                log.info("Image {} is already stored, nothing to write", target);
+                return name;
+            }
+            name = base + "_" + n + extension;
+            String nameCheckupId = extractCheckupIdFromFilename(name);
+            if (nameCheckupId != null && !nameCheckupId.equals(checkupId)) {
+                // Old name formats only: "scan_5.jpg" would become "scan_5_2.jpg" and look like checkup 5
+                name = base + "-" + n + extension;
+            }
+            target = fileInDir(dir, name);
+        }
+        if (target == null) {
+            throw new IOException("Invalid image name: " + name);
+        }
+
+        // Write under a name that is not listed as an image, so nobody reads a half-written file
+        Path temp = dir.resolve("upload_" + java.util.UUID.randomUUID() + ".tmp");
+        try {
+            Files.write(temp, data);
+            Files.move(temp, target);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+        return name;
+    }
+  }
+
   private void deleteLocalCheckupImageFolder(String checkupId) throws IOException {
     Path directory = Paths.get(Server.imageDbPath, checkupId);
     if (Files.exists(directory)) {
-        try (Stream<Path> walk = Files.walk(directory)) {
-            walk.sorted(Comparator.reverseOrder())
-                .forEach(path -> {
-                    try {
-                        Files.delete(path);
-                        log.info("Deleted local file/folder: {}", path);
-                    } catch (IOException e) {
-                        log.error("Failed to delete path: {}", path, e);
-                    }
-                });
+        synchronized (IMAGE_STORE_LOCK) {
+            try (Stream<Path> walk = Files.walk(directory)) {
+                walk.sorted(Comparator.reverseOrder())
+                    .forEach(path -> {
+                        try {
+                            Files.delete(path);
+                            log.info("Deleted local file/folder: {}", path);
+                        } catch (IOException e) {
+                            log.error("Failed to delete path: {}", path, e);
+                        }
+                    });
+            }
         }
     } else {
         log.warn("Local image folder not found for checkupId {}: {}", checkupId, directory);
@@ -3218,7 +3333,52 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
   }
 
  
+  private static boolean rowExists(Connection conn, String sql, int id) throws SQLException {
+    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+        stmt.setInt(1, id);
+        try (ResultSet rs = stmt.executeQuery()) {
+            return rs.next();
+        }
+    }
+  }
+
+  /** Sends today's queue of the shift to all stations, soon, from the broadcast thread. */
   private void broadcastQueueUpdate(int shift) {
+    broadcastInOrder(() -> sendQueueUpdate(shift));
+  }
+
+  /** Sends today's counter of the shift to all stations, soon, from the broadcast thread. */
+  private static void broadcastCounter(int shift) {
+    broadcastInOrder(() -> sendCounter(shift));
+  }
+
+  private static void broadcastInOrder(Runnable broadcast) {
+    BROADCAST_EXECUTOR.execute(() -> {
+        try {
+            broadcast.run();
+        } catch (Throwable t) {
+            log.error("Broadcast failed", t);
+        }
+    });
+  }
+
+  private static void sendCounter(int shift) {
+    String sql = "SELECT current_count FROM DailyQueueCounter WHERE date = date('now', '+7 hours') AND shift = ?";
+    int counter;
+    try (Connection conn = DatabaseManager.getConnection();
+         PreparedStatement stmt = conn.prepareStatement(sql)) {
+        stmt.setInt(1, shift);
+        try (ResultSet rs = stmt.executeQuery()) {
+            counter = rs.next() ? rs.getInt(1) : 0;
+        }
+    } catch (SQLException e) {
+        log.error("Error during broadcastCounter", e);
+        return;
+    }
+    UserUtil.broadcastToAuthenticated(new SetCounterResponse(counter, shift));
+  }
+
+  private static void sendQueueUpdate(int shift) {
     String sql = """
         SELECT
             a.checkup_id, a.checkup_date, c.customer_last_name, c.customer_first_name,
@@ -3247,7 +3407,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             resultArray = new String[0][0];
         } else {
             // ... (rest of the logic is the same)
-            ArrayList<String> resultList = new ArrayList<>();
+            ArrayList<String[]> resultList = new ArrayList<>();
             while (rs.next()) {
                 String checkupId = rs.getString("checkup_id");
                 String checkupDate = rs.getString("checkup_date");
@@ -3284,18 +3444,14 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 if (driveUrl == null) {
                     driveUrl = "";
                 }
-                String result = String.join("|", checkupId, checkupDate, customerLastName, customerFirstName,
+                String[] result = textRow(checkupId, checkupDate, customerLastName, customerFirstName,
                         doctorLastName + " " + doctorFirstName, suggestion, diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
                         customerGender, customerDob, checkupType, conclusion, reCheckupDate, cccdDdcn, heartBeat, bloodPressure,
                         driveUrl, doctorUltrasoundId, queueNumber
                 );
                 resultList.add(result);
             }
-            String[] resultString = resultList.toArray(new String[0]);
-            resultArray = new String[resultString.length][];
-            for (int i = 0; i < resultString.length; i++) {
-                resultArray[i] = resultString[i].split("\\|");
-            }
+            resultArray = resultList.toArray(new String[0][]);
         }
         
         // --- LOGIC GỐC ĐẾM SỐ BỆNH NHÂN TRONG NGÀY ---
