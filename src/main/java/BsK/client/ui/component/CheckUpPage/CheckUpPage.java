@@ -152,8 +152,14 @@ import java.nio.file.StandardCopyOption;
 @Slf4j
 public class CheckUpPage extends JPanel {
 
-    private ScheduledExecutorService folderScanExecutor;
-    private volatile boolean isScanning = false;
+    /**
+     * One scanner for the whole app. Every visit to this screen creates a new page, and two scanners would
+     * compete for the same image and could file it under the patient of an earlier page.
+     */
+    private static ScheduledExecutorService folderScanExecutor;
+    private static volatile boolean isScanning = false;
+    /** The page whose patient gets the images: the last one on which a patient was opened, even while another screen is shown. */
+    private static volatile CheckUpPage scanningPage;
     private static final int SCAN_INTERVAL_MILLISECONDS = 500; // Check every 1 
     private static final int MAX_FOLDERS_TO_SCAN = 12;
 
@@ -2264,6 +2270,7 @@ public class CheckUpPage extends JPanel {
             currentCheckupIdForMedia = null;
             currentCheckupMediaPath = null;
         }
+        scanningPage = this; // no more images for the patient of an earlier page
         invalidatePendingPatientRequests();
         this.selectedCheckupId = null;
         
@@ -3222,9 +3229,8 @@ public class CheckUpPage extends JPanel {
         // Quick webcam cleanup without blocking
         cleanupWebcam();
         
-        // Note: We don't stop the ultrasound folder watcher here since it should 
-        // continue running even when switching pages. It will only be stopped
-        // during fullCleanup() when the application is closing.
+        // The ultrasound folder scanner keeps running: images that arrive while another screen is shown belong
+        // to the patient that was open here, until another patient is opened. See scanningPage.
         
         // Don't stop webcam discovery service here - let it run for other instances
     }
@@ -3270,9 +3276,12 @@ public class CheckUpPage extends JPanel {
                 log.info("Created ultrasound folder: {}", ultrasoundPath.toAbsolutePath());
             }
             
-            // Clear tracking maps
-            processingFiles.clear();
-            lastSeenFiles.clear();
+            if (scanningPage == null || scanningPage.currentCheckupIdForMedia == null) {
+                scanningPage = this;
+            }
+            if (folderScanExecutor != null) {
+                return; // already running
+            }
             
             // Start scanning in a scheduled thread
             folderScanExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -3283,7 +3292,7 @@ public class CheckUpPage extends JPanel {
             isScanning = true;
             
             folderScanExecutor.scheduleWithFixedDelay(
-                this::scanUltrasoundFolders, 
+                () -> scanningPage.scanUltrasoundFolders(),
                 0, // Initial delay
                 SCAN_INTERVAL_MILLISECONDS, 
                 TimeUnit.MILLISECONDS
@@ -3655,11 +3664,8 @@ public class CheckUpPage extends JPanel {
                 folderScanExecutor.shutdownNow();
                 Thread.currentThread().interrupt();
             }
+            folderScanExecutor = null;
         }
-        
-        // Clear tracking data
-        processingFiles.clear();
-        lastSeenFiles.clear();
         
         log.info("Ultrasound folder scanner stopped");
     }
