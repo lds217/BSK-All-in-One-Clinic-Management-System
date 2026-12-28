@@ -13,6 +13,7 @@ import BsK.common.packet.req.GetSerInfoRequest;
 import BsK.common.packet.res.GetSerInfoResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
+import BsK.client.ui.component.common.PrescriptionInput;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -310,6 +311,7 @@ public class ServiceDialog extends JDialog {
         chosenServiceTable = new JTable(selectedTableModel);
         chosenServiceTable.setFont(textFont);
         chosenServiceTable.setRowHeight(30);
+        PrescriptionInput.setUpQuantity(chosenServiceTable, 2, 3, 4);
         JScrollPane selectedTableScrollPane = new JScrollPane(chosenServiceTable);
         selectedTableScrollPane.setPreferredSize(new Dimension(550, 150));
 
@@ -448,6 +450,7 @@ public class ServiceDialog extends JDialog {
             }
         });
 
+        PrescriptionInput.keepTypedText(quantitySpinner);
         quantitySpinner.addChangeListener(e -> updateTotalField());
 
         addServiceButton.addActionListener(e -> addSelectedService());
@@ -467,6 +470,9 @@ public class ServiceDialog extends JDialog {
         });
 
         okButton.addActionListener(e -> {
+            if (!finishTableEditing()) {
+                return;
+            }
             collectPrescriptionData();
             
             // Check if there are changes compared to the original prescription
@@ -487,6 +493,7 @@ public class ServiceDialog extends JDialog {
                     JOptionPane.YES_NO_OPTION, 
                     JOptionPane.QUESTION_MESSAGE);
                 if (choice != JOptionPane.YES_OPTION) {
+                    servicePrescription = originalPrescription; // still the result if the window is closed now
                     return;
                 }
             }
@@ -601,7 +608,7 @@ public class ServiceDialog extends JDialog {
         isProgrammaticallySettingNameField = false;
 
         priceField.setText(service.getCost());
-        quantitySpinner.setValue(1);
+        PrescriptionInput.set(quantitySpinner, 1);
         noteField.setText("");
         updateTotalField();
         isSelectionLocked = true;
@@ -610,7 +617,7 @@ public class ServiceDialog extends JDialog {
     private void clearInputFields(){
         priceField.setText("");
         totalField.setText("");
-        quantitySpinner.setValue(1);
+        PrescriptionInput.set(quantitySpinner, 1);
         noteField.setText("");
     }
 
@@ -632,7 +639,19 @@ public class ServiceDialog extends JDialog {
         }
     }
 
+    /** Takes over the number still being typed in the table. False, after a message, if it is not valid. */
+    private boolean finishTableEditing() {
+        if (PrescriptionInput.finishEditing(chosenServiceTable)) {
+            return true;
+        }
+        JOptionPane.showMessageDialog(this, "Số lượng trong bảng phải là số nguyên lớn hơn 0.", "Số lượng không hợp lệ", JOptionPane.WARNING_MESSAGE);
+        return false;
+    }
+
     private void addSelectedService() {
+        if (!finishTableEditing()) {
+            return;
+        }
         int selectedRowInSuggestionTable = suggestionTable.getSelectedRow();
         String searchName = serviceNameField.getText().trim();
 
@@ -669,9 +688,15 @@ public class ServiceDialog extends JDialog {
             currentPrice = foundService.getCost();
         }
 
+        String problem = PrescriptionInput.commit(quantitySpinner, "Số lượng");
+        if (problem != null) {
+            JOptionPane.showMessageDialog(this, problem, "Số không hợp lệ", JOptionPane.WARNING_MESSAGE);
+            quantitySpinner.requestFocusInWindow();
+            return;
+        }
         int quantity = (Integer) quantitySpinner.getValue();
         String note = noteField.getText();
-        String totalAmount = totalField.getText();
+        String totalAmount = PrescriptionInput.total(quantity, currentPrice);
 
         if (quantity <= 0) {
             JOptionPane.showMessageDialog(this, "Số lượng phải lớn hơn 0.", "Số lượng không hợp lệ", JOptionPane.WARNING_MESSAGE);
@@ -681,10 +706,7 @@ public class ServiceDialog extends JDialog {
         for (int i = 0; i < selectedTableModel.getRowCount(); i++) {
             if (selectedTableModel.getValueAt(i, 0).equals(serviceId)) {
                 int existingQuantity = Integer.parseInt(selectedTableModel.getValueAt(i, 2).toString());
-                int newQuantity = existingQuantity + quantity;
-                double singlePrice = Double.parseDouble(selectedTableModel.getValueAt(i, 3).toString());
-                selectedTableModel.setValueAt(newQuantity, i, 2);
-                selectedTableModel.setValueAt(String.format("%.0f", newQuantity * singlePrice), i, 4);
+                selectedTableModel.setValueAt(existingQuantity + quantity, i, 2); // also updates the total
                 
                 // Clear fields for next entry
                 isProgrammaticallySettingNameField = true;
@@ -708,6 +730,9 @@ public class ServiceDialog extends JDialog {
     private void removeSelectedService() {
         int selectedRow = chosenServiceTable.getSelectedRow();
         if (selectedRow != -1) {
+            if (!PrescriptionInput.finishEditing(chosenServiceTable)) {
+                chosenServiceTable.getCellEditor().cancelCellEditing(); // or the open cell would move to the next row
+            }
             selectedTableModel.removeRow(selectedRow);
         } else {
             JOptionPane.showMessageDialog(this, "Vui lòng chọn một dịch vụ từ bảng dưới để xóa.", "Chưa chọn dịch vụ", JOptionPane.WARNING_MESSAGE);

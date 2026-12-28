@@ -7,6 +7,7 @@ import BsK.common.packet.req.GetMedInfoRequest;
 import BsK.common.packet.res.GetMedInfoResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
+import BsK.client.ui.component.common.PrescriptionInput;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -439,6 +440,7 @@ public class MedicineDialog extends JDialog {
         chosenMedicineTable = new JTable(selectedTableModel);
         chosenMedicineTable.setFont(new Font("Arial", Font.PLAIN, 15));
         chosenMedicineTable.setRowHeight(30);
+        PrescriptionInput.setUpQuantity(chosenMedicineTable, 2, 7, 8);
         JScrollPane selectedTableScrollPane = new JScrollPane(chosenMedicineTable);
         selectedTableScrollPane.setPreferredSize(new Dimension(600, 150));
 
@@ -577,6 +579,7 @@ public class MedicineDialog extends JDialog {
             }
         });
 
+        PrescriptionInput.keepTypedText(quantitySpinner, morningSpinner, noonSpinner, eveningSpinner);
         quantitySpinner.addChangeListener(e -> updateTotalField());
         UnitComboBox.addActionListener(e -> updateTotalField());
 
@@ -597,6 +600,9 @@ public class MedicineDialog extends JDialog {
         });
 
         okButton.addActionListener(e -> {
+            if (!finishTableEditing()) {
+                return;
+            }
             collectPrescriptionData();
             
             // Check if there are changes compared to the original prescription
@@ -617,6 +623,7 @@ public class MedicineDialog extends JDialog {
                         JOptionPane.YES_NO_OPTION, 
                         JOptionPane.QUESTION_MESSAGE);
                 if (choice != JOptionPane.YES_OPTION) {
+                    medicinePrescription = originalPrescription; // still the result if the window is closed now
                     return;
                 }
             }
@@ -753,29 +760,29 @@ public class MedicineDialog extends JDialog {
         // Update the new checkbox
         chkIsSupplement.setSelected("1".equals(medicine.getSupplement()));
 
-        quantitySpinner.setValue(1);
+        PrescriptionInput.set(quantitySpinner, 1);
 
         String preferredNote = medicine.getPreferredNote();
         if (preferredNote != null && !preferredNote.trim().isEmpty()) {
             String[] parts = preferredNote.split(",", 4);
             try {
-                morningSpinner.setValue(parts.length > 0 ? Integer.parseInt(parts[0].trim()) : 0);
-                noonSpinner.setValue(parts.length > 1 ? Integer.parseInt(parts[1].trim()) : 0);
-                eveningSpinner.setValue(parts.length > 2 ? Integer.parseInt(parts[2].trim()) : 0);
+                PrescriptionInput.set(morningSpinner, parts.length > 0 ? Integer.parseInt(parts[0].trim()) : 0);
+                PrescriptionInput.set(noonSpinner, parts.length > 1 ? Integer.parseInt(parts[1].trim()) : 0);
+                PrescriptionInput.set(eveningSpinner, parts.length > 2 ? Integer.parseInt(parts[2].trim()) : 0);
                 noteField.setText(parts.length > 3 ? parts[3].trim() : "");
             } catch (NumberFormatException e) {
                 logger.error("Could not parse preferred note: {}", preferredNote, e);
                 // Reset to default values in case of parsing error
-                morningSpinner.setValue(0);
-                noonSpinner.setValue(0);
-                eveningSpinner.setValue(0);
+                PrescriptionInput.set(morningSpinner, 0);
+                PrescriptionInput.set(noonSpinner, 0);
+                PrescriptionInput.set(eveningSpinner, 0);
                 noteField.setText("");
             }
         } else {
             // No preferred note, set default values
-            morningSpinner.setValue(0);
-            noonSpinner.setValue(0);
-            eveningSpinner.setValue(0);
+            PrescriptionInput.set(morningSpinner, 0);
+            PrescriptionInput.set(noonSpinner, 0);
+            PrescriptionInput.set(eveningSpinner, 0);
             noteField.setText("");
         }
         
@@ -792,10 +799,10 @@ public class MedicineDialog extends JDialog {
         priceField.setText("");
         totalField.setText("");
         chkIsSupplement.setSelected(false); // Reset the checkbox
-        quantitySpinner.setValue(1);
-        morningSpinner.setValue(0);
-        noonSpinner.setValue(0);
-        eveningSpinner.setValue(0);
+        PrescriptionInput.set(quantitySpinner, 1);
+        PrescriptionInput.set(morningSpinner, 0);
+        PrescriptionInput.set(noonSpinner, 0);
+        PrescriptionInput.set(eveningSpinner, 0);
         noteField.setText("");
     }
 
@@ -817,7 +824,19 @@ public class MedicineDialog extends JDialog {
         }
     }
 
+    /** Takes over the number still being typed in the table. False, after a message, if it is not valid. */
+    private boolean finishTableEditing() {
+        if (PrescriptionInput.finishEditing(chosenMedicineTable)) {
+            return true;
+        }
+        JOptionPane.showMessageDialog(this, "Số lượng trong bảng phải là số nguyên lớn hơn 0.", "Số lượng không hợp lệ", JOptionPane.WARNING_MESSAGE);
+        return false;
+    }
+
     private void addSelectedMedicine() {
+        if (!finishTableEditing()) {
+            return;
+        }
         int selectedRowInSuggestionTable = suggestionTable.getSelectedRow();
         
         String medicineId, name, unit, currentPrice, supplement, route; // --- UPDATED ---
@@ -857,12 +876,22 @@ public class MedicineDialog extends JDialog {
         supplement = selectedMedicine.getSupplement();
         route = selectedMedicine.getRoute(); // --- ADDED ---
 
+        JSpinner[] spinners = {quantitySpinner, morningSpinner, noonSpinner, eveningSpinner};
+        String[] spinnerNames = {"Số lượng", "Liều sáng", "Liều trưa", "Liều chiều"};
+        for (int i = 0; i < spinners.length; i++) {
+            String problem = PrescriptionInput.commit(spinners[i], spinnerNames[i]);
+            if (problem != null) {
+                JOptionPane.showMessageDialog(this, problem, "Số không hợp lệ", JOptionPane.WARNING_MESSAGE);
+                spinners[i].requestFocusInWindow();
+                return;
+            }
+        }
         int quantity = (Integer) quantitySpinner.getValue();
         int morningVal = (Integer) morningSpinner.getValue();
         int noonVal = (Integer) noonSpinner.getValue();
         int eveningVal = (Integer) eveningSpinner.getValue();
         String note = noteField.getText();
-        String totalAmount = totalField.getText();
+        String totalAmount = PrescriptionInput.total(quantity, currentPrice);
 
         if (quantity <= 0) {
             JOptionPane.showMessageDialog(this, "Số lượng phải lớn hơn 0.", "Số lượng không hợp lệ", JOptionPane.WARNING_MESSAGE);
@@ -883,6 +912,9 @@ public class MedicineDialog extends JDialog {
     private void removeSelectedMedicine() {
         int selectedRow = chosenMedicineTable.getSelectedRow();
         if (selectedRow != -1) {
+            if (!PrescriptionInput.finishEditing(chosenMedicineTable)) {
+                chosenMedicineTable.getCellEditor().cancelCellEditing(); // or the open cell would move to the next row
+            }
             selectedTableModel.removeRow(selectedRow);
         } else {
             JOptionPane.showMessageDialog(this, "Vui lòng chọn một thuốc từ bảng dưới để xóa.", "Chưa chọn thuốc", JOptionPane.WARNING_MESSAGE);
