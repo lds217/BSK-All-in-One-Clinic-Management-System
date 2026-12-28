@@ -165,18 +165,32 @@ public class CheckUpPage extends JPanel {
     private static final int SCAN_INTERVAL_MILLISECONDS = 500; // Check every 1 
     private static final int MAX_FOLDERS_TO_SCAN = 12;
 
-    private final Set<Path> processingFiles = ConcurrentHashMap.newKeySet();
-    private final Map<Path, FileAttributes> lastSeenFiles = new ConcurrentHashMap<>();
+    /** The visit an ultrasound image belongs to. */
+    private record ImageOwner(String checkupId, String patientName) {}
 
-    private static class FileAttributes {
-        final long size;
-        final FileTime lastModified;
-        final boolean isStable;
-        
-        FileAttributes(long size, FileTime lastModified, boolean isStable) {
-            this.size = size;
-            this.lastModified = lastModified;
-            this.isStable = isStable;
+    /** The visit that is open for ultrasound images, null if none is. */
+    private static volatile ImageOwner openVisit;
+    /** The visit opened last, also after it is finished. */
+    private static volatile ImageOwner lastVisit;
+
+    /** The images in the ultrasound folder. Shared by all pages, so changing the screen does not forget who they belong to. */
+    private static final Map<Path, WaitingImage> waitingImages = new ConcurrentHashMap<>();
+    /** Images the doctor will decide on later: not asked about again until another patient is opened. */
+    private static final Set<Path> postponedImages = ConcurrentHashMap.newKeySet();
+    private static volatile boolean askingAboutImages;
+
+    /**
+     * An image that is not filed yet. It belongs to the visit that was open when it was first seen, whoever is open
+     * by the time it is complete. If none was open, owner is null until the doctor decides, and previous is the
+     * visit opened before the image arrived.
+     */
+    private record WaitingImage(long size, FileTime lastModified, boolean isStable, ImageOwner owner, ImageOwner previous) {
+        WaitingImage seen(long newSize, FileTime newTime) {
+            return new WaitingImage(newSize, newTime, newSize == size && newTime.equals(lastModified), owner, previous);
+        }
+
+        WaitingImage ownedBy(ImageOwner newOwner) {
+            return new WaitingImage(size, lastModified, isStable, newOwner, previous);
         }
     }
 
@@ -2273,7 +2287,9 @@ public class CheckUpPage extends JPanel {
             currentCheckupIdForMedia = null;
             currentCheckupMediaPath = null;
         }
-        scanningPage = this; // no more images for the patient of an earlier page
+        scanningPage = this;
+        openVisit = null; // until the new visit is on the form
+        postponedImages.clear();
         invalidatePendingPatientRequests();
         this.selectedCheckupId = null;
         
@@ -2547,6 +2563,9 @@ public class CheckUpPage extends JPanel {
                 currentCheckupIdForMedia = newId;
                 currentCheckupMediaPath = newPath;
             }
+            openVisit = new ImageOwner(newId,
+                    (selectedPatient.getCustomerLastName() + " " + selectedPatient.getCustomerFirstName()).trim());
+            lastVisit = openVisit;
             
             if (Files.exists(currentCheckupMediaPath)) {
                 loadAndDisplayImages(currentCheckupMediaPath); // Load initial images for this patient
@@ -2669,6 +2688,9 @@ public class CheckUpPage extends JPanel {
 
     private void handleGetCheckUpQueueUpdateResponse(GetCheckUpQueueUpdateResponse response) {
         SwingUtilities.invokeLater(() -> {
+        if (response.getShift() != LocalStorage.currentShift) {
+            return; // updates of both shifts are sent to every station
+        }
         log.info("Received checkup update queue");
         this.rawQueueForTv = response.getQueue(); 
         this.patientQueue.clear();
@@ -3243,7 +3265,7 @@ public class CheckUpPage extends JPanel {
         cleanupWebcam();
         
         // The ultrasound folder scanner keeps running: images that arrive while another screen is shown belong
-        // to the patient that was open here, until another patient is opened. See scanningPage.
+        // to the patient that is still open here. See scanningPage.
         
         // Don't stop webcam discovery service here - let it run for other instances
     }
@@ -3323,9 +3345,6 @@ public class CheckUpPage extends JPanel {
             return;
         }
         
-        // Capture current patient ID once to avoid changes during scan
-        final String currentPatientId = currentCheckupIdForMedia;
-        
         try {
             Path ultrasoundPath = Paths.get(ULTRASOUND_FOLDER_PATH);
             
@@ -3337,7 +3356,7 @@ public class CheckUpPage extends JPanel {
             cleanupStaleFileTracking(ultrasoundPath);
             
             // LEVEL 0: Check for images directly in the root "ANH SIEU AM" folder
-            scanDirectoryForImages(ultrasoundPath, currentPatientId);
+            scanDirectoryForImages(ultrasoundPath);
             
             // Get all first-level directories and sort by creation time (newest first)
             List<Path> firstLevelFolders = getFirstLevelFoldersSortedByDate(ultrasoundPath);
@@ -3350,14 +3369,16 @@ public class CheckUpPage extends JPanel {
             // LEVEL 1: Check for images directly in each of the newest first-level folders
             for (Path folder : foldersToScan) {
                 if (!isScanning) break;
-                scanDirectoryForImages(folder, currentPatientId);
+                scanDirectoryForImages(folder);
             }
             
             // LEVEL 2+: Scan each of the newest folders deeply for images in subdirectories
             for (Path folder : foldersToScan) {
                 if (!isScanning) break;
-                scanSubdirectoriesForImages(folder, currentPatientId);
+                scanSubdirectoriesForImages(folder);
             }
+            
+            askAboutImagesWithoutOwner();
             
         } catch (Exception e) {
             log.error("Error during ultrasound folder scan: {}", e.getMessage(), e);
@@ -3403,25 +3424,11 @@ public class CheckUpPage extends JPanel {
     }
     
     private void cleanupStaleFileTracking(Path basePath) {
-        lastSeenFiles.entrySet().removeIf(entry -> {
-            Path filePath = entry.getKey();
-            try {
-                return !Files.exists(filePath) || !filePath.startsWith(basePath);
-            } catch (Exception e) {
-                return true; // Remove on error
-            }
-        });
-        
-        processingFiles.removeIf(filePath -> {
-            try {
-                return !Files.exists(filePath) || !filePath.startsWith(basePath);
-            } catch (Exception e) {
-                return true; // Remove on error
-            }
-        });
+        waitingImages.keySet().removeIf(filePath -> !Files.exists(filePath) || !filePath.startsWith(basePath));
+        postponedImages.retainAll(waitingImages.keySet());
     }
     
-    private void scanDirectoryForImages(Path directory, String currentPatientId) {
+    private void scanDirectoryForImages(Path directory) {
         if (!Files.exists(directory) || !Files.isDirectory(directory) || !isScanning) {
             return;
         }
@@ -3432,7 +3439,7 @@ public class CheckUpPage extends JPanel {
                 
                 // Only check files, not subdirectories in this method
                 if (Files.isRegularFile(entry) && isImageFile(entry.getFileName().toString())) {
-                    processImageFileCandidate(entry, currentPatientId);
+                    processImageFileCandidate(entry);
                 }
             }
         } catch (Exception e) {
@@ -3440,7 +3447,7 @@ public class CheckUpPage extends JPanel {
         }
     }
     
-    private void scanSubdirectoriesForImages(Path directory, String currentPatientId) {
+    private void scanSubdirectoriesForImages(Path directory) {
         if (!Files.exists(directory) || !Files.isDirectory(directory) || !isScanning) {
             return;
         }
@@ -3451,7 +3458,7 @@ public class CheckUpPage extends JPanel {
                 
                 // Only process subdirectories, skip files (already handled by scanDirectoryForImages)
                 if (Files.isDirectory(entry)) {
-                    scanFolderRecursively(entry, currentPatientId);
+                    scanFolderRecursively(entry);
                 }
             }
         } catch (Exception e) {
@@ -3459,7 +3466,7 @@ public class CheckUpPage extends JPanel {
         }
     }
     
-    private void scanFolderRecursively(Path directory, String currentPatientId) {
+    private void scanFolderRecursively(Path directory) {
         if (!Files.exists(directory) || !Files.isDirectory(directory) || !isScanning) {
             return;
         }
@@ -3470,10 +3477,10 @@ public class CheckUpPage extends JPanel {
                 
                 if (Files.isDirectory(entry)) {
                     // Recursively scan subdirectories
-                    scanFolderRecursively(entry, currentPatientId);
+                    scanFolderRecursively(entry);
                 } else if (Files.isRegularFile(entry) && isImageFile(entry.getFileName().toString())) {
                     // Found an image file
-                    processImageFileCandidate(entry, currentPatientId);
+                    processImageFileCandidate(entry);
                 }
             }
         } catch (Exception e) {
@@ -3481,169 +3488,85 @@ public class CheckUpPage extends JPanel {
         }
     }
     
-    private void processImageFileCandidate(Path imagePath, String currentPatientId) {
-        // Skip if already being processed
-        if (processingFiles.contains(imagePath)) {
-            return;
-        }
-        
+    private void processImageFileCandidate(Path imagePath) {
         try {
             // Check if file exists and get its attributes atomically
             BasicFileAttributes attrs = Files.readAttributes(imagePath, BasicFileAttributes.class);
-            FileTime lastModified = attrs.lastModifiedTime();
-            long fileSize = attrs.size();
-            
-            // Skip empty files or files that are likely still being written
-            if (fileSize == 0) {
+            if (attrs.size() == 0) {
                 log.debug("Skipping empty file: {}", imagePath);
                 return;
             }
             
-            FileAttributes lastSeen = lastSeenFiles.get(imagePath);
-            
-            if (lastSeen == null) {
-                // First time seeing this file - track it but don't process yet
-                lastSeenFiles.put(imagePath, new FileAttributes(fileSize, lastModified, false));
-                log.debug("First time seeing file, tracking: {}", imagePath);
+            WaitingImage image = waitingImages.get(imagePath);
+            if (image == null) {
+                // First time seeing this file: it belongs to whoever is open now. File it once it is complete.
+                ImageOwner open = openVisit;
+                waitingImages.put(imagePath, new WaitingImage(attrs.size(), attrs.lastModifiedTime(), false,
+                        open, open == null ? lastVisit : null));
                 return;
             }
             
-            // Check if file has stabilized (no changes since last scan)
-            boolean hasChanged = lastSeen.size != fileSize || !lastSeen.lastModified.equals(lastModified);
-            
-            if (hasChanged) {
-                // File is still changing - update tracking
-                lastSeenFiles.put(imagePath, new FileAttributes(fileSize, lastModified, false));
-                log.debug("File still changing, updating tracking: {}", imagePath);
-                return;
+            boolean wasStable = image.isStable();
+            WaitingImage now = image.seen(attrs.size(), attrs.lastModifiedTime());
+            if (!now.equals(image)) {
+                waitingImages.computeIfPresent(imagePath, (path, latest) -> latest.seen(now.size(), now.lastModified()));
+            }
+            if (!wasStable || !now.isStable()) {
+                return; // may still be being written
             }
             
-            if (!lastSeen.isStable) {
-                // File hasn't changed this cycle - mark as stable
-                lastSeenFiles.put(imagePath, new FileAttributes(fileSize, lastModified, true));
-                log.debug("File stabilized, ready for processing: {}", imagePath);
+            ImageOwner owner = now.owner();
+            ImageOwner open = openVisit;
+            if (owner == null && open != null && now.previous() != null
+                    && open.checkupId().equals(now.previous().checkupId())) {
+                owner = open; // the same visit was opened again
             }
-            
-            // File is stable and ready for processing
-            if (lastSeen.isStable) {
-                processStableImageFile(imagePath, currentPatientId);
+            // If filing fails, the image keeps its owner and is tried again at the next scan.
+            if (owner != null && fileUltrasoundImage(imagePath, owner)) {
+                waitingImages.remove(imagePath);
             }
             
         } catch (NoSuchFileException e) {
             // File was deleted between directory scan and attribute read
-            lastSeenFiles.remove(imagePath);
+            waitingImages.remove(imagePath);
             log.debug("File disappeared during scan: {}", imagePath);
         } catch (Exception e) {
             log.error("Error checking file attributes for {}: {}", imagePath, e.getMessage(), e);
         }
     }
     
-    private void processStableImageFile(Path imagePath, String currentPatientId) {
-        // Double-check the file still exists and add to processing set atomically
-        if (!processingFiles.add(imagePath)) {
-            return; // Already being processed
-        }
-        
+    /** Moves the image to the folder of the visit and uploads it. False if it could not be moved. */
+    private boolean fileUltrasoundImage(Path imagePath, ImageOwner owner) {
         try {
-            // Final existence and patient validation
-            if (!Files.exists(imagePath)) {
-                log.debug("File no longer exists when ready to process: {}", imagePath);
-                return;
-            }
-            
-            // Use the captured patient ID to avoid race conditions
-            handleUltrasoundImageDetected(imagePath, currentPatientId);
-            
-            // Remove from tracking since it's been processed
-            lastSeenFiles.remove(imagePath);
-            
-        } finally {
-            // Always remove from processing set
-            processingFiles.remove(imagePath);
-        }
-    }
-    
-    // Modified to accept patient ID parameter to avoid race conditions
-    private void handleUltrasoundImageDetected(Path imagePath, String patientId) {
-        log.info("=== HANDLING ULTRASOUND IMAGE: {} ===", imagePath.toAbsolutePath());
-        log.info("Patient ID for this operation: {}", patientId);
-        
-        // CRITICAL FIX: Use the patient ID passed as parameter (from folder scan)
-        // Do NOT fall back to currentCheckupIdForMedia as it may have changed
-        if (patientId == null || patientId.trim().isEmpty()) {
-            log.error("CRITICAL: Patient ID is null when processing ultrasound image. This should never happen. Aborting to prevent data corruption.");
-            return;
-        }
-        
-        // Snapshot the current media state atomically to avoid races
-        final String capturedPatientId = patientId; // Always use the parameter, never currentCheckupIdForMedia
-        final Path capturedMediaPath;
-        synchronized (mediaStateLock) {
-            // Only read the path from shared state, but use the patient ID from parameter
-            capturedMediaPath = currentCheckupMediaPath;
-        }
-        
-        // Validate we have the necessary state
-        if (capturedMediaPath == null) {
-            log.warn("Media path is null. This may happen if no patient is currently selected. Skipping: {}", imagePath);
-            return;
-        }
-        
-        // Additional safety check: Ensure the patient ID in the path matches the captured patient ID
-        String pathPatientId = capturedMediaPath.getFileName().toString();
-        if (!capturedPatientId.equals(pathPatientId)) {
-            log.error("CRITICAL RACE CONDITION DETECTED: Patient ID mismatch! Folder scan ID: {}, Current media path ID: {}. Aborting to prevent data corruption.", capturedPatientId, pathPatientId);
-            return;
-        }
-        
-        log.info("Validated patient ID: {} matches current media path", capturedPatientId);
-        
-        try {
-            // Final safety check - ensure file still exists before processing
-            if (!Files.exists(imagePath)) {
-                log.warn("Ultrasound image file no longer exists: {}", imagePath);
-                return;
-            }
-            
-            // Additional safety: check current state matches our captured state
-            if (!capturedPatientId.equals(currentCheckupIdForMedia)) {
-                log.warn("Patient changed during processing. Captured: {}, Current: {}. Skipping.", 
-                    capturedPatientId, currentCheckupIdForMedia);
-                return;
-            }
-            
-            if (capturedMediaPath == null) {
-                log.error("SAFETY ERROR: Media path is null during processing! Skipping.");
-                return;
-            }
-            
             String originalFileName = imagePath.getFileName().toString();
-            String fileExtension = "";
             int lastDotIndex = originalFileName.lastIndexOf('.');
-            if (lastDotIndex > 0) {
-                fileExtension = originalFileName.substring(lastDotIndex);
-            }
+            String fileExtension = lastDotIndex > 0 ? originalFileName.substring(lastDotIndex) : "";
             
-            // Use Vietnam timezone (UTC+7) for consistent timestamp in filenames
-            String timestamp = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss_SSS").format(new Date());
-            String newFileName = "ultrasound_" + capturedPatientId + "_" + timestamp + fileExtension;
+            Path mediaPath = Paths.get(LocalStorage.checkupMediaBaseDir, owner.checkupId());
+            Files.createDirectories(mediaPath); // no message if it fails: this is tried again at every scan
+            String newFileName;
+            Path targetPath;
+            do {
+                // Use Vietnam timezone (UTC+7) for consistent timestamp in filenames
+                String timestamp = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss_SSS").format(new Date());
+                newFileName = "ultrasound_" + owner.checkupId() + "_" + timestamp + fileExtension;
+                targetPath = mediaPath.resolve(newFileName);
+            } while (Files.exists(targetPath)); // two images within one millisecond
             
-            Path targetPath = capturedMediaPath.resolve(newFileName);
-            
-            // Robust move with retries/fallback
             safeMoveWithRetry(imagePath, targetPath);
-            
             log.info("Moved ultrasound image from {} to {}", imagePath, targetPath);
             
             // Offload image decoding & upload
+            final String storedName = newFileName;
+            final Path storedPath = targetPath;
             imageUploadExecutor.submit(() -> {
                 try {
-                    BufferedImage image = ImageIO.read(targetPath.toFile());
+                    BufferedImage image = ImageIO.read(storedPath.toFile());
                     if (image != null) {
-                        uploadImageInBackground(newFileName, image);
-                        log.info("Started uploading ultrasound image to server: {}", newFileName);
+                        uploadImageInBackground(storedName, image);
+                        log.info("Started uploading ultrasound image to server: {}", storedName);
                     } else {
-                        log.warn("Could not read ultrasound image for upload: {}", targetPath);
+                        log.warn("Could not read ultrasound image for upload: {}", storedPath);
                     }
                 } catch (Exception uploadEx) {
                     log.error("Error reading ultrasound image for upload: {}", uploadEx.getMessage(), uploadEx);
@@ -3651,15 +3574,87 @@ public class CheckUpPage extends JPanel {
             });
             
             SwingUtilities.invokeLater(() -> {
-                // Use the current state for UI updates, but log the operation with captured state
-                if (capturedMediaPath != null && Files.exists(capturedMediaPath)) {
-                    loadAndDisplayImages(capturedMediaPath);
+                if (owner.checkupId().equals(currentCheckupIdForMedia)) {
+                    loadAndDisplayImages(mediaPath);
                 }
-                log.info("✅ SUCCESS: Ultrasound image processed for patient {} - File: {}", capturedPatientId, newFileName);
             });
-            
+            return true;
         } catch (Exception e) {
-            log.error("Error handling ultrasound image: {}", e.getMessage(), e);
+            log.error("Error filing ultrasound image {}: {}", imagePath, e.getMessage(), e);
+            return false;
+        }
+    }
+    
+    /** Images that arrived while no patient was open: a late one of the previous patient, or an early one of the next. */
+    private void askAboutImagesWithoutOwner() {
+        ImageOwner open = openVisit;
+        if (open == null || askingAboutImages) {
+            return;
+        }
+        List<Path> images = new ArrayList<>();
+        ImageOwner previous = null;
+        for (Path path : new java.util.TreeSet<>(waitingImages.keySet())) {
+            WaitingImage image = waitingImages.get(path);
+            if (image == null || image.owner() != null || !image.isStable() || postponedImages.contains(path)) {
+                continue;
+            }
+            if (images.isEmpty()) {
+                previous = image.previous();
+            }
+            if (java.util.Objects.equals(previous, image.previous())) { // the others are asked about next
+                images.add(path);
+            }
+        }
+        if (images.isEmpty() || open.equals(previous)) {
+            return;
+        }
+        
+        JPanel pictures = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        for (Path path : images.subList(0, Math.min(3, images.size()))) {
+            try {
+                BufferedImage image = ImageIO.read(path.toFile());
+                if (image != null) {
+                    pictures.add(new JLabel(new ImageIcon(image.getScaledInstance(240, -1, Image.SCALE_SMOOTH))));
+                }
+            } catch (Exception e) {
+                log.warn("Could not show ultrasound image {}: {}", path, e.getMessage());
+            }
+        }
+        
+        final ImageOwner previousVisit = previous;
+        askingAboutImages = true;
+        SwingUtilities.invokeLater(() -> {
+            try {
+                boolean otherDialogOpen = Arrays.stream(Window.getWindows())
+                        .anyMatch(window -> window.isShowing() && window instanceof Dialog dialog && dialog.isModal());
+                if (open.equals(openVisit) && isShowing() && !otherDialogOpen) { // otherwise at a later scan
+                    askWhoseImages(images, pictures, previousVisit, open);
+                }
+            } finally {
+                askingAboutImages = false;
+            }
+        });
+    }
+    
+    private void askWhoseImages(List<Path> images, JPanel pictures, ImageOwner previous, ImageOwner open) {
+        String later = "Để sau";
+        List<String> options = new ArrayList<>();
+        if (previous != null) {
+            options.add(previous.patientName() + " (vừa khám)");
+        }
+        options.add(open.patientName() + " (đang mở)");
+        options.add(later);
+        Object[] message = {"Có " + images.size() + " ảnh siêu âm đến khi chưa mở bệnh nhân nào. Ảnh này của ai?", pictures};
+        // "Để sau" is preselected, so a key pressed while typing in the form cannot file the images.
+        int answer = JOptionPane.showOptionDialog(this, message, "Ảnh siêu âm", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, options.toArray(), later);
+        if (answer < 0 || options.get(answer).equals(later)) {
+            postponedImages.addAll(images);
+            return;
+        }
+        ImageOwner owner = previous != null && answer == 0 ? previous : open;
+        for (Path path : images) {
+            waitingImages.computeIfPresent(path, (key, image) -> image.ownedBy(owner));
         }
     }
     
@@ -5726,6 +5721,9 @@ public class CheckUpPage extends JPanel {
             synchronized (mediaStateLock) {
                 currentCheckupIdForMedia = null;
                 currentCheckupMediaPath = null;
+            }
+            if (scanningPage == this) {
+                openVisit = null;
             }
             selectedCheckupId = null;
 
