@@ -33,8 +33,6 @@
             <includes>
                 <include>start_client.bat</include>
                 <include>start_server.bat</include>
-                <include>update_client.bat</include>
-                <include>update_server.bat</include>
             </includes>
             <lineEnding>crlf</lineEnding>
         </fileSet>

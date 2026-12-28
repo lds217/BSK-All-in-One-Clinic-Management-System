@@ -108,7 +108,7 @@ Write-Host "Create the GitHub release with tag v$Version (published as Latest, n
 $upload | ForEach-Object { Write-Host "  target\release\$_" }
 Write-Host ''
 Write-Host 'Optional, only to move PCs from the old updater: also upload' -ForegroundColor Yellow
-Write-Host '  target\release\start_client.bat, start_server.bat, update_client.bat, update_server.bat'
+Write-Host '  target\release\start_client.bat, start_server.bat'
 Write-Host ''
 Write-Host 'With the GitHub CLI:' -ForegroundColor Yellow
 Write-Host ("  gh release create v{0} --title v{0} --notes `"{1}`" {2}" -f $Version, $Notes, (($upload | ForEach-Object { "target/release/$_" }) -join ' '))

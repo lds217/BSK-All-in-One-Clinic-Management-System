@@ -7,14 +7,15 @@
     installation (bsk.jar, client.jar, server.jar, lib\*.jar, this script) with its SHA-256 hash.
     Only files whose hash differs from the local copy are downloaded, each download is verified,
     and files are only replaced once everything has been downloaded. The replaced files are kept
-    in update_backup\ so -Rollback can restore them. A version that was rolled back is remembered in
+    in update_backup\ so -Rollback can restore them. Only the last version is kept: the older backup is
+    deleted when the next update has succeeded. A version that was rolled back is remembered in
     update_skip.txt and not installed again by Mode start.
 
     If anything goes wrong (no internet, bad download, files in use) the current version is
     started instead, so the clinic can always work.
 
-    Usually run through start_client.bat / start_server.bat (Mode start) or
-    update_client.bat / update_server.bat (Mode update).
+    Run through start_client.bat / start_server.bat, or with the word rollback after the name to go
+    back to the previous version.
 
 .PARAMETER App
     client or server: which program to start afterwards.
@@ -48,6 +49,7 @@ $Root = $PSScriptRoot
 Set-Location $Root
 $StagingDir = Join-Path $Root 'update_tmp'
 $BackupDir = Join-Path $Root 'update_backup'
+$PendingDir = Join-Path $Root 'update_backup_new'   # becomes update_backup\ when the update has succeeded
 $SkipFile = Join-Path $Root 'update_skip.txt'
 $LogDir = Join-Path $Root 'logs'
 $LogFile = Join-Path $LogDir 'update.log'
@@ -148,6 +150,16 @@ function Start-App {
 }
 
 # ---------------------------------------------------------------------------------------------
+function Restore-InterruptedUpdate {
+    # Only exists if the last update stopped halfway (power cut, closed window): put the old files back.
+    if (-not (Test-Path $PendingDir)) { return }
+    Write-Log 'Lần cập nhật trước bị gián đoạn, đang khôi phục các file cũ.' 'Yellow'
+    Get-ChildItem -LiteralPath $PendingDir -Recurse -File | Where-Object { $_.Name -ne 'previous_version.txt' } | ForEach-Object {
+        Move-IntoPlace $_.FullName (Join-Path $Root $_.FullName.Substring($PendingDir.Length + 1))
+    }
+    Remove-Item -LiteralPath $PendingDir -Recurse -Force
+}
+
 function Invoke-Rollback {
     if (-not (Test-Path $BackupDir)) { Write-Log 'Không có bản sao lưu để khôi phục.' 'Yellow'; return }
     $saved = Get-ChildItem -LiteralPath $BackupDir -Recurse -File | Where-Object { $_.Name -ne 'previous_version.txt' }
@@ -250,14 +262,13 @@ function Invoke-Update {
         $client.Dispose()
     }
 
-    # 2. Swap the files in, keeping the old ones in update_backup\. Undo everything on failure.
-    if (Test-Path $BackupDir) { Remove-Item -LiteralPath $BackupDir -Recurse -Force }
-    New-Item -ItemType Directory -Path $BackupDir | Out-Null
-    if ($installed) { Set-Content -LiteralPath (Join-Path $BackupDir 'previous_version.txt') -Value $installed }
+    # 2. Swap the files in, keeping the old ones. Undo everything on failure.
+    New-Item -ItemType Directory -Path $PendingDir | Out-Null
+    if ($installed) { Set-Content -LiteralPath (Join-Path $PendingDir 'previous_version.txt') -Value $installed }
     $done = New-Object System.Collections.Generic.List[object]
     try {
         foreach ($file in $stale) {
-            $backup = Join-Path $BackupDir ('lib\' + $file.Name)
+            $backup = Join-Path $PendingDir ('lib\' + $file.Name)
             Move-IntoPlace $file.FullName $backup
             $done.Add(@{ Target = $file.FullName; Backup = $backup })
         }
@@ -265,14 +276,20 @@ function Invoke-Update {
             $relative = $entry.Path -replace '/', '\'
             $backup = $null
             if (Test-Path -LiteralPath $entry.Local) {
-                $backup = Join-Path $BackupDir $relative
+                $backup = Join-Path $PendingDir $relative
                 Move-IntoPlace $entry.Local $backup
             }
             $done.Add(@{ Target = $entry.Local; Backup = $backup })
             Move-IntoPlace (Join-Path $StagingDir $relative) $entry.Local
         }
-        Complete-Update $manifest.version
-        Write-Log "Đã cập nhật lên phiên bản $($manifest.version)." 'Green'
+        # 3. Everything is in place: only now delete the older backup.
+        if ($installed -eq $manifest.version) {
+            # Only a damaged file was repaired: keep the backup of the previous version.
+            Remove-Item -LiteralPath $PendingDir -Recurse -Force
+        } else {
+            if (Test-Path $BackupDir) { Remove-Item -LiteralPath $BackupDir -Recurse -Force }
+            Move-Item -LiteralPath $PendingDir -Destination $BackupDir
+        }
     } catch {
         Write-Log "Cập nhật thất bại, đang khôi phục phiên bản cũ. $($_.Exception.Message)" 'Red'
         for ($j = $done.Count - 1; $j -ge 0; $j--) {
@@ -280,9 +297,13 @@ function Invoke-Update {
             if (Test-Path -LiteralPath $step.Target) { Remove-Item -LiteralPath $step.Target -Force -ErrorAction SilentlyContinue }
             if ($step.Backup -and (Test-Path -LiteralPath $step.Backup)) { Move-IntoPlace $step.Backup $step.Target }
         }
+        Remove-Item -LiteralPath $PendingDir -Recurse -Force -ErrorAction SilentlyContinue
+        return
     } finally {
         Remove-Item -LiteralPath $StagingDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+    Complete-Update $manifest.version
+    Write-Log "Đã cập nhật lên phiên bản $($manifest.version)." 'Green'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -312,6 +333,7 @@ try {
         }
     }
 
+    if ($running.Count -eq 0) { Restore-InterruptedUpdate }
     if ($Rollback) {
         Invoke-Rollback
     } elseif ($running.Count -gt 0) {

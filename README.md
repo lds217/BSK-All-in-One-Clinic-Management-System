@@ -193,10 +193,9 @@ Each clinic PC has one folder with `bsk.jar`, `client.jar`, `server.jar`, `lib/`
 
 | Script | Who uses it | What it does |
 |---|---|---|
-| `start_client.bat` / `start_server.bat` | Staff, every day (desktop shortcut) | Installs a new version if there is one, then starts the program. |
-| `update_client.bat` / `update_server.bat` | Administrator (e.g. over TeamViewer) | Offers to close the running BSK programs, updates, then starts. Add `rollback` to go back to the previous version (see [Rolling back](#rolling-back)). |
+| `start_client.bat` / `start_server.bat` | Everybody, every day (desktop shortcut) | Installs a new version if there is one, then starts the program. Add `rollback` to go back to the previous version (see [Rolling back](#rolling-back)). |
 
-`bsk_update.ps1` reads `bsk-manifest.json` from the **latest GitHub release**. The manifest lists every file with its SHA-256, so the PC only downloads files that changed: usually just `bsk.jar` (~7 MB). Dependency JARs are downloaded from Maven Central, and only when a dependency changes. Every download is checked against its SHA-256, and files are only replaced once all of them have downloaded. The replaced files go to `update_backup/`.
+`bsk_update.ps1` reads `bsk-manifest.json` from the **latest GitHub release**. The manifest lists every file with its SHA-256, so the PC only downloads files that changed: usually just `bsk.jar` (~7 MB). Dependency JARs are downloaded from Maven Central, and only when a dependency changes. Every download is checked against its SHA-256, and files are only replaced once all of them have downloaded. The replaced files go to `update_backup/`, which holds only the last version: the older backup is deleted once the new version is in place.
 
 The program always starts, even if updating is not possible: with no internet, a failed download, or the files in use (for example, the client on the server PC while the server runs), it starts the installed version. Each run is logged in `logs/update.log`.
 
@@ -214,13 +213,13 @@ To test a release before the clinic gets it, publish it as a **pre-release** and
 
 ```bat
 set BSK_MANIFEST_URL=https://github.com/lds217/BSK-All-in-One-Clinic-Management-System/releases/download/v1.6.0/bsk-manifest.json
-update_client.bat
+start_client.bat
 ```
 
 ### Rolling back
 
 - **All PCs:** mark the older release as **Latest** on GitHub. Each PC goes back the next time the program is started. This works for releases made with `make_release.ps1`.
-- **One PC:** run `update_client.bat rollback` (or `update_server.bat rollback`). Only the version before the last update is kept. Daily starts then skip the version that was removed (`update_skip.txt`) until a different one is released; running `update_client.bat` installs it anyway.
+- **One PC:** open a command window in the BSK folder and run `.\start_client.bat rollback` (or `.\start_server.bat rollback`). It offers to close the running BSK programs first. Daily starts then skip the version that was removed until a different one is released; to install it again anyway, delete `update_skip.txt`. Do not copy files out of `update_backup/` by hand: the next start would install the new version again.
 
 A rollback does not undo database changes, so back up the database before a release that changes it. If the versions have a different `Protocol.VERSION`, roll back the server and all clients together.
 
@@ -228,8 +227,8 @@ A rollback does not undo database changes, so back up the database before a rele
 
 PCs that still have the old single `client.jar` / `server.jar` (~650 MB) need one manual step:
 
-1. Copy `bsk_update.ps1`, `start_client.bat` and `update_client.bat` (or the `server` versions on the server PC) into the BSK folder, replacing the old `update_*.bat`. They are in `target/release` after `make_release.ps1`; attach them to the first release so they can be downloaded on the PC. The old `update_*_script.ps1` files can be deleted.
-2. Run `update_client.bat` (or `update_server.bat`). It downloads the full installation once (~160 MB) and keeps the old JAR in `update_backup/`.
+1. Copy `bsk_update.ps1` and `start_client.bat` (or `start_server.bat` on the server PC) into the BSK folder. They are in `target/release` after `make_release.ps1`; attach them to the first release so they can be downloaded on the PC. Delete the old `update_*.bat` and `update_*_script.ps1` files.
+2. Close BSK and run `start_client.bat` (or `start_server.bat`). It downloads the full installation once (~160 MB) and keeps the old JAR in `update_backup/`.
 3. Point the desktop shortcut at `start_client.bat` (or `start_server.bat`). On the server PC, a shortcut in `shell:startup` makes the server start and update with Windows.
 
 ## Project layout
@@ -248,7 +247,7 @@ src/main/resources/         Fonts, icons, JasperReports templates, log4j2 config
 config/config.properties    Runtime configuration
 src/assembly/release.xml    Layout of target/release
 tools/make_release.ps1      Builds a release and its update manifest
-bsk_update.ps1              Updater used by start_*.bat / update_*.bat on clinic PCs
+bsk_update.ps1              Updater used by start_*.bat on clinic PCs
 ```
 
 ## Authors

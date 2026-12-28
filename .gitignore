@@ -98,4 +98,5 @@ ANH SIEU AM/
 # ===== Updater working folders (bsk_update.ps1) =====
 update_tmp/
 update_backup/
+update_backup_new/
 update_skip.txt
