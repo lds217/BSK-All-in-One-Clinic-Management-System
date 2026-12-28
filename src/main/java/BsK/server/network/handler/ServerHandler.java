@@ -922,16 +922,28 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     }
                 }
     
-                // Xóa dữ liệu cũ của đơn thuốc liên quan đến lần khám này
-                try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM OrderItem WHERE checkup_id = ?")) {
-                    deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
-                    deleteStmt.executeUpdate();
+                if (saveCheckupRequest.getMedicinePrescription() == null) {
+                    // Máy trạm chưa tải được đơn thuốc: giữ nguyên đơn đã lưu
+                    try (PreparedStatement keepStmt = conn.prepareStatement("SELECT prescription_id FROM Checkup WHERE checkup_id = ?")) {
+                        keepStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                        try (ResultSet rs = keepStmt.executeQuery()) {
+                            if (rs.next() && rs.getString(1) != null) { // cột kiểu TEXT
+                                newPrescriptionId = rs.getInt(1);
+                            }
+                        }
+                    }
+                } else {
+                    // Xóa dữ liệu cũ của đơn thuốc liên quan đến lần khám này
+                    try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM OrderItem WHERE checkup_id = ?")) {
+                        deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                        deleteStmt.executeUpdate();
+                    }
+                    try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM MedicineOrder WHERE checkup_id = ?")) {
+                        deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                        deleteStmt.executeUpdate();
+                    }
+                    log.info("Cleared previous medicine prescription for checkup_id: {}", saveCheckupRequest.getCheckupId());
                 }
-                try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM MedicineOrder WHERE checkup_id = ?")) {
-                    deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
-                    deleteStmt.executeUpdate();
-                }
-                log.info("Cleared previous medicine prescription for checkup_id: {}", saveCheckupRequest.getCheckupId());
     
                 // Nếu có đơn thuốc mới, tạo lại từ đầu
                 if (saveCheckupRequest.getMedicinePrescription() != null && saveCheckupRequest.getMedicinePrescription().length > 0) {
@@ -1015,11 +1027,13 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 }
     
                 // 5. XỬ LÝ DỊCH VỤ (SERVICES)
-                try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM CheckupService WHERE checkup_id = ?")) {
-                    deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
-                    deleteStmt.executeUpdate();
+                if (saveCheckupRequest.getServicePrescription() != null) { // null: chưa tải được, giữ nguyên
+                    try (PreparedStatement deleteStmt = conn.prepareStatement("DELETE FROM CheckupService WHERE checkup_id = ?")) {
+                        deleteStmt.setInt(1, saveCheckupRequest.getCheckupId());
+                        deleteStmt.executeUpdate();
+                    }
+                    log.info("Cleared previous services for checkup_id: {}", saveCheckupRequest.getCheckupId());
                 }
-                log.info("Cleared previous services for checkup_id: {}", saveCheckupRequest.getCheckupId());
     
                 // TỐI ƯU: Dùng batch để chèn dịch vụ
                 if (saveCheckupRequest.getServicePrescription() != null && saveCheckupRequest.getServicePrescription().length > 0) {
@@ -1158,7 +1172,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             // Nếu có lỗi, servicePrescription sẽ vẫn là null
         }
         
-        UserUtil.sendPacket(currentUser.getSessionId(), new GetOrderInfoByCheckupRes(medicinePrescription, servicePrescription));
+        UserUtil.sendPacket(currentUser.getSessionId(), new GetOrderInfoByCheckupRes(checkupId, medicinePrescription, servicePrescription));
         log.debug("Sent order info for checkup {} to client", checkupId);
     }
     

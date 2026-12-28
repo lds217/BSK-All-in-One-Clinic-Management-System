@@ -12,7 +12,7 @@ package BsK.common;
  */
 public final class Protocol {
 
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
 
   private Protocol() {}
 

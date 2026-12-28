@@ -69,6 +69,64 @@ class SaveCheckupTest extends ServerTestBase {
     }
   }
 
+  @Test
+  @DisplayName("a prescription reply names its visit, so an old visit's reply cannot be taken for today's")
+  void orderInfoNamesItsVisit() throws Exception {
+    TestClient station = user();
+    int patient = TestServer.addPatient("P", "0900000001");
+    Form old = new Form(TestServer.addCheckup(patient), patient);
+    old.medicines = new String[][] {MED_A};
+    Form today = new Form(TestServer.addCheckup(patient), patient);
+    today.medicines = new String[][] {MED_A, MED_B};
+    today.services = new String[][] {SER_A};
+    for (Form form : List.of(old, today)) {
+      assertTrue(station.request(form.packet(), SaveCheckupRes.class).isSuccess());
+    }
+    for (Form form : List.of(today, old, today)) {
+      GetOrderInfoByCheckupRes reply = station.request(
+          new GetOrderInfoByCheckupReq(String.valueOf(form.checkupId)), GetOrderInfoByCheckupRes.class);
+      assertEquals(String.valueOf(form.checkupId), reply.getCheckupId());
+      assertEquals(form.medicines.length, reply.getMedicinePrescription().length);
+      assertEquals(form == today ? 1 : 0, reply.getServicePrescription().length);
+    }
+  }
+
+  @Test
+  @DisplayName("saving before medicines and services are loaded keeps them; an empty list still deletes them")
+  void notLoadedPrescriptionIsKept() throws Exception {
+    TestClient station = user();
+    int patient = TestServer.addPatient("P", "0900000001");
+    Form form = new Form(TestServer.addCheckup(patient), patient);
+    form.medicines = new String[][] {MED_A, MED_B};
+    form.services = new String[][] {SER_A};
+    assertTrue(station.request(form.packet(), SaveCheckupRes.class).isSuccess());
+    String[] tables = {"MedicineOrder", "OrderItem", "CheckupService"};
+    List<String> stored = new ArrayList<>();
+    for (String table : tables) {
+      stored.add(rows(table, "checkup_id", form.checkupId));
+    }
+    String prescription = "SELECT prescription_id FROM Checkup WHERE checkup_id=?";
+    String prescriptionId = TestServer.query(prescription, form.checkupId);
+
+    form.medicines = null;
+    form.services = null;
+    form.diagnosis = "changed";
+    assertTrue(station.request(form.packet(), SaveCheckupRes.class).isSuccess());
+    assertEquals("changed", TestServer.query("SELECT diagnosis FROM Checkup WHERE checkup_id=?", form.checkupId));
+    for (int i = 0; i < tables.length; i++) {
+      assertEquals(stored.get(i), rows(tables[i], "checkup_id", form.checkupId));
+    }
+    assertEquals(prescriptionId, TestServer.query(prescription, form.checkupId));
+
+    form.medicines = new String[0][]; // one list can be known while the other is not
+    assertTrue(station.request(form.packet(), SaveCheckupRes.class).isSuccess());
+    assertEquals(0, items(form.checkupId));
+    assertEquals(stored.get(2), rows("CheckupService", "checkup_id", form.checkupId));
+    form.services = new String[0][];
+    assertTrue(station.request(form.packet(), SaveCheckupRes.class).isSuccess());
+    assertEquals("", rows("CheckupService", "checkup_id", form.checkupId));
+  }
+
   /** All rows of a table for one visit or patient, every column as name=type:value. */
   private static String rows(String table, String key, int id) throws Exception {
     StringBuilder out = new StringBuilder();

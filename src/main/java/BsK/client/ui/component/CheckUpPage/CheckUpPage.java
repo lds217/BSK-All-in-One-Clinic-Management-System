@@ -206,8 +206,9 @@ public class CheckUpPage extends JPanel {
     private JSpinner customerWeightSpinner, customerHeightSpinner, patientHeartRateSpinner, bloodPressureSystolicSpinner, bloodPressureDiastolicSpinner;
     private JDatePickerImpl datePicker, dobPicker, recheckupDatePicker;
     private JButton recheckupDatePickerButton;
-    private String[][] medicinePrescription = new String[0][0]; // Initialize to empty
-    private String[][] servicePrescription = new String[0][0]; // Initialize to empty
+    // null while a visit's lists are not loaded: saving then keeps what the server has stored
+    private String[][] medicinePrescription = new String[0][0];
+    private String[][] servicePrescription = new String[0][0];
     private MedicineDialog medDialog = null;
     private ServiceDialog serDialog = null;
     private AddDialog addDialog = null;
@@ -1844,7 +1845,26 @@ public class CheckUpPage extends JPanel {
         return null;
     }
 
+    private void requestOrderInfo(String checkupId) {
+        pendingOrderInfoCheckupId = checkupId;
+        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(checkupId));
+    }
+
+    /** Medicines and services may only be changed or printed once the stored ones are known. */
+    private boolean isPrescriptionLoaded() {
+        if (medicinePrescription != null && servicePrescription != null) {
+            return true;
+        }
+        requestOrderInfo(selectedCheckupId);
+        JOptionPane.showMessageDialog(this, "Thuốc và dịch vụ của lượt khám này chưa tải xong. Vui lòng thử lại.",
+                "Đang tải", JOptionPane.WARNING_MESSAGE);
+        return false;
+    }
+
     private void handleActionPanelClick(String name) {
+        if (List.of("service", "medicine", "printer").contains(name) && !isPrescriptionLoaded()) {
+            return;
+        }
         switch (name) {
             case "service":
                 serDialog = new ServiceDialog(mainFrame, this.servicePrescription);
@@ -2299,8 +2319,8 @@ public class CheckUpPage extends JPanel {
         }
         // == End Supersonic View Reset ==
 
-        medicinePrescription = new String[0][0];
-        servicePrescription = new String[0][0];
+        medicinePrescription = null;
+        servicePrescription = null;
         medDialog = null; 
         serDialog = null;
         updatePrescriptionTree(); 
@@ -2457,11 +2477,10 @@ public class CheckUpPage extends JPanel {
 
 
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetPatientHistoryRequest(Integer.parseInt(selectedPatient.getCustomerId())));
-        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(selectedPatient.getCheckupId()));
+        requestOrderInfo(selectedPatient.getCheckupId());
         // Sync images from server to client for consistency
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new SyncCheckupImagesRequest(selectedPatient.getCheckupId()));
         pendingHistoryCustomerId = Integer.parseInt(selectedPatient.getCustomerId());
-        pendingOrderInfoCheckupId = selectedPatient.getCheckupId();
         pendingWardLoadCheckupId = selectedPatient.getCheckupId();
         String fullAddress = selectedPatient.getCustomerAddress();
         String[] addressParts = fullAddress.split(", ");
@@ -2786,14 +2805,16 @@ public class CheckUpPage extends JPanel {
         
         // Ensure UI updates are on the Event Dispatch Thread
         SwingUtilities.invokeLater(() -> {
+            // The history dialog asks for other visits, and their replies arrive here too.
             if (pendingOrderInfoCheckupId == null
-                    || !pendingOrderInfoCheckupId.equals(selectedCheckupId)
-                    || !isFormCheckupIdConsistent()) {
-                log.info("Ignoring stale order info for checkup {}", pendingOrderInfoCheckupId);
+                    || !pendingOrderInfoCheckupId.equals(response.getCheckupId())
+                    || !isStillSelectedCheckup(pendingOrderInfoCheckupId)) {
+                log.info("Ignoring order info for checkup {}, waiting for {}", response.getCheckupId(), pendingOrderInfoCheckupId);
                 return;
             }
-            this.medicinePrescription = response.getMedicinePrescription() != null ? response.getMedicinePrescription() : new String[0][0];
-            this.servicePrescription = response.getServicePrescription() != null ? response.getServicePrescription() : new String[0][0];
+            pendingOrderInfoCheckupId = null; // a later reply must not replace what the doctor has changed since
+            this.medicinePrescription = response.getMedicinePrescription();
+            this.servicePrescription = response.getServicePrescription();
             
             // Pass the updated prescriptions to the dialogs if they exist
             if (medDialog != null) {
@@ -2807,6 +2828,10 @@ public class CheckUpPage extends JPanel {
             
             // Update the UI tree display
             updatePrescriptionTree();
+            if (medicinePrescription == null || servicePrescription == null) { // the server could not read them
+                JOptionPane.showMessageDialog(this, "Không tải được thuốc và dịch vụ của lượt khám này. "
+                        + "Dữ liệu đã lưu vẫn được giữ nguyên.", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            }
         });
     }
 

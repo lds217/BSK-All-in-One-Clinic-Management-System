@@ -37,7 +37,7 @@ public class SaveCheckupRequest implements Packet {
     Integer heartBeat;
     String bloodPressure; // format as string 0/0
 
-    // Prescriptions
+    // Prescriptions: null (not loaded yet) keeps what is stored, an empty list deletes it
     String[][] medicinePrescription;
     String[][] servicePrescription;
     int shift;

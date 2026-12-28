@@ -134,6 +134,9 @@ public class HistoryViewDialog extends JDialog {
     }
     
     private void handleGetOrderInfoResponse(GetOrderInfoByCheckupRes response) {
+        if (!checkupId.equals(response.getCheckupId())) {
+            return; // for the visit that is open in the form
+        }
         SwingUtilities.invokeLater(() -> {
             setMedicinePrescription(response.getMedicinePrescription());
             setServicePrescription(response.getServicePrescription());
