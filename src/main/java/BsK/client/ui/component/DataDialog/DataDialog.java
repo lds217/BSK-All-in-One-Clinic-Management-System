@@ -788,6 +788,9 @@ public class DataDialog extends JDialog {
                     try {
                         Patient selectedPatient = new Patient(rowData);
                         if (checkUpPageInstance != null) {
+                            if (!checkUpPageInstance.confirmDiscardChanges(parentDialog)) {
+                                return;
+                            }
                             checkUpPageInstance.loadPatientByCheckupId(selectedPatient);
                         }
                         parentDialog.dispose();

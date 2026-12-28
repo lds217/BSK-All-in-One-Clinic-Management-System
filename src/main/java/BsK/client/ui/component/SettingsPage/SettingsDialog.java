@@ -2,6 +2,7 @@ package BsK.client.ui.component.SettingsPage;
 
 import BsK.client.Client;
 import BsK.client.LocalStorage;
+import BsK.client.ui.component.MainFrame;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
@@ -354,7 +355,8 @@ public class SettingsDialog extends JDialog {
                     JOptionPane.YES_NO_OPTION,
                     JOptionPane.QUESTION_MESSAGE);
                     
-                if (choice == JOptionPane.YES_OPTION) {
+                if (choice == JOptionPane.YES_OPTION
+                        && (!(getOwner() instanceof MainFrame mainFrame) || mainFrame.confirmLeavingPage())) {
                     System.exit(0);
                 } else {
                     dispose();

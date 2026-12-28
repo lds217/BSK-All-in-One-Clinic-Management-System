@@ -61,6 +61,8 @@ import java.awt.event.WindowEvent;
 import java.awt.datatransfer.*;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -219,7 +221,10 @@ public class CheckUpPage extends JPanel {
     private ServiceDialog serDialog = null;
     private AddDialog addDialog = null;
     private String selectedCheckupId = null; // Use checkupId to track selection instead of row index
-    private boolean saved = true; // Initially true, changed when patient selected or dialog opened.
+    /** What the form held when the visit was opened or last saved; null while no visit is open. See {@link #formContent()}. */
+    private Map<String, String> savedForm;
+    /** What was sent with the save the server has not answered yet. */
+    private Map<String, String> pendingSaveForm;
     /** Checkup ID for an in-flight save — prevents applying save results to the wrong patient. */
     private String pendingSaveCheckupId = null;
     /** Status sent with the in-flight save — used to decide whether to clear the form after save. */
@@ -1875,7 +1880,6 @@ public class CheckUpPage extends JPanel {
             case "service":
                 serDialog = new ServiceDialog(mainFrame, this.servicePrescription);
                 serDialog.setVisible(true);
-                saved = false;
                 servicePrescription = serDialog.getServicePrescription();
                 updatePrescriptionTree(); 
                 log.info("Service prescription: {}", (Object) servicePrescription);
@@ -1896,7 +1900,6 @@ public class CheckUpPage extends JPanel {
             case "medicine":
                 medDialog = new MedicineDialog(mainFrame, this.medicinePrescription);
                 medDialog.setVisible(true);
-                saved = false;
                 medicinePrescription = medDialog.getMedicinePrescription();
                 updatePrescriptionTree(); 
                 log.info("Medicine prescription: {}", (Object) medicinePrescription);
@@ -2285,8 +2288,8 @@ public class CheckUpPage extends JPanel {
         }
         driveButton.setEnabled(true); // <-- ADD THIS LINE
 
-        // Reset saved flag for new patient
-        saved = true;
+        savedForm = null; // until the new visit is on the form
+        pendingSaveForm = null;
 
         // Set checkupId field
         checkupIdField.setText(selectedPatient.getCheckupId());
@@ -2580,7 +2583,7 @@ public class CheckUpPage extends JPanel {
             }
         }
 
-        saved = false; // Data loaded, any change from now on is "unsaved" until save button.
+        savedForm = formContent();
     }
 
     private void handleGetWardResponse(GetWardResponse response) {
@@ -2591,6 +2594,7 @@ public class CheckUpPage extends JPanel {
         }
         log.info("Received ward data");
         LocalStorage.wards = response.getWards();
+        boolean changedByUser = savedForm != null && !String.valueOf(wardComboBox.getSelectedItem()).equals(savedForm.get("ward"));
         wardModel.removeAllElements(); 
         for (String ward : LocalStorage.wards) { wardModel.addElement(ward); }
         wardComboBox.setEnabled(true); 
@@ -2606,6 +2610,9 @@ public class CheckUpPage extends JPanel {
                 log.warn("Target ward not found in loaded data: {}", targetWard);
                 targetWard = null;
             }
+        }
+        if (!changedByUser) {
+            markAsSaved("ward");
         }
         });
     }
@@ -2797,6 +2804,7 @@ public class CheckUpPage extends JPanel {
 
         // Set status to PROCESSING when calling
         statusComboBox.setSelectedItem("ĐANG KHÁM");
+        markAsSaved("status"); // set by the call, not a change the doctor could lose
         Status status = Status.PROCESSING;
 
         callingStatusLabel.setText("Đang gọi bệnh nhân " + selectedPatient.getCustomerFirstName() + " (STT: " + queueNumber + ") vào phòng " + roomId);
@@ -2822,6 +2830,8 @@ public class CheckUpPage extends JPanel {
             pendingOrderInfoCheckupId = null; // a later reply must not replace what the doctor has changed since
             this.medicinePrescription = response.getMedicinePrescription();
             this.servicePrescription = response.getServicePrescription();
+            markAsSaved("medicines");
+            markAsSaved("services");
             
             // Pass the updated prescriptions to the dialogs if they exist
             if (medDialog != null) {
@@ -2844,7 +2854,7 @@ public class CheckUpPage extends JPanel {
 
     /**
      * Handles the response from the server after saving a checkup.
-     * CRITICAL: Only sets saved=true if the server confirms success.
+     * CRITICAL: Only counts the form as saved if the server confirms success.
      * If the server fails, shows error message and keeps the form data.
      */
     private void handleSaveCheckupResponse(SaveCheckupRes response) {
@@ -2853,6 +2863,8 @@ public class CheckUpPage extends JPanel {
         SwingUtilities.invokeLater(() -> {
             String savedForCheckupId = pendingSaveCheckupId;
             pendingSaveCheckupId = null;
+            Map<String, String> sentForm = pendingSaveForm;
+            pendingSaveForm = null;
 
             if (savedForCheckupId == null || !isStillSelectedCheckup(savedForCheckupId)) {
                 pendingSaveStatus = null;
@@ -2862,7 +2874,9 @@ public class CheckUpPage extends JPanel {
             }
 
             if (response.isSuccess()) {
-                saved = true;
+                if (sentForm != null) { // null if the same visit was opened again meanwhile
+                    savedForm = sentForm; // what was typed after sending is still unsaved
+                }
                 syncCurrentPatientFromFormToQueue();
 
                 boolean keepForm = pendingSaveUiBehavior == PendingSaveUiBehavior.KEEP_FORM_SILENT;
@@ -2886,7 +2900,6 @@ public class CheckUpPage extends JPanel {
                     refreshQueueKeepingSelection();
                 }
             } else {
-                saved = false;
                 pendingSaveUiBehavior = PendingSaveUiBehavior.DEFAULT;
                 pendingSaveStatus = null;
                 JOptionPane.showMessageDialog(this,
@@ -4691,24 +4704,16 @@ public class CheckUpPage extends JPanel {
                                 String newlySelectedCheckupId = (String) queueTableModel.getValueAt(modelRow, 1); // Column 1 is Checkup ID
 
                                 // Check for unsaved changes before switching
-                                if (selectedCheckupId != null && !selectedCheckupId.equals(newlySelectedCheckupId) && !saved) {
-                                    int confirm = JOptionPane.showConfirmDialog(
-                                            QueueManagementPage.this,
-                                            "Các thay đổi chưa được lưu. Bạn có chắc chắn muốn chuyển sang bệnh nhân khác không?",
-                                            "Xác nhận chuyển bệnh nhân",
-                                            JOptionPane.YES_NO_OPTION,
-                                            JOptionPane.WARNING_MESSAGE);
-                                    if (confirm == JOptionPane.NO_OPTION) {
-                                        // Reselect the previous row visually to avoid confusion
-                                        int previousRow = findRowByCheckupId(selectedCheckupId);
-                                        if (previousRow != -1) {
-                                            int viewRow = queueTable.convertRowIndexToView(previousRow);
-                                            if (viewRow != -1) {
-                                                queueTable.setRowSelectionInterval(viewRow, viewRow);
-                                            }
+                                if (!confirmDiscardChanges(QueueManagementPage.this)) {
+                                    // Reselect the previous row visually to avoid confusion
+                                    int previousRow = findRowByCheckupId(selectedCheckupId);
+                                    if (previousRow != -1) {
+                                        int viewRow = queueTable.convertRowIndexToView(previousRow);
+                                        if (viewRow != -1) {
+                                            queueTable.setRowSelectionInterval(viewRow, viewRow);
                                         }
-                                        return;
                                     }
+                                    return;
                                 }
                                 // Resolve the selected patient by Checkup ID to avoid index mismatch after filtering/sorting
                                 Patient selected = patientQueue.stream()
@@ -4747,24 +4752,16 @@ public class CheckUpPage extends JPanel {
                             String newlySelectedCheckupId = (String) queueTableModel.getValueAt(modelRow, 1); // Column 1 is Checkup ID
 
                             // Check for unsaved changes before switching
-                            if (selectedCheckupId != null && !selectedCheckupId.equals(newlySelectedCheckupId) && !saved) {
-                                int confirm = JOptionPane.showConfirmDialog(
-                                        QueueManagementPage.this,
-                                        "Các thay đổi chưa được lưu. Bạn có chắc chắn muốn chuyển sang bệnh nhân khác không?",
-                                        "Xác nhận chuyển bệnh nhân",
-                                        JOptionPane.YES_NO_OPTION,
-                                        JOptionPane.WARNING_MESSAGE);
-                                if (confirm == JOptionPane.NO_OPTION) {
-                                    // Reselect the previous row visually to avoid confusion
-                                    int previousRow = findRowByCheckupId(selectedCheckupId);
-                                    if (previousRow != -1) {
-                                        int viewRow = queueTable.convertRowIndexToView(previousRow);
-                                        if (viewRow != -1) {
-                                            queueTable.setRowSelectionInterval(viewRow, viewRow);
-                                        }
+                            if (!confirmDiscardChanges(QueueManagementPage.this)) {
+                                // Reselect the previous row visually to avoid confusion
+                                int previousRow = findRowByCheckupId(selectedCheckupId);
+                                if (previousRow != -1) {
+                                    int viewRow = queueTable.convertRowIndexToView(previousRow);
+                                    if (viewRow != -1) {
+                                        queueTable.setRowSelectionInterval(viewRow, viewRow);
                                     }
-                                    return;
                                 }
+                                return;
                             }
                             // Resolve patient by Checkup ID to avoid index mismatch
                             Patient selected = patientQueue.stream()
@@ -5450,6 +5447,7 @@ public class CheckUpPage extends JPanel {
             JOptionPane.showMessageDialog(this, "Chưa chọn bệnh nhân.", "Lỗi", JOptionPane.ERROR_MESSAGE);
             return;
         }
+        commitTypedValue();
 
         DoctorItem selectedDoctor = (DoctorItem) doctorComboBox.getSelectedItem();
         String doctorIdStr = (selectedDoctor != null) ? selectedDoctor.getId() : null;
@@ -5543,12 +5541,12 @@ public class CheckUpPage extends JPanel {
             LocalStorage.currentShift,
             selectedTemplateId
         );
+        pendingSaveForm = formContent(); // becomes savedForm only when the server confirms the save
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
-        // NOTE: Do NOT set saved=true here! Wait for server response in handleSaveCheckupResponse()
-        // The response handler will set saved=true only if the server confirms success
         } catch (Exception e) {
             pendingSaveCheckupId = null;
             pendingSaveStatus = null;
+            pendingSaveForm = null;
             log.error("Failed to create or send SaveCheckupRequest", e);
             JOptionPane.showMessageDialog(this, "Lỗi khi lưu dữ liệu: " + e.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
         }
@@ -5799,7 +5797,8 @@ public class CheckUpPage extends JPanel {
             }
 
             selectedCheckupId = null;
-            saved = true; // No patient loaded, so it's in a "saved" state.
+            savedForm = null;
+            pendingSaveForm = null;
         };
 
         if (SwingUtilities.isEventDispatchThread()) {
@@ -5935,6 +5934,86 @@ public class CheckUpPage extends JPanel {
             }
         }
         return null; // No match found
+    }
+
+    /** Everything a save sends, as shown on the form, so that comparing two of these tells what was changed. */
+    private Map<String, String> formContent() {
+        Map<String, String> form = new HashMap<>();
+        form.put("lastName", customerLastNameField.getText());
+        form.put("firstName", customerFirstNameField.getText());
+        form.put("dob", dobPicker.getJFormattedTextField().getText());
+        form.put("gender", String.valueOf(genderComboBox.getSelectedItem()));
+        form.put("address", customerAddressField.getText());
+        form.put("ward", String.valueOf(wardComboBox.getSelectedItem()));
+        form.put("province", String.valueOf(provinceComboBox.getSelectedItem()));
+        form.put("phone", customerPhoneField.getText());
+        form.put("cccd", customerCccdDdcnField.getText());
+        form.put("weight", shownText(customerWeightSpinner));
+        form.put("height", shownText(customerHeightSpinner));
+        form.put("heartRate", shownText(patientHeartRateSpinner));
+        form.put("systolic", shownText(bloodPressureSystolicSpinner));
+        form.put("diastolic", shownText(bloodPressureDiastolicSpinner));
+        form.put("doctor", selectedDoctorId(doctorComboBox));
+        form.put("ultrasoundDoctor", selectedDoctorId(ultrasoundDoctorComboBox));
+        form.put("checkupDate", datePicker.getJFormattedTextField().getText());
+        form.put("checkupType", String.valueOf(checkupTypeComboBox.getSelectedItem()));
+        form.put("status", String.valueOf(statusComboBox.getSelectedItem()));
+        form.put("suggestion", suggestionField.getText());
+        form.put("diagnosis", diagnosisField.getText());
+        form.put("conclusion", conclusionField.getText());
+        form.put("recheckupDate", needRecheckupCheckbox.isSelected() ? recheckupDatePicker.getJFormattedTextField().getText() : "none");
+        form.put("notes", getRtfContentAsString());
+        form.put("template", String.valueOf(selectedTemplateId != null ? selectedTemplateId : savedTemplateId));
+        form.put("medicines", Arrays.deepToString(medicinePrescription));
+        form.put("services", Arrays.deepToString(servicePrescription));
+        return form;
+    }
+
+    private static String shownText(JSpinner spinner) {
+        return ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().getText();
+    }
+
+    private static String selectedDoctorId(JComboBox<DoctorItem> comboBox) {
+        DoctorItem doctor = (DoctorItem) comboBox.getSelectedItem();
+        return doctor == null ? "" : doctor.getId();
+    }
+
+    /** The form changed this field by itself, for example because its data arrived after the visit was opened. */
+    private void markAsSaved(String field) {
+        if (savedForm != null) {
+            String value = formContent().get(field);
+            savedForm.put(field, value);
+            if (pendingSaveForm != null) {
+                pendingSaveForm.put(field, value);
+            }
+        }
+    }
+
+    /** Dates and numbers take over what was typed only when the field loses the focus, which a save by shortcut key does not cause. */
+    private void commitTypedValue() {
+        Component focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        if (focused instanceof JFormattedTextField field && SwingUtilities.isDescendingFrom(field, this)) {
+            try {
+                field.commitEdit();
+            } catch (ParseException e) {
+                log.warn("Typed value is not valid and was not used: {}", field.getText());
+            }
+        }
+    }
+
+    /**
+     * Asks before unsaved changes are lost. Call it before anything that replaces or closes this form.
+     * @return true if there is nothing to lose or the user agreed to lose it
+     */
+    public boolean confirmDiscardChanges(Component parent) {
+        if (savedForm == null || savedForm.equals(formContent())) {
+            return true;
+        }
+        return JOptionPane.showConfirmDialog(parent,
+                "Các thay đổi chưa được lưu sẽ bị mất. Bạn có chắc chắn muốn tiếp tục không?",
+                "Thay đổi chưa được lưu",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
     }
 
     public void loadPatientByCheckupId(Patient patient) {

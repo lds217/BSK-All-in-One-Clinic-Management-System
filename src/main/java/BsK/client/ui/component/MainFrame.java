@@ -34,6 +34,9 @@ public class MainFrame extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                if (!confirmLeavingPage()) {
+                    return;
+                }
                 performFullCleanup();
                 System.exit(0);
             }
@@ -65,6 +68,11 @@ public class MainFrame extends JFrame {
             e.printStackTrace();
             throw new IllegalArgumentException("Unable to load page: " + pageName, e);
         }
+    }
+
+    /** Asks before unsaved changes on the check-up page are lost. False means: stay on the page. */
+    public boolean confirmLeavingPage() {
+        return !(currentPage instanceof CheckUpPage page) || page.confirmDiscardChanges(this);
     }
 
     public JPanel getCurrentPage() {

@@ -238,6 +238,9 @@ public class NavBar extends JPanel {
                         return;
                     }
 
+                    if (!mainFrame.confirmLeavingPage()) {
+                        return;
+                    }
                     if (activeNavItem != null && activeNavItem != label) {
                         JPanel prevPanel = (JPanel) activeNavItem.getParent();
                         prevPanel.setBackground(navItemColors[findNavItemIndex(activeNavItem.getText(), navBarItems)].brighter());
@@ -568,6 +571,9 @@ public class NavBar extends JPanel {
         });
 
         JMenuItem logoutItem = createMenuItem("Đăng xuất", e -> {
+            if (!mainFrame.confirmLeavingPage()) {
+                return;
+            }
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new LogoutRequest());
             LocalStorage.username = null;
             LocalStorage.userId = -1;
