@@ -15,6 +15,7 @@ import BsK.server.ServerDashboard;
 import BsK.server.network.manager.SessionManager;
 import BsK.server.network.util.UserUtil;
 import BsK.server.service.PatientRegistration;
+import BsK.server.service.SummaryReport;
 import BsK.server.network.entity.Role;
 import BsK.server.network.entity.User;
 import BsK.server.security.PasswordHasher;
@@ -158,7 +159,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 a.status, a.customer_id, c.customer_number, c.customer_address,
                 a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob,
                 a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat,
-                a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number
+                a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number,
+                COALESCE(a.template_id, '') AS template_id, a.template_estimated
             FROM
                 checkup AS a
             JOIN
@@ -221,7 +223,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                             doctorLastName + " " + doctorFirstName, suggestion,
                             diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
                             customerGender, customerDob, checkupType, conclusion, reCheckupDate, cccdDdcn, heartBeat, bloodPressure,
-                            driveUrl, doctorUltrasoundId, queueNumber
+                            driveUrl, doctorUltrasoundId, queueNumber,
+                            rs.getString("template_id"), rs.getString("template_estimated")
                     );
                     resultList.add(result);
                 }
@@ -983,7 +986,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         suggestion = ?, diagnosis = ?, prescription_id = ?, notes = ?, status = ?,
                         checkup_type = ?, conclusion = ?, reCheckupDate = ?, customer_weight = ?,
                         customer_height = ?, heart_beat = ?, blood_pressure = ?, 
-                        doctor_ultrasound_id = ?, doctor_id = ?, checkup_date = ?
+                        doctor_ultrasound_id = ?, doctor_id = ?, checkup_date = ?,
+                        template_id = CASE WHEN ? IS NULL THEN template_id ELSE NULLIF(?, 0) END,
+                        template_estimated = CASE WHEN ? IS NULL THEN template_estimated ELSE 0 END
                     WHERE checkup_id = ?
                     """;
                 try (PreparedStatement checkupStmt = conn.prepareStatement(checkupSql)) {
@@ -1002,7 +1007,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     checkupStmt.setObject(13, saveCheckupRequest.getDoctorUltrasoundId()); // null khi không chọn bác sĩ siêu âm
                     checkupStmt.setInt(14, saveCheckupRequest.getDoctorId());
                     checkupStmt.setLong(15, saveCheckupRequest.getCheckupDate());
-                    checkupStmt.setInt(16, saveCheckupRequest.getCheckupId()); // WHERE clause
+                    for (int i = 16; i <= 18; i++) { // null: giữ mẫu đã lưu, 0: không sử dụng mẫu
+                        checkupStmt.setObject(i, saveCheckupRequest.getTemplateId());
+                    }
+                    checkupStmt.setInt(19, saveCheckupRequest.getCheckupId()); // WHERE clause
                     checkupStmt.executeUpdate();
                 }
     
@@ -1702,7 +1710,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             String baseSelect = "SELECT a.checkup_id, a.checkup_date, c.customer_last_name, c.customer_first_name, " +
                     "d.doctor_first_name, d.doctor_last_name, a.suggestion, a.diagnosis, a.notes, a.status, a.customer_id, " +
                     "c.customer_number, c.customer_address, a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob, " +
-                    "a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat, a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number ";
+                    "a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat, a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number, " +
+                    "COALESCE(a.template_id, '') AS template_id, a.template_estimated ";
             
             String fromAndJoin = "FROM checkup AS a " +
                                  "JOIN customer AS c ON a.customer_id = c.customer_id " +
@@ -1860,7 +1869,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                             bloodPressure != null ? bloodPressure : "0/0",
                             driveUrl != null ? driveUrl : "",
                             doctorUltrasoundId != null ? doctorUltrasoundId : "0",
-                            queueNumber != null ? queueNumber : "0"
+                            queueNumber != null ? queueNumber : "0",
+                            rs.getString("template_id"),
+                            rs.getString("template_estimated")
                         });
                     }
                 }
@@ -2232,6 +2243,34 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             }
         }
       }
+      if (packet instanceof GetSummaryRequest getSummaryRequest) {
+        if (currentUser.getRole() != Role.ADMIN) {
+            UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.ACCESS_DENIED));
+            return;
+        }
+        if (getSummaryRequest.getGrouping() == null) {
+            UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.INVALID_INPUT));
+            return;
+        }
+        try (Connection conn = DatabaseManager.getConnection()) {
+            // The session keeps the role it had at login; the account may have lost it since.
+            try (PreparedStatement stmt = conn.prepareStatement(
+                    "SELECT 1 FROM User WHERE user_id = ? AND role_name = 'ADMIN' AND COALESCE(deleted, 0) = 0")) {
+                stmt.setInt(1, currentUser.getUserId());
+                try (ResultSet rs = stmt.executeQuery()) {
+                    if (!rs.next()) {
+                        UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.ACCESS_DENIED));
+                        return;
+                    }
+                }
+            }
+            UserUtil.sendPacket(currentUser.getSessionId(), SummaryReport.create(conn, getSummaryRequest));
+        } catch (SQLException e) {
+            log.error("Error creating the summary report", e);
+            UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
+        }
+      }
+
       if (packet instanceof GetExportDataRequest getExportDataRequest) {
         log.info("Received GetExportDataRequest: fromDate={}, toDate={}, doctorId={}, includeMedicine={}, includeService={}",
             getExportDataRequest.getFromDate(), getExportDataRequest.getToDate(),
@@ -3371,7 +3410,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             a.status, a.customer_id, c.customer_number, c.customer_address,
             a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob,
             a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat,
-            a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number
+            a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number,
+            COALESCE(a.template_id, '') AS template_id, a.template_estimated
         FROM
             checkup AS a
         JOIN
@@ -3432,7 +3472,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 String[] result = textRow(checkupId, checkupDate, customerLastName, customerFirstName,
                         doctorLastName + " " + doctorFirstName, suggestion, diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
                         customerGender, customerDob, checkupType, conclusion, reCheckupDate, cccdDdcn, heartBeat, bloodPressure,
-                        driveUrl, doctorUltrasoundId, queueNumber
+                        driveUrl, doctorUltrasoundId, queueNumber,
+                            rs.getString("template_id"), rs.getString("template_estimated")
                 );
                 resultList.add(result);
             }

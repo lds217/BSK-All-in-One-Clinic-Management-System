@@ -62,6 +62,7 @@ buildNumber.properties
 *.jpg
 # README screenshots (demo data only)
 !docs/screenshots/*.png
+!src/main/resources/assets/icon/*.png
 !docs/screenshots/*.jpg
 
 # ===== Database =====

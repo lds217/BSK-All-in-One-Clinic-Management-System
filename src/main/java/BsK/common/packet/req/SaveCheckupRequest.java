@@ -41,4 +41,5 @@ public class SaveCheckupRequest implements Packet {
     String[][] medicinePrescription;
     String[][] servicePrescription;
     int shift;
+    Integer templateId; // template chosen since the visit was opened; 0 for none, null keeps the saved one
 } 

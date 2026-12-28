@@ -80,9 +80,16 @@ public class RoundedButtonUI extends BasicButtonUI {
         g2.setColor(button.getForeground());
         g2.setFont(button.getFont());
         FontMetrics fm = g2.getFontMetrics();
-        int stringWidth = fm.stringWidth(button.getText());
+        String text = button.getText();
+        if (fm.stringWidth(text) > c.getWidth()) {
+            // Too long for the button: end it with "..." instead of cutting off both ends.
+            text = SwingUtilities.layoutCompoundLabel(fm, text, null, SwingConstants.CENTER, SwingConstants.CENTER,
+                    SwingConstants.CENTER, SwingConstants.CENTER, new Rectangle(0, 0, c.getWidth() - 12, c.getHeight()),
+                    new Rectangle(), new Rectangle(), 0);
+        }
+        int stringWidth = fm.stringWidth(text);
         int stringHeight = fm.getAscent();
-        g2.drawString(button.getText(), (stringWidth > 0 ? (c.getWidth() - stringWidth) / 2 : 0), (c.getHeight() + fm.getAscent()) / 2 - 2);
+        g2.drawString(text, (stringWidth > 0 ? (c.getWidth() - stringWidth) / 2 : 0), (c.getHeight() + fm.getAscent()) / 2 - 2);
 
         g2.dispose();
     }

@@ -18,6 +18,11 @@ public class LocalStorage {
     public static String username;
     public static Role role;
     public static int userId;
+
+    /** Only hides what the account may not use; the server checks every request itself. */
+    public static boolean isAdmin() {
+        return role == Role.ADMIN;
+    }
     
     
     public static List<String> chatHistory = new ArrayList<>();

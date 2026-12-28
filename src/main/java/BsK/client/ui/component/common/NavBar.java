@@ -130,12 +130,13 @@ public class NavBar extends JPanel {
         welcomePanel.add(welcomeLabel);
         userPanel.add(welcomePanel);
 
-        String[] navBarItems = {"Thống kê", "Thăm khám", "Dữ liệu", "Cài đặt", "Thông tin"};
-        String[] destination = {"DashboardPage", "CheckUpPage", "CheckUpPage", "SettingsPage", "InfoPage"};
-        String[] iconFiles = {"dashboard.png", "health-check.png", "database.png","settings.png", "info.png"};
+        String[] navBarItems = {"Thống kê", "Thăm khám", "Báo cáo", "Dữ liệu", "Cài đặt", "Thông tin"};
+        String[] destination = {"DashboardPage", "CheckUpPage", "SummaryPage", "CheckUpPage", "SettingsPage", "InfoPage"};
+        String[] iconFiles = {"dashboard.png", "health-check.png", "report.png", "database.png","settings.png", "info.png"};
         Color[] navItemColors = {
                 new Color(51, 135, 204),       // Darker Blue
                 new Color(66, 157, 21),        // Darker Green
+                new Color(13, 148, 136),       // Teal
                 new Color(200, 138, 16),       // Darker Orange
                 new Color(91, 37, 167),        // Darker Purple
                 new Color(196, 27, 36)         // Darker Red-Orange
@@ -149,15 +150,18 @@ public class NavBar extends JPanel {
             final String dest = destination[i];
             String iconFileName = iconFiles[i];
             final Color itemColor = navItemColors[i];
+            if ("SummaryPage".equals(dest) && !LocalStorage.isAdmin()) {
+                continue;
+            }
 
             RoundedPanel itemPanel = new RoundedPanel(15, itemColor.brighter(), true);
             itemPanel.setLayout(new BorderLayout(2, 2));
             itemPanel.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createEmptyBorder(2, 2, 2, 2),
-                    BorderFactory.createEmptyBorder(5, 10, 5, 10)
+                    BorderFactory.createEmptyBorder(5, 2, 5, 2)
             ));
             itemPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            itemPanel.setPreferredSize(new Dimension(100, 55));
+            itemPanel.setPreferredSize(new Dimension(82, 55));
 
             final JLabel label = new JLabel(itemText);
             label.setForeground(defaultTextColor);
@@ -264,7 +268,7 @@ public class NavBar extends JPanel {
             navItemsPanel.add(itemPanel);
 
             // --- MODIFIED SEPARATOR ---
-            if (i == 1) {
+            if (i == 1) { // after "Thăm khám"
                 // Create the separator with a darker color
                 JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
                 separator.setForeground(new Color(150, 150, 150));
@@ -567,6 +571,7 @@ public class NavBar extends JPanel {
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new LogoutRequest());
             LocalStorage.username = null;
             LocalStorage.userId = -1;
+            LocalStorage.role = null;
             mainFrame.showPage("LandingPage");
         });
 

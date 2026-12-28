@@ -323,6 +323,9 @@ public class DashboardPage extends JPanel {
                 new Color(168, 85, 247), new Color(24, 68, 68)
         };
         for (int i = 0; i < actionTitles.length; i++) {
+            if (i == 2 && !LocalStorage.isAdmin()) {
+                continue; // the report
+            }
             JButton actionButton = createActionButton(actionTitles[i], actionIcons[i], actionColors[i]);
             final int index = i;
             actionButton.addActionListener(e -> handleAction(index));
@@ -419,10 +422,7 @@ public class DashboardPage extends JPanel {
                 recheckUpDialog.setVisible(true);
                 break;
             case 2: // Daily report
-                JOptionPane.showMessageDialog(this, 
-                        "Chức năng báo cáo ngày đang được phát triển", 
-                        "Thông báo", 
-                        JOptionPane.INFORMATION_MESSAGE);
+                mainFrame.showPage("SummaryPage");
                 break;
             case 3: // View Medicine and Service Data
                 // --- MODIFIED LINE ---

@@ -3,6 +3,7 @@ package BsK.server;
 import BsK.server.database.DatabaseManager;
 import BsK.server.network.handler.ServerHandler;
 import BsK.server.security.UserAccountBootstrap;
+import BsK.server.service.CheckupTemplates;
 import BsK.server.service.GoogleDriveServiceOAuth;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
@@ -294,6 +295,19 @@ public class Server {
         // Update Google Drive status on dashboard
         dashboard.updateGoogleDriveStatus(isGoogleDriveConnected(), 
             isGoogleDriveConnected() ? "Đã kết nối" : "Chưa kết nối");
+
+        // Saving a visit needs the new columns, so they must exist before clients connect.
+        try {
+          int estimated = CheckupTemplates.prepareSchema();
+          if (estimated > 0) {
+            dashboard.addLog("Đã cập nhật cơ sở dữ liệu và ước tính loại siêu âm cho " + estimated + " lượt khám cũ.");
+          }
+        } catch (SQLException | RuntimeException e) {
+          log.error("Failed to update the database. Server will not start.", e);
+          dashboard.updateStatus("Lỗi cập nhật dữ liệu", Color.RED);
+          dashboard.addLog("Không thể cập nhật cơ sở dữ liệu. Máy chủ chưa được khởi động.");
+          return;
+        }
 
         // Accounts must be ready before clients connect: login only accepts hashed passwords.
         try {

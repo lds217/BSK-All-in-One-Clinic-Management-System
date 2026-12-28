@@ -36,6 +36,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Admin & data**
 - Manage visits, medicines, services, users and doctors (*Quản Lý Dữ Liệu*), with filtering and **Excel export** (Apache POI).
+- Reports (*Báo cáo*, admins only) for any date range: visits, doctor activity per ultrasound type and per day, new and returning patients, services and medicines.
 - Settings dialog for clinic name, address, phone, server address and storage paths.
 - An emergency button (*Khẩn cấp*) that alerts every client, and a simple chat between stations.
 

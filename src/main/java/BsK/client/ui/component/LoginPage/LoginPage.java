@@ -152,6 +152,7 @@ public class LoginPage extends JPanel {
             log.info("Login successful, UserId: {}, Role: {}", response.getUserId(), response.getRole());
             LocalStorage.username = loginField.getText();
             LocalStorage.userId = response.getUserId();
+            LocalStorage.role = response.getRole();
             LocalStorage.currentShift = shiftComboBox.getSelectedIndex() - 1; // 0 for morning, 1 for afternoon
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new ClinicInfoRequest());
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetDoctorGeneralInfo());
