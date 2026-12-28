@@ -160,7 +160,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob,
                 a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat,
                 a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number,
-                COALESCE(a.template_id, '') AS template_id, a.template_estimated
+                COALESCE(a.template_id, '') AS template_id
             FROM
                 checkup AS a
             JOIN
@@ -224,7 +224,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                             diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
                             customerGender, customerDob, checkupType, conclusion, reCheckupDate, cccdDdcn, heartBeat, bloodPressure,
                             driveUrl, doctorUltrasoundId, queueNumber,
-                            rs.getString("template_id"), rs.getString("template_estimated")
+                            rs.getString("template_id")
                     );
                     resultList.add(result);
                 }
@@ -1711,7 +1711,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                     "d.doctor_first_name, d.doctor_last_name, a.suggestion, a.diagnosis, a.notes, a.status, a.customer_id, " +
                     "c.customer_number, c.customer_address, a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob, " +
                     "a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat, a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number, " +
-                    "COALESCE(a.template_id, '') AS template_id, a.template_estimated ";
+                    "COALESCE(a.template_id, '') AS template_id ";
             
             String fromAndJoin = "FROM checkup AS a " +
                                  "JOIN customer AS c ON a.customer_id = c.customer_id " +
@@ -1870,8 +1870,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                             driveUrl != null ? driveUrl : "",
                             doctorUltrasoundId != null ? doctorUltrasoundId : "0",
                             queueNumber != null ? queueNumber : "0",
-                            rs.getString("template_id"),
-                            rs.getString("template_estimated")
+                            rs.getString("template_id")
                         });
                     }
                 }
@@ -3411,7 +3410,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             a.customer_weight, a.customer_height, c.customer_gender, c.customer_dob,
             a.checkup_type, a.conclusion, a.reCheckupDate, c.cccd_ddcn, a.heart_beat,
             a.blood_pressure, c.drive_url, a.doctor_ultrasound_id, a.queue_number,
-            COALESCE(a.template_id, '') AS template_id, a.template_estimated
+            COALESCE(a.template_id, '') AS template_id
         FROM
             checkup AS a
         JOIN
@@ -3473,7 +3472,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         doctorLastName + " " + doctorFirstName, suggestion, diagnosis, notes, status, customerId, customerNumber, customerAddress, customerWeight, customerHeight,
                         customerGender, customerDob, checkupType, conclusion, reCheckupDate, cccdDdcn, heartBeat, bloodPressure,
                         driveUrl, doctorUltrasoundId, queueNumber,
-                            rs.getString("template_id"), rs.getString("template_estimated")
+                            rs.getString("template_id")
                 );
                 resultList.add(result);
             }

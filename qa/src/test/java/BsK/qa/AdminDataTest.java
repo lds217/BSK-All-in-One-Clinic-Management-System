@@ -231,13 +231,13 @@ class AdminDataTest extends ServerTestBase {
     List<List<String>> queue = rows(
         new String[] {"1", today, "L" + t, "F" + t, "L" + t + " F" + t, "SG" + t, "DG" + t, "NO" + t, "ST" + t, "1",
             "0" + x + "9", "A" + t, "60.5", "170", "Nam", "0", "TY" + t, "CO" + t, "86400000", "012345678901", "80",
-            "1" + x + "2", "http" + t, "1", "07", "28", "1"},
+            "1" + x + "2", "http" + t, "1", "07", "28"},
         new String[] {"2", today, "QA", "P", "Test Doctor", "null", "null", "null", "null", "2",
             "", "null", "null", "null", "null", "0", "null", "null", "null", "", "null",
-            "null", "", "null", "00", "", "0"},
+            "null", "", "null", "00", ""},
         new String[] {"3", today, "QA", "P", "Test Doctor", "", "", "", "", "2",
             "", "null", "0", "0", "null", "0", "", "", "", "", "0",
-            "", "", "", "123", "33", "0"});
+            "", "", "", "123", "33"});
     assertRows(queue, desk.request(new GetCheckUpQueueRequest(0), GetCheckUpQueueResponse.class).getQueue());
     desk.drain(GetCheckUpQueueUpdateResponse.class);
     assertRows(queue, desk.request(new GetCheckUpQueueUpdateRequest(0), GetCheckUpQueueUpdateResponse.class).getQueue());

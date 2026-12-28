@@ -77,7 +77,7 @@ class TemplateTest extends ServerTestBase {
     assertEquals(2, visits.size());
     for (var v : visits) {
       boolean none = v.getCheckupId().equals(String.valueOf(without));
-      assertEquals(none ? "/0" : "28/1", v.getTemplateId() + "/" + v.getTemplateEstimated());
+      assertEquals(none ? "" : "28", v.getTemplateId());
     }
   }
 
@@ -160,7 +160,7 @@ class TemplateTest extends ServerTestBase {
     TestServer.insert("UPDATE Checkup SET template_id=28, template_estimated=1 WHERE checkup_id=?", estimated);
     TestServer.insert("UPDATE Checkup SET template_id=28 WHERE checkup_id=?", chosen);
     TestServer.insert("UPDATE Checkup SET template_id=99, doctor_ultrasound_id=NULL WHERE checkup_id=?", deleted);
-    assertEquals(List.of(new TemplateUse(28, "4D", 1, "Test Doctor", 2, 1), new TemplateUse(99, "", 0, "", 1, 0)),
+    assertEquals(List.of(new TemplateUse(28, "4D", 1, "Test Doctor", 2), new TemplateUse(99, "", 0, "", 1)),
         admin().request(new GetSummaryRequest(0, Long.MAX_VALUE, 0, 0, Grouping.MONTH), GetSummaryResponse.class).getTemplates());
   }
 }

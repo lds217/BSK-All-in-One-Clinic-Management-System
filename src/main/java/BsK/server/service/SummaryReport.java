@@ -263,7 +263,7 @@ public final class SummaryReport {
         List<TemplateUse> templates = new ArrayList<>();
         try (PreparedStatement stmt = period("""
                 SELECT a.template_id, t.template_name, a.doctor_ultrasound_id, d.doctor_last_name || ' ' || d.doctor_first_name AS doctor,
-                    COUNT(*) AS visits, SUM(a.template_estimated) AS estimated
+                    COUNT(*) AS visits
                 FROM Checkup a LEFT JOIN CheckupTemplate t ON t.template_id = a.template_id
                     LEFT JOIN Doctor d ON d.doctor_id = a.doctor_ultrasound_id
                 WHERE a.checkup_date >= ? AND a.checkup_date < ? AND a.template_id IS NOT NULL
@@ -272,7 +272,7 @@ public final class SummaryReport {
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
                 templates.add(new TemplateUse(rs.getInt("template_id"), text(rs.getString("template_name")).trim(),
-                        rs.getInt("doctor_ultrasound_id"), text(rs.getString("doctor")).trim(), rs.getInt("visits"), rs.getInt("estimated")));
+                        rs.getInt("doctor_ultrasound_id"), text(rs.getString("doctor")).trim(), rs.getInt("visits")));
             }
         }
         return templates;

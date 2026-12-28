@@ -314,9 +314,7 @@ public class CheckUpPage extends JPanel {
     private String templateTitle = "";
     private Integer selectedTemplateId; // chosen since the visit was opened; 0 for "no template", null if nothing was chosen
     private int savedTemplateId; // of the open visit, as it was loaded; 0 if it has none
-    private boolean savedTemplateEstimated;
     private boolean fillingTemplateComboBox; // by the program: must not apply a template to the visit
-    private JLabel templateLabel;
     private String templateGender = "";
     private String templateContent = "";
     private String templateConclusion = "";
@@ -909,7 +907,7 @@ public class CheckUpPage extends JPanel {
         gbcTemplate.fill = GridBagConstraints.HORIZONTAL;
 
         gbcTemplate.gridx = 0; gbcTemplate.gridy = 0;
-        templateLabel = new JLabel("Chọn mẫu:");
+        JLabel templateLabel = new JLabel("Chọn mẫu:");
         templateLabel.setFont(labelFont);
         templatePanel.add(templateLabel, gbcTemplate);
 
@@ -2398,8 +2396,7 @@ public class CheckUpPage extends JPanel {
 
         // Handle RTF notes content
         String savedTemplate = selectedPatient.getTemplateId();
-        showSavedTemplate(savedTemplate == null || savedTemplate.isEmpty() ? 0 : Integer.parseInt(savedTemplate),
-                "1".equals(selectedPatient.getTemplateEstimated()));
+        showSavedTemplate(savedTemplate == null || savedTemplate.isEmpty() ? 0 : Integer.parseInt(savedTemplate));
         String notes = selectedPatient.getNotes();
         if (notes != null && !notes.isEmpty()) {
             if (isValidRtfContent(notes)) {
@@ -5530,13 +5527,11 @@ public class CheckUpPage extends JPanel {
      * Shows the template a visit was saved with and uses its print settings. The texts of the visit are not
      * touched. Replaces everything left over from the previous visit.
      */
-    private void showSavedTemplate(int templateId, boolean estimated) {
+    private void showSavedTemplate(int templateId) {
         selectedTemplateId = null;
         savedTemplateId = templateId;
-        savedTemplateEstimated = estimated;
         Template template = findTemplate(templateId);
         showInTemplateComboBox(template);
-        templateLabel.setText(template != null && estimated ? "Mẫu (ước tính):" : "Chọn mẫu:");
         templateTitle = template == null ? null : template.getTemplateTitle();
         photoNum = template == null ? 0 : Integer.parseInt(template.getPhotoNum());
         orientationComboBox.setSelectedItem(template == null || template.getPrintType() == null ? "Ngang" : template.getPrintType());
@@ -5568,7 +5563,6 @@ public class CheckUpPage extends JPanel {
             selectedTemplateId = 0;
             templateTitle = null;
             photoNum = 0;
-            templateLabel.setText("Chọn mẫu:");
             // Clear template info when no template is selected
             imageCountValueLabel.setText("-");
             genderValueLabel.setText("-");
@@ -5593,7 +5587,6 @@ public class CheckUpPage extends JPanel {
 
         templateTitle = template.getTemplateTitle();
         selectedTemplateId = template.getTemplateId();
-        templateLabel.setText("Chọn mẫu:");
         photoNum = Integer.parseInt(template.getPhotoNum());
         
         // Use a try-catch for the RTF content to prevent application crashes
@@ -5665,7 +5658,7 @@ public class CheckUpPage extends JPanel {
             if (selectedTemplateId != null) {
                 showInTemplateComboBox(findTemplate(selectedTemplateId));
             } else {
-                showSavedTemplate(savedTemplateId, savedTemplateEstimated);
+                showSavedTemplate(savedTemplateId);
             }
         });
 
@@ -5731,7 +5724,7 @@ public class CheckUpPage extends JPanel {
             if (provinceComboBox.getItemCount() > 0) provinceComboBox.setSelectedIndex(0);
             // ward and ward will be cleared by province selection listener
             checkupTypeComboBox.setSelectedIndex(0);
-            showSavedTemplate(0, false);
+            showSavedTemplate(0);
 
             customerWeightSpinner.setValue(0);
             customerHeightSpinner.setValue(0);

@@ -300,7 +300,7 @@ public class Server {
         try {
           int estimated = CheckupTemplates.prepareSchema();
           if (estimated > 0) {
-            dashboard.addLog("Đã cập nhật cơ sở dữ liệu và ước tính loại siêu âm cho " + estimated + " lượt khám cũ.");
+            dashboard.addLog("Đã cập nhật cơ sở dữ liệu và gán loại siêu âm cho " + estimated + " lượt khám cũ.");
           }
         } catch (SQLException | RuntimeException e) {
           log.error("Failed to update the database. Server will not start.", e);

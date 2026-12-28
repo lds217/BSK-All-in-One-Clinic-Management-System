@@ -131,7 +131,6 @@ public class GetSummaryResponse implements Packet {
         private int doctorId;     // 0 if no ultrasound doctor was recorded
         private String doctor;    // empty if there is none
         private int visits;
-        private int estimated;    // of these, visits whose template was guessed from the text
     }
 
     /** A service or a medicine. */

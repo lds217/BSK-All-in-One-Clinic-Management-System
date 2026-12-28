@@ -33,7 +33,6 @@ public class Patient {
     private String doctorUltrasoundId;
     private String queueNumber;
     private String templateId;        // empty if the visit has no template
-    private String templateEstimated; // "1" if the template was guessed from the text
 
     public Patient(String[][] array) {
         this.checkupId = array[0][0];
@@ -62,13 +61,12 @@ public class Patient {
         this.doctorUltrasoundId = array[0][23];
         this.queueNumber = array[0][24];
         this.templateId = array[0][25];
-        this.templateEstimated = array[0][26];
     }
 
     // New constructor for a single patient data row
     public Patient(String[] data) {
-        if (data.length < 27) {
-            throw new IllegalArgumentException("Patient data array must contain at least 27 elements to include the template.");
+        if (data.length < 26) {
+            throw new IllegalArgumentException("Patient data array must contain at least 26 elements to include the template.");
         }
         this.checkupId = data[0];
         this.checkupDate = data[1];
@@ -96,6 +94,5 @@ public class Patient {
         this.doctorUltrasoundId = data[23];
         this.queueNumber = data[24];
         this.templateId = data[25];
-        this.templateEstimated = data[26];
     }
 }
