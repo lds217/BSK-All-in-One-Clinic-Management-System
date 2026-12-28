@@ -114,6 +114,17 @@ class DurabilityTest extends ServerTestBase {
       }
     } finally {
       server.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+      // Windows can keep the files of a killed process locked for some seconds; JUnit deletes the folder at once.
+      for (String file : List.of("out.txt", "database/BSK.db-wal", "database/BSK.db-shm", "database/BSK.db")) {
+        for (int i = 0; i < 300; i++) {
+          try {
+            Files.deleteIfExists(dir.resolve(file));
+            break;
+          } catch (IOException stillLocked) {
+            Thread.sleep(100);
+          }
+        }
+      }
     }
   }
 
