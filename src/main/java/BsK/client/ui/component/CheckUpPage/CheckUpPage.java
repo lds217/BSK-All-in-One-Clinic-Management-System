@@ -132,7 +132,6 @@ import net.sf.jasperreports.view.JasperViewer;
 import BsK.common.packet.req.GetPatientHistoryRequest;
 import BsK.common.packet.res.GetPatientHistoryResponse;
 import BsK.common.packet.req.SaveCheckupRequest;
-import BsK.common.packet.req.UploadCheckupImageRequest;
 import BsK.common.packet.req.UploadCheckupPdfRequest;
 import BsK.common.packet.res.UploadCheckupImageResponse;
 import BsK.common.packet.res.UploadCheckupPdfResponse;
@@ -215,7 +214,6 @@ public class CheckUpPage extends JPanel {
     private final ResponseListener<UploadCheckupImageResponse> uploadImageResponseListener = this::handleUploadImageResponse;
     private final ResponseListener<UploadCheckupPdfResponse> uploadPdfResponseListener = this::handleUploadPdfResponse;
     private final ResponseListener<SyncCheckupImagesResponse> syncImagesResponseListener = this::handleSyncImagesResponse;
-    private final ResponseListener<GetCheckupImageResponse> getImageResponseListener = this::handleGetCheckupImageResponse;
     private final ResponseListener<DeleteCheckupImageResponse> deleteImageResponseListener = this::handleDeleteImageResponse;
     private final ResponseListener<SaveCheckupRes> saveCheckupResponseListener = this::handleSaveCheckupResponse;
     private JTextField checkupIdField, customerLastNameField, customerFirstNameField,customerAddressField, customerPhoneField, customerIdField, customerCccdDdcnField;
@@ -317,7 +315,6 @@ public class CheckUpPage extends JPanel {
     private boolean isWebcamInitialized = false;
     private JPanel webcamContainer;
     private final Object mediaStateLock = new Object();
-    private final ExecutorService imageUploadExecutor = Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService timeoutExecutor = Executors.newSingleThreadScheduledExecutor();
     private final Map<String, Future<?>> uploadTimeoutTasks = new ConcurrentHashMap<>();
     
@@ -1359,7 +1356,6 @@ public class CheckUpPage extends JPanel {
         ClientHandler.addResponseListener(UploadCheckupImageResponse.class, uploadImageResponseListener);
         ClientHandler.addResponseListener(UploadCheckupPdfResponse.class, uploadPdfResponseListener);
         ClientHandler.addResponseListener(SyncCheckupImagesResponse.class, syncImagesResponseListener);
-        ClientHandler.addResponseListener(GetCheckupImageResponse.class, getImageResponseListener);
         ClientHandler.addResponseListener(DeleteCheckupImageResponse.class, deleteImageResponseListener);
         ClientHandler.addResponseListener(SaveCheckupRes.class, saveCheckupResponseListener);
     }
@@ -2505,7 +2501,7 @@ public class CheckUpPage extends JPanel {
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetPatientHistoryRequest(Integer.parseInt(selectedPatient.getCustomerId())));
         requestOrderInfo(selectedPatient.getCheckupId());
         // Sync images from server to client for consistency
-        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new SyncCheckupImagesRequest(selectedPatient.getCheckupId()));
+        VisitImageSync.open(selectedPatient.getCheckupId(), this::onImagesChanged);
         pendingHistoryCustomerId = Integer.parseInt(selectedPatient.getCustomerId());
         pendingWardLoadCheckupId = selectedPatient.getCheckupId();
         String fullAddress = selectedPatient.getCustomerAddress();
@@ -3553,25 +3549,16 @@ public class CheckUpPage extends JPanel {
                 targetPath = mediaPath.resolve(newFileName);
             } while (Files.exists(targetPath)); // two images within one millisecond
             
-            safeMoveWithRetry(imagePath, targetPath);
+            VisitImageSync.prepareUpload(targetPath);
+            try {
+                safeMoveWithRetry(imagePath, targetPath);
+            } catch (IOException e) {
+                VisitImages.unmark(targetPath);
+                throw e;
+            }
             log.info("Moved ultrasound image from {} to {}", imagePath, targetPath);
             
-            // Offload image decoding & upload
-            final String storedName = newFileName;
-            final Path storedPath = targetPath;
-            imageUploadExecutor.submit(() -> {
-                try {
-                    BufferedImage image = ImageIO.read(storedPath.toFile());
-                    if (image != null) {
-                        uploadImageInBackground(storedName, image);
-                        log.info("Started uploading ultrasound image to server: {}", storedName);
-                    } else {
-                        log.warn("Could not read ultrasound image for upload: {}", storedPath);
-                    }
-                } catch (Exception uploadEx) {
-                    log.error("Error reading ultrasound image for upload: {}", uploadEx.getMessage(), uploadEx);
-                }
-            });
+            VisitImageSync.upload(owner.checkupId(), targetPath, null);
             
             SwingUtilities.invokeLater(() -> {
                 if (owner.checkupId().equals(currentCheckupIdForMedia)) {
@@ -3814,6 +3801,7 @@ public class CheckUpPage extends JPanel {
                 BufferedImage image = selectedWebcam.getImage();
                 if (image != null) {
                     // Save locally as JPG for consistency (compressed format for client storage)
+                    VisitImageSync.prepareUpload(filePath);
                     ImageIO.write(image, "JPG", filePath.toFile());
                     log.info("Picture taken and saved locally as JPG at: {}", filePath);
 
@@ -3821,8 +3809,7 @@ public class CheckUpPage extends JPanel {
                     loadAndDisplayImages(capturedMediaPath);
 
                     // Now, upload in the background
-                    // The filename already contains the checkup ID, so uploadImageInBackground will extract it safely
-                    uploadImageInBackground(fileName, image);
+                    VisitImageSync.upload(capturedCheckupId, filePath, image);
 
                 } else {
                     throw new IOException("Không thể lấy ảnh từ webcam");
@@ -3839,41 +3826,6 @@ public class CheckUpPage extends JPanel {
 
     
     
-    private void uploadImageInBackground(String fileName, BufferedImage image) {
-        imageUploadExecutor.submit(() -> {
-            try {
-                // CRITICAL FIX: Extract checkup ID from filename instead of using volatile field
-                // This prevents race conditions when user switches patients during upload
-                String checkupId = extractCheckupIdFromFilename(fileName);
-                if (checkupId == null || checkupId.isEmpty()) {
-                    log.error("CRITICAL: Failed to extract checkup ID from filename: {}. Upload aborted to prevent data corruption.", fileName);
-                    return;
-                }
-                
-                log.info("Uploading image {} for checkup ID: {}", fileName, checkupId);
-                
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                
-                // CHANGE 1: Write the image as a JPG instead of PNG.
-                // This creates compressed JPG data, which is smaller and faster to upload.
-                ImageIO.write(image, "jpg", baos);
-                
-                byte[] imageData = baos.toByteArray();
-                baos.close();
-    
-                // CHANGE 2: Use the original fileName (which should already be .jpg).
-                // No need to rename it to .png anymore.
-                UploadCheckupImageRequest request = new UploadCheckupImageRequest(checkupId, imageData, fileName);
-                
-                NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
-                log.info("Sent UploadCheckupImageRequest for {} (checkupId: {})", fileName, checkupId);
-    
-            } catch (IOException e) {
-                log.error("Failed to convert image to JPG for upload: {}", fileName, e);
-            }
-        });
-    }
-
     /**
      * Extracts checkup ID from filename format: IMG_{checkupId}_{timestamp}.jpg
      * This prevents race conditions where currentCheckupIdForMedia changes while processing.
@@ -3930,24 +3882,14 @@ public class CheckUpPage extends JPanel {
 
         log.info("Deleting image {} for checkup ID: {}", fileName, checkupId);
 
-        // Send delete request to server
-        DeleteCheckupImageRequest request = new DeleteCheckupImageRequest(checkupId, fileName);
-        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
-        log.info("Sent DeleteCheckupImageRequest for file: {} in checkup: {}", fileName, checkupId);
-
-        // Delete local file immediately
+        // Deleted here at once. The server deletes it too and tells the other stations.
         try {
-            if (imageFile.delete()) {
-                log.info("Successfully deleted local image file: {}", fileName);
-                // Refresh the gallery
-                if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
-                    loadAndDisplayImages(currentCheckupMediaPath);
-                }
-            } else {
-                log.warn("Failed to delete local image file: {}", fileName);
-            }
-        } catch (Exception e) {
+            VisitImageSync.delete(checkupId, imageFile.toPath());
+        } catch (IOException e) {
             log.error("Error deleting local image file: {}", fileName, e);
+        }
+        if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
+            loadAndDisplayImages(currentCheckupMediaPath);
         }
     }
 
@@ -3985,6 +3927,7 @@ public class CheckUpPage extends JPanel {
             });
         } else {
             log.error("Failed to delete image from server: {} - {}", fileName, response.getMessage());
+            VisitImageSync.refresh(extractCheckupIdFromFilename(fileName)); // it still exists, so show it again
             SwingUtilities.invokeLater(() -> {
                 JOptionPane.showMessageDialog(this,
                         "Lỗi khi xóa ảnh trên server: " + response.getMessage(),
@@ -4012,66 +3955,22 @@ public class CheckUpPage extends JPanel {
         }
     }
 
-    private void handleSyncImagesResponse(SyncCheckupImagesResponse response) {
-        if (response.isSuccess()) {
-            String checkupId = response.getCheckupId();
-            int imageCount = response.getImageNames() != null ? response.getImageNames().size() : 0;
-            log.info("Received image manifest for checkup {}. Found {} images. Requesting data individually.", checkupId, imageCount);
-    
-            SwingUtilities.invokeLater(() -> {
-                if (!isStillSelectedCheckup(checkupId)) {
-                    log.info("Ignoring stale image sync manifest for checkup {}", checkupId);
-                    return;
-                }
-                try {
-                    // Step 1: Create the local directory for this checkup
-                    Path mediaDir = Paths.get(LocalStorage.checkupMediaBaseDir, checkupId);
-                    if (!Files.exists(mediaDir)) {
-                        Files.createDirectories(mediaDir);
-                    }
-                    
-                    // Step 2 (Optional but Recommended): Clear the local directory to ensure it perfectly matches the server.
-                    // This prevents images deleted on the server from lingering on the client.
-                    // MODIFICATION: Do NOT clear local directory to preserve unsynced/locally-captured images
-                    // This fixes the issue where images disappear if network disconnects before upload completes.
-                    /*
-                    try (DirectoryStream<Path> stream = Files.newDirectoryStream(mediaDir)) {
-                        for (Path entry : stream) {
-                            Files.delete(entry);
-                        }
-                    }
-                    log.info("Cleared local media directory for checkup {}", checkupId);
-                    */
+    /** The images of the visit are up to date again, after a change on the server or on another station. */
+    private void onImagesChanged(String checkupId, int downloading) {
+        SwingUtilities.invokeLater(() -> {
+            if (!isStillSelectedCheckup(checkupId) || currentCheckupMediaPath == null) {
+                return;
+            }
+            loadAndDisplayImages(currentCheckupMediaPath);
+            if (downloading > 0 && callingStatusLabel != null) {
+                callingStatusLabel.setText("Đang tải " + downloading + " hình ảnh từ server...");
+                callingStatusLabel.setForeground(new Color(0, 100, 0));
+            }
+        });
+    }
 
-                    // Step 3: Request each image from the server one by one
-                    if (imageCount > 0) {
-                        for (String imageName : response.getImageNames()) {
-                            log.info("Requesting image data for: {}", imageName);
-                            GetCheckupImageRequest request = new GetCheckupImageRequest(checkupId, imageName);
-                            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
-                        }
-                    } else {
-                        // If there are no images on the server, ensure the gallery is empty
-                        if (checkupId.equals(currentCheckupIdForMedia)) {
-                            loadAndDisplayImages(mediaDir);
-                        }
-                    }
-                    
-                    // Update UI status
-                    if (callingStatusLabel != null) {
-                        callingStatusLabel.setText("Đang tải " + imageCount + " hình ảnh từ server...");
-                        callingStatusLabel.setForeground(new Color(0, 100, 0));
-                    }
-    
-                } catch (Exception e) {
-                    log.error("Failed to process synced image manifest: {}", e.getMessage());
-                    if (callingStatusLabel != null) {
-                        callingStatusLabel.setText("Lỗi khi xử lý danh sách hình ảnh: " + e.getMessage());
-                        callingStatusLabel.setForeground(Color.RED);
-                    }
-                }
-            });
-        } else {
+    private void handleSyncImagesResponse(SyncCheckupImagesResponse response) {
+        if (!response.isSuccess()) { // a list that could be read is handled by VisitImageSync
             log.warn("Image sync failed for checkup {}: {}", response.getCheckupId(), response.getMessage());
             SwingUtilities.invokeLater(() -> {
                 if (callingStatusLabel != null) {
@@ -4081,61 +3980,6 @@ public class CheckUpPage extends JPanel {
             });
         }
     }
-    
-    
-    // ----------------- NEW METHOD -----------------
-    // ADD this new method to your CheckUpPage class.
-    private void handleGetCheckupImageResponse(GetCheckupImageResponse response) {
-        if (response.isSuccess() && response.getImageData() != null) {
-            log.info("Received image data for {} from checkup {}", response.getImageName(), response.getCheckupId());
-    
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    Path mediaDir = Paths.get(LocalStorage.checkupMediaBaseDir, response.getCheckupId());
-                    if (!Files.exists(mediaDir)) {
-                        Files.createDirectories(mediaDir);
-                    }
-    
-                    // For client-side consistency, we'll save everything as a JPG.
-                    String jpgImageName = response.getImageName().replaceAll("\\.\\w+$", ".jpg");
-                    java.io.File imageFile = new java.io.File(mediaDir.toFile(), jpgImageName);
-    
-                    // Try to read the byte array as a BufferedImage and write it as a JPG.
-                    // This handles conversion from PNG, BMP, etc.
-                    try (java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(response.getImageData())) {
-                        java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(bais);
-                        if (image != null) {
-                            javax.imageio.ImageIO.write(image, "JPG", imageFile);
-                        } else {
-                            throw new IOException("ImageIO.read returned null; could not decode image format.");
-                        }
-                    }
-    
-                    log.debug("Saved synced image as JPG: {}", imageFile.getAbsolutePath());
-    
-                    // If this image belongs to the currently selected patient, refresh the gallery to show it.
-                    // Use atomic read to prevent race conditions
-                    String currentId;
-                    Path currentPath;
-                    synchronized (mediaStateLock) {
-                        currentId = currentCheckupIdForMedia;
-                        currentPath = currentCheckupMediaPath;
-                    }
-                    if (currentId != null && response.getCheckupId().equals(currentId) && currentPath != null
-                            && isStillSelectedCheckup(response.getCheckupId())) {
-                        loadAndDisplayImages(currentPath);
-                    }
-    
-                } catch (IOException e) {
-                    log.error("Failed to save synced image {} locally: {}", response.getImageName(), e.getMessage());
-                    // As a fallback, you could write the raw bytes if conversion fails, but logging the error is often enough.
-                }
-            });
-        } else {
-            log.error("Failed to get image {} for checkup {}: {}", response.getImageName(), response.getCheckupId(), response.getMessage());
-        }
-    }
-
 
     private void handleRecordVideo() {
         // Atomically capture the media state to prevent race conditions
@@ -4364,6 +4208,7 @@ public class CheckUpPage extends JPanel {
         }
 
         imageGalleryPanel.removeAll(); // Clear existing images
+        selectedImagesForPrint.removeIf(file -> !file.exists()); // deleted here or on another station
 
         File mediaFolder = mediaPath.toFile();
         if (mediaFolder.exists() && mediaFolder.isDirectory()) {
@@ -5724,6 +5569,7 @@ public class CheckUpPage extends JPanel {
             }
             if (scanningPage == this) {
                 openVisit = null;
+                VisitImageSync.close();
             }
             selectedCheckupId = null;
 

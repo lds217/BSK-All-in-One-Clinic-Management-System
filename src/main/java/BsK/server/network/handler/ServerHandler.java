@@ -1321,6 +1321,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     
             // 5. Asynchronously upload to Google Drive (your existing logic)
             uploadCheckupImageToGoogleDriveAsync(checkupId, storedFileName, imageData);
+            broadcastImageList(checkupId);
     
         } catch (IOException e) {
             log.error("Failed to save uploaded image for checkupId {}: {}", checkupId, e.getMessage());
@@ -1380,21 +1381,15 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 
         try {
             // 2. Delete the local file if it exists
-            boolean localDeleted = false;
-            if (Files.exists(filePath)) {
-                Files.delete(filePath);
-                localDeleted = true;
-                log.info("Successfully deleted local image: {}", filePath);
-            } else {
-                log.warn("Local file not found: {}", filePath);
-            }
+            String storedFileName = deleteStoredImage(filePath);
     
             // 3. Send success response to client immediately
             UserUtil.sendPacket(currentUser.getSessionId(), 
                 new DeleteCheckupImageResponse(true, "Xóa ảnh thành công.", fileName));
     
             // 4. Asynchronously delete from Google Drive
-            deleteCheckupImageFromGoogleDriveAsync(checkupId, fileName);
+            deleteCheckupImageFromGoogleDriveAsync(checkupId, storedFileName);
+            broadcastImageList(checkupId);
     
         } catch (IOException e) {
             log.error("Failed to delete image for checkupId {}: {}", checkupId, e.getMessage());
@@ -1480,6 +1475,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             }
 
             broadcastQueueUpdate(deleteCheckupRequest.getShift());
+            broadcastImageList(checkupIdStr);
             UserUtil.sendPacket(currentUser.getSessionId(), new DeleteCheckupResponse(true, "Xóa phiếu khám thành công."));
 
         } catch (SQLException e) {
@@ -1531,43 +1527,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         String checkupId = syncCheckupImagesRequest.getCheckupId();
         log.debug("Received SyncCheckupImagesRequest for checkupId: {}", checkupId);
     
-        List<String> imageNames = new ArrayList<>();
-        // No longer create a list for byte data: List<byte[]> imageDatas = new ArrayList<>();
-        boolean success = false;
-        String message = "";
-
-        Path checkupDir = checkupImageDir(checkupId);
-        if (checkupDir == null) {
-            log.warn("Rejected image sync with an invalid checkup ID");
-            message = "Invalid checkup ID";
-        } else if (Files.exists(checkupDir) && Files.isDirectory(checkupDir)) {
-            try {
-                // We ONLY collect the names, not the file content
-                imageNames = Files.list(checkupDir)
-                    .filter(path -> {
-                        String filename = path.toString().toLowerCase();
-                        return filename.endsWith(".jpg") || filename.endsWith(".jpeg") || filename.endsWith(".png") || filename.endsWith(".gif") || filename.endsWith(".bmp");
-                    })
-                    .map(path -> path.getFileName().toString()) // Get just the filename string
-                    .collect(Collectors.toList());
-    
-                success = true;
-                message = String.format("Successfully found %d image names for checkup %s", imageNames.size(), checkupId);
-                log.debug(message);
-                
-            } catch (IOException e) {
-                log.error("Failed to list images for checkupId: {}", checkupId, e);
-                message = "Failed to read image directory on server: " + e.getMessage();
-            }
-        } else {
-            log.warn("Image directory not found for checkupId: {}", checkupId);
-            message = "No images found for this checkup on server";
-            success = true; // Not finding a directory is a successful "empty" response
-        }
-        
-        // Note: imageDatas has been removed from the constructor
-        UserUtil.sendPacket(currentUser.getSessionId(), new SyncCheckupImagesResponse(checkupId, imageNames, success, message));
-        log.debug("Sent sync response with {} image names for checkupId: {}", imageNames.size(), checkupId);
+        // In order with the lists sent after a change, so the last one a station gets is the newest
+        int sessionId = currentUser.getSessionId();
+        broadcastInOrder(() -> UserUtil.sendPacket(sessionId, listCheckupImages(checkupId)));
     }
     if (packet instanceof GetCheckupImageRequest getImageRequest) {
         String checkupId = getImageRequest.getCheckupId();
@@ -3238,6 +3200,62 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         }
         return name;
     }
+  }
+
+  /**
+   * Deletes the image and returns the name it was stored under. Stations keep every image as JPG, so they may ask for
+   * "x.jpg" when "x.png" is stored.
+   */
+  private static String deleteStoredImage(Path file) throws IOException {
+    String name = file.getFileName().toString();
+    if (Files.deleteIfExists(file)) {
+        log.info("Deleted image {}", file);
+        return name;
+    }
+    String key = name.replaceFirst("\\.\\w+$", "");
+    for (String stored : imageNames(file.getParent())) {
+        if (stored.replaceFirst("\\.\\w+$", "").equalsIgnoreCase(key)) {
+            Files.deleteIfExists(file.resolveSibling(stored));
+            log.info("Deleted image {}, asked for as {}", file.resolveSibling(stored), name);
+            return stored;
+        }
+    }
+    log.warn("Image to delete not found: {}", file);
+    return name;
+  }
+
+  private static List<String> imageNames(Path dir) throws IOException {
+    if (!Files.isDirectory(dir)) {
+        return new ArrayList<>();
+    }
+    try (Stream<Path> files = Files.list(dir)) {
+        return files.map(file -> file.getFileName().toString())
+            .filter(name -> name.toLowerCase().matches(".*\\.(jpg|jpeg|png|gif|bmp)"))
+            .collect(Collectors.toCollection(ArrayList::new));
+    }
+  }
+
+  private SyncCheckupImagesResponse listCheckupImages(String checkupId) {
+    Path dir = checkupImageDir(checkupId);
+    if (dir == null) {
+        return new SyncCheckupImagesResponse(checkupId, new ArrayList<>(), false, "Mã khám không hợp lệ.");
+    }
+    // Stations remove what is not on the list, so "no images" must not be the answer when the disk is missing
+    if (!Files.isDirectory(dir.getParent())) {
+        log.error("Image folder {} does not exist", dir.getParent().toAbsolutePath());
+        return new SyncCheckupImagesResponse(checkupId, new ArrayList<>(), false, "Không tìm thấy thư mục ảnh trên máy chủ.");
+    }
+    try {
+        return new SyncCheckupImagesResponse(checkupId, imageNames(dir), true, "");
+    } catch (IOException | RuntimeException e) {
+        log.error("Failed to list images for checkupId: {}", checkupId, e);
+        return new SyncCheckupImagesResponse(checkupId, new ArrayList<>(), false, "Không đọc được danh sách ảnh trên máy chủ.");
+    }
+  }
+
+  /** Sends the images of the visit to all stations, soon, from the broadcast thread. */
+  private void broadcastImageList(String checkupId) {
+    broadcastInOrder(() -> UserUtil.broadcastToAuthenticated(listCheckupImages(checkupId.trim())));
   }
 
   private void deleteLocalCheckupImageFolder(String checkupId) throws IOException {

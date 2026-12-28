@@ -2,6 +2,7 @@ package BsK.client.network.handler;
 
 
 import BsK.client.LocalStorage;
+import BsK.client.ui.component.CheckUpPage.VisitImageSync;
 import BsK.client.ui.handler.UIHandler;
 import BsK.common.Protocol;
 import BsK.common.entity.DoctorItem;
@@ -135,6 +136,15 @@ public class ClientHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         return;
       }
       
+      // Not a listener of the check-up page: images can also change while another screen is shown
+      if (packet instanceof SyncCheckupImagesResponse list) {
+        VisitImageSync.onServerList(list);
+      } else if (packet instanceof GetCheckupImageResponse image) {
+        VisitImageSync.onImage(image);
+      } else if (packet instanceof UploadCheckupImageResponse upload) {
+        VisitImageSync.onUploaded(upload);
+      }
+
       // Dispatch to registered listeners
       List<ResponseListener<?>> responseListeners = listeners.get(packet.getClass());
       if (responseListeners != null && !responseListeners.isEmpty()) {

@@ -133,6 +133,64 @@ class DeleteAndImageTest extends ServerTestBase {
     assertTrue(Files.exists(image));
   }
 
+  @Test
+  @DisplayName("every station gets the new image list after an upload, a delete and the delete of the visit")
+  void imageChangesReachAllStations() throws Exception {
+    TestClient admin = admin();
+    TestClient other = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    String name = "IMG_" + checkup + "_20260101_080000.jpg";
+
+    admin.send(new UploadCheckupImageRequest("" + checkup, new byte[] {1}, name));
+    assertEquals(List.of(name), imageList(other, checkup));
+    other.send(new DeleteCheckupImageRequest("" + checkup, name));
+    assertEquals(List.of(), imageList(other, checkup));
+    assertEquals(List.of(name), imageList(admin, checkup));
+    assertEquals(List.of(), imageList(admin, checkup));
+
+    Path image = image(checkup);
+    admin.send(new DeleteCheckupRequest(checkup, 0));
+    assertEquals(List.of(), imageList(other, checkup));
+    assertFalse(Files.exists(image));
+  }
+
+  @Test
+  @DisplayName("stations keep images as JPG: deleting x.jpg deletes the stored x.png, but only if there is no x.jpg")
+  void deleteFindsOtherExtension() throws Exception {
+    TestClient station = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    Path jpg = image(checkup);
+    String base = jpg.getFileName().toString().replace(".jpg", "");
+    Path png = Files.write(jpg.resolveSibling(base + ".png"), new byte[] {1});
+    Path similar = Files.write(jpg.resolveSibling(base + "1.png"), new byte[] {1});
+    var delete = new DeleteCheckupImageRequest("" + checkup, base + ".jpg");
+
+    assertTrue(station.request(delete, DeleteCheckupImageResponse.class).isSuccess());
+    assertFalse(Files.exists(jpg));
+    assertTrue(Files.exists(png));
+    assertTrue(station.request(delete, DeleteCheckupImageResponse.class).isSuccess());
+    assertFalse(Files.exists(png));
+    assertTrue(Files.exists(similar));
+  }
+
+  @Test
+  @DisplayName("a missing image disk is an error, not a visit without images")
+  void missingImageDisk() throws Exception {
+    TestClient station = user();
+    assertFalse(station.request(new SyncCheckupImagesRequest("1"), SyncCheckupImagesResponse.class).isSuccess());
+    Files.createDirectories(Path.of("img_db"));
+    var reply = station.request(new SyncCheckupImagesRequest("1"), SyncCheckupImagesResponse.class);
+    assertTrue(reply.isSuccess());
+    assertEquals(List.of(), reply.getImageNames());
+  }
+
+  private static List<String> imageList(TestClient station, int checkup) {
+    var list = station.require(SyncCheckupImagesResponse.class);
+    assertTrue(list.isSuccess(), list.getMessage());
+    assertEquals("" + checkup, list.getCheckupId());
+    return list.getImageNames();
+  }
+
   private static Path image(int checkup) throws Exception {
     Path image = Path.of("img_db", "" + checkup, "IMG_" + checkup + "_20260101_070000.jpg");
     Files.createDirectories(image.getParent());

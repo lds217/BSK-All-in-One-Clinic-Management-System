@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Properties;
 import javax.swing.JOptionPane;
@@ -295,6 +296,14 @@ public class Server {
         // Update Google Drive status on dashboard
         dashboard.updateGoogleDriveStatus(isGoogleDriveConnected(), 
             isGoogleDriveConnected() ? "Đã kết nối" : "Chưa kết nối");
+
+        // Must exist before the first image: a missing folder is reported to the stations as an error.
+        try {
+          Files.createDirectories(Path.of(imageDbPath));
+        } catch (IOException e) {
+          log.error("Failed to create the image folder {}", imageDbPath, e);
+          dashboard.addLog("Không tạo được thư mục ảnh: " + imageDbPath);
+        }
 
         // Saving a visit needs the new columns, so they must exist before clients connect.
         try {

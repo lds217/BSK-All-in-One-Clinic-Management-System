@@ -8,7 +8,7 @@ MVN="${MVN:-mvn}"
 # A new group must also be added to .github/workflows/tests.yml.
 tests=(
   [1]='QueueTest,!QueueTest#lastBroadcastIsCurrent,DurabilityTest,TransactionTest'
-  [2]='QueueTest#lastBroadcastIsCurrent,DeleteAndImageTest,PatientTest,PatientSearchTest,DuplicatePatientPromptTest,NameSearchSyncTest'
+  [2]='QueueTest#lastBroadcastIsCurrent,DeleteAndImageTest,VisitImagesTest,PatientTest,PatientSearchTest,DuplicatePatientPromptTest,NameSearchSyncTest'
   [3]='SaveCheckupTest,SecurityTest'
   [4]='SessionTest,AdminDataTest,SummaryTest,DateRangeTest,TemplateTest,PrescriptionInputTest'
 )
