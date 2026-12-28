@@ -2949,6 +2949,7 @@ public class CheckUpPage extends JPanel {
             imageRefreshTimer = new javax.swing.Timer(2000, e -> { // Refresh every 2 seconds
                 if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
                     loadAndDisplayImages(currentCheckupMediaPath);
+                    VisitImageSync.uploadCopied(currentCheckupIdForMedia);
                 }
             });
             imageRefreshTimer.setRepeats(true);
@@ -3826,39 +3827,6 @@ public class CheckUpPage extends JPanel {
 
     
     
-    /**
-     * Extracts checkup ID from filename format: IMG_{checkupId}_{timestamp}.jpg
-     * This prevents race conditions where currentCheckupIdForMedia changes while processing.
-     * 
-     * @param fileName The image filename
-     * @return The checkup ID, or null if extraction fails
-     */
-    private String extractCheckupIdFromFilename(String fileName) {
-        if (fileName == null || fileName.isEmpty()) {
-            return null;
-        }
-        
-        // Expected format: IMG_{checkupId}_{timestamp}.jpg or ultrasound_{checkupId}_{timestamp}.jpg
-        try {
-            String[] parts = fileName.split("_");
-            if (parts.length >= 2) {
-                // The checkup ID is always the second part (index 1)
-                String checkupId = parts[1];
-                
-                // Validate it's a number
-                Integer.parseInt(checkupId);
-                
-                log.debug("Extracted checkup ID '{}' from filename '{}'", checkupId, fileName);
-                return checkupId;
-            }
-        } catch (NumberFormatException e) {
-            log.warn("Invalid checkup ID format in filename: {}", fileName);
-        }
-        
-        log.error("Failed to extract checkup ID from filename: {}", fileName);
-        return null;
-    }
-
     private void deleteImage(File imageFile) {
         if (imageFile == null || !imageFile.exists()) {
             log.warn("Cannot delete image - file does not exist or is null");
@@ -3867,18 +3835,9 @@ public class CheckUpPage extends JPanel {
 
         String fileName = imageFile.getName();
         
-        // CRITICAL FIX: Extract checkup ID from filename instead of using volatile field
-        // This prevents race conditions when user switches patients during deletion
-        String checkupId = extractCheckupIdFromFilename(fileName);
-
-        if (checkupId == null || checkupId.trim().isEmpty()) {
-            log.error("Cannot delete image - failed to extract checkup ID from filename: {}", fileName);
-            JOptionPane.showMessageDialog(this,
-                    "Không thể xóa ảnh - tên file không hợp lệ: " + fileName,
-                    "Lỗi",
-                    JOptionPane.ERROR_MESSAGE);
-            return;
-        }
+        // The visit is the folder the image is in. The name can still have the number of another visit, if somebody
+        // copied the image from there, and must not decide: that would delete the other patient's image.
+        String checkupId = imageFile.getParentFile().getName();
 
         log.info("Deleting image {} for checkup ID: {}", fileName, checkupId);
 
@@ -3927,7 +3886,9 @@ public class CheckUpPage extends JPanel {
             });
         } else {
             log.error("Failed to delete image from server: {} - {}", fileName, response.getMessage());
-            VisitImageSync.refresh(extractCheckupIdFromFilename(fileName)); // it still exists, so show it again
+            if (currentCheckupIdForMedia != null) {
+                VisitImageSync.refresh(currentCheckupIdForMedia); // it still exists, so show it again
+            }
             SwingUtilities.invokeLater(() -> {
                 JOptionPane.showMessageDialog(this,
                         "Lỗi khi xóa ảnh trên server: " + response.getMessage(),

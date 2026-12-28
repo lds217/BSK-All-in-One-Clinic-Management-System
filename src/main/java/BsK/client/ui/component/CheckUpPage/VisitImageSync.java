@@ -48,6 +48,7 @@ public final class VisitImageSync {
   private static final Set<String> requested = new HashSet<>(); // of the open visit; used by the worker only
   /** Images this run of the app has sent, or will send itself because they are just being saved. */
   private static final Set<String> sent = ConcurrentHashMap.newKeySet();
+  private static List<String> onServer; // of the open visit, null until it is known; used by the worker only
   private static volatile String openCheckupId;
   private static volatile Listener listener;
 
@@ -57,7 +58,10 @@ public final class VisitImageSync {
   static void open(String checkupId, Listener newListener) {
     openCheckupId = checkupId;
     listener = newListener;
-    work(requested::clear);
+    work(() -> {
+      requested.clear();
+      onServer = null;
+    });
     refresh(checkupId);
   }
 
@@ -84,13 +88,35 @@ public final class VisitImageSync {
     work(() -> uploadNow(checkupId, file, image));
   }
 
+  /** Uploads images that were copied by hand into the folder of the open visit. */
+  static void uploadCopied(String checkupId) {
+    work(() -> {
+      if (onServer == null || !checkupId.equals(openCheckupId)) {
+        return;
+      }
+      List<Path> copied = VisitImages.takeOverCopied(folder(checkupId), checkupId, onServer);
+      for (Path file : copied) {
+        uploadNow(checkupId, file, null);
+      }
+      if (!copied.isEmpty()) {
+        changed(checkupId, 0);
+      }
+    });
+  }
+
+  /** Deletes the image of this visit, never one of the visit it may have been copied from. */
   static void delete(String checkupId, Path file) throws IOException {
     String name = file.getFileName().toString();
     try {
       VisitImages.unmark(file);
       Files.deleteIfExists(file); // an upload that has not started yet finds no file and is skipped
     } finally {
-      work(() -> send(new DeleteCheckupImageRequest(checkupId, name)));
+      work(() -> {
+        if (onServer != null && !onServer.contains(name) && !VisitImages.isNamedAfter(checkupId, name)) {
+          return; // copied by hand and not uploaded yet
+        }
+        send(new DeleteCheckupImageRequest(checkupId, name));
+      });
     }
   }
 
@@ -106,6 +132,10 @@ public final class VisitImageSync {
       if (!open && !Files.isDirectory(dir)) {
         return; // never opened on this station
       }
+      if (open) {
+        onServer = names;
+      }
+      VisitImages.takeOverCopied(dir, checkupId, names);
       var result = VisitImages.compare(dir, Path.of(LocalStorage.checkupMediaBaseDir, "da_xoa_tren_server", checkupId), names);
       int downloading = 0;
       if (open) {

@@ -78,6 +78,27 @@ class VisitImagesTest {
   }
 
   @Test
+  @DisplayName("images copied in by hand get a name of this visit and are uploaded, never moved away")
+  void copiedByHand() throws IOException {
+    file("IMG_7_1.jpg");
+    file("ultrasound_70_1.jpg");
+    file("ultrasound_70_1.jpg.uploading"); // copied along
+    file("IMG_70_2.jpg");
+    file("my photo.PNG");
+    file("scan.jpg");
+    var onServer = List.of("IMG_7_1.jpg", "scan.jpg");
+
+    assertEquals(3, VisitImages.takeOverCopied(dir, "7", onServer).size());
+    assertEquals(List.of(), VisitImages.takeOverCopied(dir, "7", onServer));
+    var result = VisitImages.compare(dir, removed, onServer);
+    assertEquals(3, result.toUpload().size());
+    assertEquals(0, result.removed());
+    assertTrue(result.toUpload().stream().allMatch(f -> VisitImages.isNamedAfter("7", f.getFileName().toString())));
+    assertEquals(1, result.toUpload().stream().filter(f -> f.getFileName().toString().startsWith("ultrasound_7_")).count());
+    assertEquals(8, names(dir).size(), "5 images and 3 markers");
+  }
+
+  @Test
   void savesAsJpg() throws IOException {
     var png = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(4, 3, BufferedImage.TYPE_INT_RGB), "png", png);

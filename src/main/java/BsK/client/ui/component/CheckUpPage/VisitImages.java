@@ -1,5 +1,6 @@
 package BsK.client.ui.component.CheckUpPage;
 
+import BsK.common.util.date.DateUtils;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -39,14 +41,53 @@ public final class VisitImages {
     Files.deleteIfExists(marker(image));
   }
 
+  /** The app puts the visit into every image name, as in IMG_123_20260101_080000_000.jpg. */
+  public static boolean isNamedAfter(String checkupId, String name) {
+    String[] parts = name.split("_");
+    return parts.length > 2 && parts[1].equals(checkupId);
+  }
+
+  /**
+   * Takes over images that somebody copied into the folder by hand, for example from another visit: they get a name of
+   * this visit, because the server refuses others, and are marked for upload. Returns the new files.
+   */
+  public static List<Path> takeOverCopied(Path dir, String checkupId, Collection<String> onServer) throws IOException {
+    Set<String> serverKeys = keys(onServer);
+    List<Path> copied = new ArrayList<>(images(dir));
+    copied.removeIf(file -> isNamedAfter(checkupId, file.getFileName().toString())
+        || serverKeys.contains(key(file.getFileName().toString())));
+    copied.sort(null);
+    List<Path> result = new ArrayList<>();
+    long time = System.currentTimeMillis();
+    var format = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss_SSS");
+    for (Path file : copied) {
+      String name = file.getFileName().toString();
+      String prefix = name.startsWith("ultrasound_") ? "ultrasound_" : "IMG_";
+      Path target;
+      do {
+        target = dir.resolve(prefix + checkupId + "_" + format.format(new Date(time++)) + name.substring(name.lastIndexOf('.')));
+      } while (Files.exists(target));
+      markForUpload(target);
+      try {
+        Files.move(file, target);
+        unmark(file); // copied along with the image
+        result.add(target);
+        log.info("Image {} was copied into visit {}, now {}", name, checkupId, target.getFileName());
+      } catch (IOException e) { // still being copied
+        unmark(target);
+        log.info("Image {} cannot be taken over yet: {}", file, e.toString());
+      }
+    }
+    return result;
+  }
+
   /**
    * Compares the folder of a visit with the server's list. An image that is neither on the server nor waiting for its
    * upload was deleted there. It is moved to removedDir and not deleted: older versions did not mark their uploads,
    * so it could be the only copy.
    */
   public static Comparison compare(Path dir, Path removedDir, Collection<String> onServer) throws IOException {
-    Set<String> serverKeys = new HashSet<>();
-    onServer.forEach(name -> serverKeys.add(key(name)));
+    Set<String> serverKeys = keys(onServer);
     Set<String> shown = new HashSet<>();
     List<Path> toUpload = new ArrayList<>();
     int removed = 0;
@@ -119,6 +160,12 @@ public final class VisitImages {
   /** The same image can be a PNG on one side and a JPG on the other. */
   private static String key(String name) {
     return withoutExtension(name).toLowerCase(Locale.ROOT);
+  }
+
+  private static Set<String> keys(Collection<String> names) {
+    Set<String> keys = new HashSet<>();
+    names.forEach(name -> keys.add(key(name)));
+    return keys;
   }
 
   private static String withoutExtension(String name) {
