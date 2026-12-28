@@ -6,41 +6,57 @@ import BsK.common.packet.PacketSerializer;
 import BsK.common.packet.req.LoginRequest;
 import BsK.common.packet.res.HandshakeCompleteResponse;
 import BsK.common.packet.res.LoginSuccessResponse;
+import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
+import io.netty.handler.codec.http.HttpClientCodec;
+import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.websocketx.CloseWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketClientProtocolHandler;
+import io.netty.handler.codec.http.websocketx.WebSocketVersion;
+import io.netty.util.concurrent.DefaultThreadFactory;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletionStage;
 
-/** One clinic station: a WebSocket connection that speaks the real packet protocol. */
+/**
+ * One clinic station: a WebSocket connection that speaks the real packet protocol. It uses Netty like the real
+ * client, which sends each packet as one frame; Java's own client splits large ones, and the server cannot read those.
+ */
 final class TestClient implements AutoCloseable {
-  private static final HttpClient HTTP = HttpClient.newHttpClient();
+  private static final int MAX_SIZE = 50 * 1024 * 1024; // as in ConnectionManager
+  private static final EventLoopGroup THREADS = new NioEventLoopGroup(2, new DefaultThreadFactory("station", true));
 
   private final List<Packet> inbox = new ArrayList<>();
-  private final WebSocket socket;
+  private final Channel socket;
 
   TestClient(int port) {
-    socket = HTTP.newWebSocketBuilder().buildAsync(URI.create("ws://127.0.0.1:" + port + "/"),
-        new WebSocket.Listener() {
-          private final StringBuilder text = new StringBuilder();
-
-          @Override
-          public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
-            text.append(data);
-            if (last) {
-              Packet packet = PacketSerializer.GSON.fromJson(text.toString(), Packet.class);
-              text.setLength(0);
-              synchronized (inbox) {
-                inbox.add(packet);
-                inbox.notifyAll();
+    socket = new Bootstrap().group(THREADS).channel(NioSocketChannel.class).handler(new ChannelInitializer<Channel>() {
+      @Override
+      protected void initChannel(Channel channel) {
+        channel.pipeline().addLast(new HttpClientCodec(), new HttpObjectAggregator(MAX_SIZE),
+            new WebSocketClientProtocolHandler(URI.create("ws://127.0.0.1:" + port + "/"), WebSocketVersion.V13, null,
+                true, new DefaultHttpHeaders(), MAX_SIZE),
+            new SimpleChannelInboundHandler<TextWebSocketFrame>() {
+              @Override
+              protected void channelRead0(ChannelHandlerContext ctx, TextWebSocketFrame frame) {
+                Packet packet = PacketSerializer.GSON.fromJson(frame.text(), Packet.class);
+                synchronized (inbox) {
+                  inbox.add(packet);
+                  inbox.notifyAll();
+                }
               }
-            }
-            ws.request(1);
-            return null;
-          }
-        }).join();
+            });
+      }
+    }).connect("127.0.0.1", port).syncUninterruptibly().channel();
     require(HandshakeCompleteResponse.class);
   }
 
@@ -52,7 +68,7 @@ final class TestClient implements AutoCloseable {
   }
 
   void send(Packet packet) {
-    socket.sendText(PacketSerializer.GSON.toJson(packet), true).join();
+    socket.writeAndFlush(new TextWebSocketFrame(PacketSerializer.GSON.toJson(packet))).syncUninterruptibly();
   }
 
   /** Removes and returns the next packet of this type, or null if none arrives in time. */
@@ -102,13 +118,13 @@ final class TestClient implements AutoCloseable {
 
   /** Drops the connection without a closing message, like a station that crashes. */
   void abort() {
-    socket.abort();
+    socket.pipeline().firstContext().close(); // starts below the WebSocket handler, which would say goodbye
   }
 
   @Override
   public void close() {
-    if (!socket.isOutputClosed()) {
-      socket.sendClose(WebSocket.NORMAL_CLOSURE, "").join();
+    if (socket.isActive()) {
+      socket.writeAndFlush(new CloseWebSocketFrame(1000, "")).awaitUninterruptibly();
     }
   }
 }

@@ -1,6 +1,7 @@
 package BsK.common.util.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
@@ -25,7 +26,8 @@ public abstract class AbstractTypeSerializer<T> implements JsonDeserializer<T>, 
    * array,...) thì cần cho vào 1 object to hơn để chứa cả class lẫn value.
    */
   protected static final String VALUE_KEY = "value";
-  private static final Gson NORMAL_GSON = new Gson();
+  private static final Gson NORMAL_GSON =
+      new GsonBuilder().registerTypeAdapter(byte[].class, new Base64Adapter().nullSafe()).create();
 
   protected Class<?> getClassForName(String className) {
     try {

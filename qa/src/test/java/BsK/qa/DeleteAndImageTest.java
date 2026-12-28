@@ -3,6 +3,7 @@ package BsK.qa;
 import static org.junit.jupiter.api.Assertions.*;
 
 import BsK.common.packet.Packet;
+import BsK.common.packet.PacketSerializer;
 import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
 import java.nio.file.Files;
@@ -86,6 +87,29 @@ class DeleteAndImageTest extends ServerTestBase {
     assertArrayEquals(uploads[0], Files.readAllBytes(dir.resolve(base + ".jpg")));
     assertArrayEquals(uploads[2], Files.readAllBytes(dir.resolve(base + "_2.jpg")));
     assertArrayEquals(uploads[3], Files.readAllBytes(dir.resolve(base + "_3.jpg")));
+  }
+
+  @Test
+  @DisplayName("a 3 MB image arrives unchanged both ways and is sent as Base64, at most 1.4 times its size")
+  void largeImage() throws Exception {
+    TestClient station = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    String name = "IMG_" + checkup + "_20260101_090000.jpg";
+    byte[] data = new byte[3_000_001];
+    new java.util.Random(1).nextBytes(data);
+    Packet upload = new UploadCheckupImageRequest("" + checkup, data, name);
+    assertTrue(PacketSerializer.GSON.toJson(upload).length() < data.length * 1.4);
+    assertTrue(station.request(upload, UploadCheckupImageResponse.class).isSuccess());
+    assertArrayEquals(data, Files.readAllBytes(Path.of("img_db", "" + checkup, name)));
+
+    assertArrayEquals(data, station.request(
+        new GetCheckupImageRequest("" + checkup, name), GetCheckupImageResponse.class).getImageData());
+    List<byte[]> all = station.request(
+        new GetImagesByCheckupIdReq("" + checkup), GetImagesByCheckupIdRes.class).getImageDatas();
+    assertEquals(1, all.size());
+    assertArrayEquals(data, all.get(0));
+    assertNull(station.request(new GetCheckupImageRequest("" + checkup, "missing.jpg"),
+        GetCheckupImageResponse.class).getImageData(), "no image stays null");
   }
 
   @Test
