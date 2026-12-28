@@ -623,10 +623,10 @@
 		<element kind="textField" uuid="3e0c0023-37b8-490a-b839-ba0a50fb1629" x="60" y="32" width="214" height="15" fontName="Times New Roman" fontSize="12.0">
 			<expression><![CDATA[$P{patientAddress}]]></expression>
 		</element>
-		<element kind="textField" uuid="7ed16435-adca-4e26-aae4-4acad15ed344" x="340" y="4" width="160" height="15" fontName="Times New Roman" fontSize="12.0">
+		<element kind="textField" uuid="7ed16435-adca-4e26-aae4-4acad15ed344" x="310" y="4" width="244" height="15" fontName="Times New Roman" fontSize="12.0">
 			<expression><![CDATA[$P{doctorName}]]></expression>
 		</element>
-		<element kind="textField" uuid="4a444f9a-544f-4ce5-b812-5704bc2bbfce" x="340" y="18" width="160" height="15" fontName="Times New Roman" fontSize="12.0">
+		<element kind="textField" uuid="4a444f9a-544f-4ce5-b812-5704bc2bbfce" x="340" y="18" width="214" height="15" fontName="Times New Roman" fontSize="12.0">
 			<expression><![CDATA[$P{checkupDate}]]></expression>
 		</element>
 		<element kind="staticText" uuid="c089f2a4-115e-4739-a0c7-7aa1e98b5c6a" x="0" y="46" width="70" height="16" fontName="Times New Roman" fontSize="12.0" bold="true" hTextAlign="Left">

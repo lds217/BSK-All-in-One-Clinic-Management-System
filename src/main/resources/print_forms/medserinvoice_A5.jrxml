@@ -627,7 +627,7 @@
 		<element kind="textField" uuid="3e0c0023-37b8-490a-b839-ba0a50fb1629" x="47" y="32" width="329" height="15" fontName="Times New Roman" fontSize="10.0">
 			<expression><![CDATA[$P{patientAddress}]]></expression>
 		</element>
-		<element kind="textField" uuid="7ed16435-adca-4e26-aae4-4acad15ed344" x="251" y="4" width="127" height="15" fontName="Times New Roman" fontSize="10.0">
+		<element kind="textField" uuid="7ed16435-adca-4e26-aae4-4acad15ed344" x="226" y="4" width="152" height="15" fontName="Times New Roman" fontSize="10.0">
 			<expression><![CDATA[$P{doctorName}]]></expression>
 		</element>
 		<element kind="textField" uuid="4a444f9a-544f-4ce5-b812-5704bc2bbfce" x="251" y="18" width="127" height="15" fontName="Times New Roman" fontSize="10.0">
@@ -641,10 +641,10 @@
 		</element>
 	</pageHeader>
 	<summary height="90" splitType="Stretch">
-		<element kind="staticText" uuid="4884d0d3-eb98-4fd9-865c-a0d39f14ddce" x="249" y="10" width="70" height="15" fontName="Times New Roman" fontSize="10.0" bold="true" hTextAlign="Center">
+		<element kind="staticText" uuid="4884d0d3-eb98-4fd9-865c-a0d39f14ddce" x="279" y="10" width="70" height="15" fontName="Times New Roman" fontSize="10.0" bold="true" hTextAlign="Center">
 			<text><![CDATA[Bác sĩ chỉ định:]]></text>
 		</element>
-		<element kind="textField" uuid="7430fd89-6565-41e6-a25a-619a9ab8f788" x="188" y="72" width="190" height="15" fontName="Times New Roman" fontSize="10.0" bold="true" hTextAlign="Center">
+		<element kind="textField" uuid="7430fd89-6565-41e6-a25a-619a9ab8f788" x="243" y="72" width="136" height="15" fontName="Times New Roman" fontSize="12.0" bold="true" hTextAlign="Center">
 			<expression><![CDATA[$P{doctorName}]]></expression>
 		</element>
 	</summary>
