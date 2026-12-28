@@ -5,6 +5,7 @@ import BsK.server.ServerDashboard;
 import BsK.server.database.DatabaseManager;
 import BsK.server.network.handler.ServerHandler;
 import BsK.server.security.PasswordHasher;
+import BsK.server.service.CheckupTemplates;
 import com.zaxxer.hikari.HikariDataSource;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelInitializer;
@@ -67,6 +68,7 @@ final class TestServer {
     createSchema();
 
     Class.forName(Server.class.getName()); // static initializers read the config and open the pool
+    CheckupTemplates.prepareSchema();      // as Server.main does; schema.sql is from before these columns
     ServerDashboard.getInstance();         // created up front, as Server.main does; never shown
 
     var channel = new ServerBootstrap()

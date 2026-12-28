@@ -104,7 +104,7 @@ class SaveCheckupTest extends ServerTestBase {
       SaveCheckupRes r = station.request(new SaveCheckupRequest(checkup, patient, 1, ultrasoundDoctor, visitDate,
           "nghỉ ngơi", "viêm họng", "{\\rtf1 ghi chú}", "ĐÃ KHÁM", "THAI", "ổn định", 1900000000000L, true,
           "Ánh", "Nguyễn Thị", 946659600000L, "Nữ", "12 Lê Lợi, Phường 1, Huế", "0911222333", 51.5, 158.0,
-          "012345678901", 77, "115/75", new String[][] {MED_A, MED_B}, new String[][] {SER_A}, 0),
+          "012345678901", 77, "115/75", new String[][] {MED_A, MED_B}, new String[][] {SER_A}, 0, null),
           SaveCheckupRes.class);
       assertTrue(r.isSuccess(), r.getMessage());
       assertEquals("Lưu thông tin khám bệnh thành công.", r.getMessage());
@@ -126,7 +126,7 @@ class SaveCheckupTest extends ServerTestBase {
               + "conclusion=text:ổn định; reCheckupDate=integer:1900000000000; customer_weight=real:51.5; "
               + "customer_height=integer:158; heart_beat=integer:77; blood_pressure=text:115/75; drive_url=text:; "
               + "drive_folder_id=text:; doctor_ultrasound_id=" + (ultrasoundDoctor == null ? "null:" : "integer:1")
-              + "; queue_number=integer:1; remind_date=text:; shift=integer:0\n",
+              + "; queue_number=integer:1; remind_date=text:; shift=integer:0; template_id=null:; template_estimated=integer:0\n",
               rows("Checkup", "checkup_id", checkup)),
           () -> assertEquals("datetime=text:" + today + "; prescription_id=integer:" + order + "; checkup_id=integer:"
               + checkup + "; customer_id=integer:" + patient + "; total_amount=integer:4000; payment_method=null:; "

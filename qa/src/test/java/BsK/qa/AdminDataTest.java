@@ -218,9 +218,9 @@ class AdminDataTest extends ServerTestBase {
     long now = System.currentTimeMillis();
     TestServer.insert("INSERT INTO Checkup(checkup_id,checkup_date,customer_id,doctor_id,suggestion,diagnosis,notes,status,"
         + "checkup_type,conclusion,reCheckupDate,customer_weight,customer_height,heart_beat,blood_pressure,"
-        + "doctor_ultrasound_id,queue_number,shift) VALUES (1,?,1,2,?,?,?,?,?,?,86400000,60.5,170,80,?,1,7,0),"
-        + "(2,?,2,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0),"
-        + "(3,?,2,1,'','','','','','','',0,0,0,'','',123,0)",
+        + "doctor_ultrasound_id,queue_number,shift,template_id,template_estimated) VALUES (1,?,1,2,?,?,?,?,?,?,86400000,60.5,170,80,?,1,7,0,28,1),"
+        + "(2,?,2,1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,0),"
+        + "(3,?,2,1,'','','','','','','',0,0,0,'','',123,0,33,0)",
         now, "SG" + t, "DG" + t, "NO" + t, "ST" + t, "TY" + t, "CO" + t, "1" + x + "2", now, now);
     String today = DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.of("Asia/Ho_Chi_Minh"))
         .format(Instant.ofEpochMilli(now));
@@ -231,13 +231,13 @@ class AdminDataTest extends ServerTestBase {
     List<List<String>> queue = rows(
         new String[] {"1", today, "L" + t, "F" + t, "L" + t + " F" + t, "SG" + t, "DG" + t, "NO" + t, "ST" + t, "1",
             "0" + x + "9", "A" + t, "60.5", "170", "Nam", "0", "TY" + t, "CO" + t, "86400000", "012345678901", "80",
-            "1" + x + "2", "http" + t, "1", "07"},
+            "1" + x + "2", "http" + t, "1", "07", "28", "1"},
         new String[] {"2", today, "QA", "P", "Test Doctor", "null", "null", "null", "null", "2",
             "", "null", "null", "null", "null", "0", "null", "null", "null", "", "null",
-            "null", "", "null", "00"},
+            "null", "", "null", "00", "", "0"},
         new String[] {"3", today, "QA", "P", "Test Doctor", "", "", "", "", "2",
             "", "null", "0", "0", "null", "0", "", "", "", "", "0",
-            "", "", "", "123"});
+            "", "", "", "123", "33", "0"});
     assertRows(queue, desk.request(new GetCheckUpQueueRequest(0), GetCheckUpQueueResponse.class).getQueue());
     desk.drain(GetCheckUpQueueUpdateResponse.class);
     assertRows(queue, desk.request(new GetCheckUpQueueUpdateRequest(0), GetCheckUpQueueUpdateResponse.class).getQueue());

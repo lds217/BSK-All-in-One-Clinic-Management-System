@@ -104,6 +104,7 @@ abstract class ServerTestBase {
     Integer ultrasoundDoctorId = 1;
     String[][] medicines = {};
     String[][] services = {};
+    Integer templateId;
 
     Form(int checkupId, int customerId) {
       this.checkupId = checkupId;
@@ -113,7 +114,7 @@ abstract class ServerTestBase {
     SaveCheckupRequest packet() {
       return new SaveCheckupRequest(checkupId, customerId, 1, ultrasoundDoctorId, System.currentTimeMillis(),
           "", diagnosis, notes, "ĐANG KHÁM", "Khám", "", null, false, firstName, "QA", 0L, "Nam",
-          "Test street", phone, 60.0, 170.0, null, 80, "120/80", medicines, services, 0);
+          "Test street", phone, 60.0, 170.0, null, 80, "120/80", medicines, services, 0, templateId);
     }
   }
 }
