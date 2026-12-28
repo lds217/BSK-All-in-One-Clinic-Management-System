@@ -14,6 +14,7 @@ import BsK.server.Server;
 import BsK.server.ServerDashboard;
 import BsK.server.network.manager.SessionManager;
 import BsK.server.network.util.UserUtil;
+import BsK.server.service.PatientNames;
 import BsK.server.service.PatientRegistration;
 import BsK.server.service.SummaryReport;
 import BsK.server.network.entity.Role;
@@ -404,73 +405,34 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         // Sử dụng try-with-resources cho Connection để quản lý toàn bộ thao tác
         try (Connection conn = DatabaseManager.getConnection()) {
             // --- 1. Xây dựng câu truy vấn động ---
-            StringBuilder queryBuilder = new StringBuilder();
-            queryBuilder.append("SELECT customer_id, customer_last_name, customer_first_name, customer_dob, customer_number, ")
-                        .append("customer_address, customer_gender, cccd_ddcn FROM Customer");
-            
-            boolean hasNameSearch = getRecentPatientRequest.getSearchName() != null && !getRecentPatientRequest.getSearchName().trim().isEmpty();
-            boolean hasPhoneSearch = getRecentPatientRequest.getSearchPhone() != null && !getRecentPatientRequest.getSearchPhone().trim().isEmpty();
-            boolean hasIdSearch = getRecentPatientRequest.getSearchId() != null && !getRecentPatientRequest.getSearchId().trim().isEmpty();
-            
-            // Prepare wildcard search pattern and accent-stripped term for precise filtering
-            String wildcardSearchPattern = null;
-            String accentStrippedSearchName = null;
+            String searchName = getRecentPatientRequest.getSearchName();
+            String searchPhone = getRecentPatientRequest.getSearchPhone();
+            String searchId = getRecentPatientRequest.getSearchId();
+            boolean hasNameSearch = searchName != null && !searchName.trim().isEmpty();
+            List<String> conditions = new ArrayList<>();
+            List<Object> params = new ArrayList<>();
+            PatientNames.Found foundByName = hasNameSearch ? PatientNames.search(conn, searchName) : null;
             if (hasNameSearch) {
-                String searchInput = getRecentPatientRequest.getSearchName().toLowerCase().trim();
-                // First remove accents from user input (so "võ" becomes "vo")
-                accentStrippedSearchName = TextUtils.removeAccents(searchInput);
-                // Then convert to wildcard pattern: replace Vietnamese vowels with _ to match any accented variant
-                // "vo" -> "v_" which matches "võ", "vò", "ve", "va", etc.
-                wildcardSearchPattern = createVietnameseWildcardPattern(accentStrippedSearchName);
+                conditions.add("customer_id IN (SELECT value FROM json_each(?))");
+                params.add(foundByName.all());
             }
-            
-            if (hasNameSearch || hasPhoneSearch || hasIdSearch) {
-                queryBuilder.append(" WHERE ");
-                boolean needsAnd = false;
-                if (hasNameSearch) {
-                    // Use wildcard pattern that matches accented variants
-                    queryBuilder.append("(LOWER(customer_first_name) LIKE ? OR LOWER(customer_last_name) LIKE ? OR ")
-                                .append("LOWER(customer_last_name || ' ' || customer_first_name) LIKE ?)");
-                    needsAnd = true;
-                }
-                if (hasPhoneSearch) {
-                    if (needsAnd) queryBuilder.append(" AND ");
-                    queryBuilder.append("customer_number LIKE ?");
-                    needsAnd = true;
-                }
-                if (hasIdSearch) {
-                    if (needsAnd) queryBuilder.append(" AND ");
-                    queryBuilder.append("CAST(customer_id AS TEXT) LIKE ?");
-                    needsAnd = true;
-                }
+            if (searchPhone != null && !searchPhone.trim().isEmpty()) {
+                conditions.add("customer_number LIKE ?");
+                params.add("%" + searchPhone.trim() + "%");
             }
-            
-            queryBuilder.append(" ORDER BY customer_id DESC");
+            if (searchId != null && !searchId.trim().isEmpty()) {
+                conditions.add("CAST(customer_id AS TEXT) LIKE ?");
+                params.add("%" + searchId.trim() + "%");
+            }
+            String fromAndWhere = " FROM Customer"
+                    + (conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions));
             
             // --- 2. Đếm tổng số bản ghi để phân trang ---
             int totalCount = 0;
-            String countQuery = queryBuilder.toString().replace(
-                "SELECT customer_id, customer_last_name, customer_first_name, customer_dob, customer_number, customer_address, customer_gender, cccd_ddcn", 
-                "SELECT COUNT(*)"
-            );
-            
-            try (PreparedStatement countStmt = conn.prepareStatement(countQuery)) {
-                int paramIndex = 1;
-                if (hasNameSearch) {
-                    String searchName = "%" + wildcardSearchPattern + "%";
-                    countStmt.setString(paramIndex++, searchName);
-                    countStmt.setString(paramIndex++, searchName);
-                    countStmt.setString(paramIndex++, searchName);
+            try (PreparedStatement countStmt = conn.prepareStatement("SELECT COUNT(*)" + fromAndWhere)) {
+                for (int i = 0; i < params.size(); i++) {
+                    countStmt.setObject(i + 1, params.get(i));
                 }
-                if (hasPhoneSearch) {
-                    String searchPhone = "%" + getRecentPatientRequest.getSearchPhone().trim() + "%";
-                    countStmt.setString(paramIndex++, searchPhone);
-                }
-                if (hasIdSearch) {
-                    String searchId = "%" + getRecentPatientRequest.getSearchId().trim() + "%";
-                    countStmt.setString(paramIndex++, searchId);
-                }
-                
                 try (ResultSet countRs = countStmt.executeQuery()) {
                     if (countRs.next()) {
                         totalCount = countRs.getInt(1);
@@ -485,29 +447,23 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int offset = (currentPage - 1) * pageSize;
             
             // --- 4. Truy vấn lấy dữ liệu của trang hiện tại ---
-            queryBuilder.append(" LIMIT ? OFFSET ?");
+            String wholeWordsFirst = "";
+            if (hasNameSearch) {
+                wholeWordsFirst = "customer_id IN (SELECT value FROM json_each(?)) DESC, ";
+                params.add(foundByName.wholeWord());
+            }
+            params.add(pageSize);
+            params.add(offset);
+            String pageQuery = "SELECT customer_id, customer_last_name, customer_first_name, customer_dob, customer_number, "
+                    + "customer_address, customer_gender, cccd_ddcn" + fromAndWhere
+                    + " ORDER BY " + wholeWordsFirst + "customer_id DESC LIMIT ? OFFSET ?";
             
-            try (PreparedStatement stmt = conn.prepareStatement(queryBuilder.toString())) {
-                int paramIndex = 1;
-                if (hasNameSearch) {
-                    String searchName = "%" + wildcardSearchPattern + "%";
-                    stmt.setString(paramIndex++, searchName);
-                    stmt.setString(paramIndex++, searchName);
-                    stmt.setString(paramIndex++, searchName);
+            try (PreparedStatement stmt = conn.prepareStatement(pageQuery)) {
+                for (int i = 0; i < params.size(); i++) {
+                    stmt.setObject(i + 1, params.get(i));
                 }
-                if (hasPhoneSearch) {
-                    String searchPhone = "%" + getRecentPatientRequest.getSearchPhone().trim() + "%";
-                    stmt.setString(paramIndex++, searchPhone);
-                }
-                if (hasIdSearch) {
-                    String searchId = "%" + getRecentPatientRequest.getSearchId().trim() + "%";
-                    stmt.setString(paramIndex++, searchId);
-                }
-                stmt.setInt(paramIndex++, pageSize);
-                stmt.setInt(paramIndex, offset);
                 
                 try (ResultSet rs = stmt.executeQuery()) {
-                    // Xử lý kết quả với wildcard-based matching (no filtering needed - wildcards handle it)
                     ArrayList<String[]> resultList = new ArrayList<>();
                     while (rs.next()) {
                         String customerId = rs.getString("customer_id");
@@ -520,9 +476,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         String customerGender = rs.getString("customer_gender");
                         String cccdDdcn = CccdUtils.toDisplay(rs.getString("cccd_ddcn"));
                         
-                        // No additional Java filtering - SQL wildcards handle everything
-                        // "v_" matches "võ", "ve", "va", etc. - all are valid matches
-    
                         String[] result = textRow(customerId, customerLastName + " " + customerFirstName,
                                 year, customerNumber, customerAddress, customerGender, customerDob, cccdDdcn);
                         resultList.add(result);
@@ -1747,16 +1700,11 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 }
             }
 
-            // Họ tên (khớp một phần: tên, họ, họ tên đầy đủ)
+            // Họ tên (không phân biệt dấu, chữ hoa/thường)
             String nameSearch = getCheckupDataRequest.getNameSearch();
             if (nameSearch != null && !nameSearch.trim().isEmpty()) {
-                // SỬA LỖI: SQLite dùng || để nối chuỗi, không phải CONCAT()
-                conditions.add("(LOWER(c.customer_first_name) LIKE ? OR LOWER(c.customer_last_name) LIKE ? OR " +
-                               "LOWER(c.customer_last_name || ' ' || c.customer_first_name) LIKE ?)");
-                String t = "%" + nameSearch.toLowerCase().trim() + "%";
-                params.add(t);
-                params.add(t);
-                params.add(t);
+                conditions.add("c.customer_id IN (SELECT value FROM json_each(?))");
+                params.add(PatientNames.search(conn, nameSearch).all());
             }
 
             // Mã bệnh nhân (khớp một phần)
@@ -1776,13 +1724,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             // Tìm kiếm chung (tương thích ngược): tên, SĐT, mã bệnh nhân
             String searchTerm = getCheckupDataRequest.getSearchTerm();
             if (searchTerm != null && !searchTerm.trim().isEmpty()) {
-                conditions.add("(LOWER(c.customer_first_name) LIKE ? OR LOWER(c.customer_last_name) LIKE ? OR " +
-                               "LOWER(c.customer_last_name || ' ' || c.customer_first_name) LIKE ? OR c.customer_number LIKE ? OR " +
-                               "CAST(c.customer_id AS TEXT) LIKE ?)");
-                String t = "%" + searchTerm.toLowerCase().trim() + "%";
-                params.add(t);
-                params.add(t);
-                params.add(t);
+                params.add(PatientNames.search(conn, searchTerm).all());
+                conditions.add("(c.customer_id IN (SELECT value FROM json_each(?))"
+                        + " OR c.customer_number LIKE ? OR CAST(c.customer_id AS TEXT) LIKE ?)");
+                String t = "%" + searchTerm.trim() + "%";
                 params.add(t);
                 params.add(t);
             }
@@ -2760,33 +2705,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
   }
   
   /**
-   * Creates a wildcard pattern for Vietnamese name search.
-   * Replaces Vietnamese vowels with SQL wildcards (_) to match any accented variant.
-   * 
-   * Examples:
-   *   "vo" -> "v_"  (matches võ, vò, vó, vô, vơ, etc.)
-   *   "nguyen" -> "n_u__n"  (matches nguyễn, nguyen, etc.)
-   *   "dat" -> "d_t"  (matches đạt, dat, đát, etc.)
-   * 
-   * @param input The search input (already lowercased and accent-stripped)
-   * @return SQL LIKE pattern with wildcards for accented characters
-   */
-  private String createVietnameseWildcardPattern(String input) {
-      StringBuilder pattern = new StringBuilder();
-      
-      for (char c : input.toCharArray()) {
-          // Check if character is a Vietnamese vowel (including đ/d)
-          if (isVietnameseVowelOrD(c)) {
-              pattern.append('_'); // SQL wildcard for any single character
-          } else {
-              pattern.append(c);
-          }
-      }
-      
-      return pattern.toString();
-  }
-  
-  /**
    * Extracts checkup ID from image filename for security validation.
    * 
    * Expected filename formats:
@@ -2869,15 +2787,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       return null;
   }
 
-  /**
-   * Checks if a character is a Vietnamese vowel or 'd/đ' that can have accents.
-   * Vietnamese vowels: a, ă, â, e, ê, i, o, ô, ơ, u, ư, y
-   * Also includes 'd' which can be 'đ'
-   */
-  private boolean isVietnameseVowelOrD(char c) {
-      return "aăâeêioôơuưyd".indexOf(c) >= 0;
-  }
-  
   @Override
   public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
     if (cause instanceof IOException) {
