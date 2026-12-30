@@ -142,6 +142,14 @@
 				<element kind="image" uuid="69654713-8c32-44f0-9d34-a2a7b9b2bb8d" x="401" y="0" width="80" height="34">
 					<expression><![CDATA[$P{barcodeNumber}]]></expression>
 				</element>
+				<element kind="image" uuid="a38cebd9-fec4-4e7f-8ec2-e6ee57a7464b" x="490" y="2" width="60" height="60" scaleImage="RetainShape">
+					<printWhenExpression><![CDATA[$P{driveURL} != null && !$P{driveURL}.isEmpty()]]></printWhenExpression>
+					<expression><![CDATA[$P{driveURL}]]></expression>
+				</element>
+				<element kind="staticText" uuid="8f35aa72-22a4-45f0-a35e-8e35e832404e" x="490" y="63" width="60" height="12" fontName="Times New Roman" fontSize="8.0" bold="true" hTextAlign="Center">
+					<printWhenExpression><![CDATA[$P{driveURL} != null && !$P{driveURL}.isEmpty()]]></printWhenExpression>
+					<text><![CDATA[Xem KQ online]]></text>
+				</element>
 				<element kind="textField" uuid="989a8031-ea1b-406a-98a4-e797b98c0ccd" x="405" y="34" width="80" height="15" fontName="Times New Roman" fontSize="10.0" hTextAlign="Center">
 					<expression><![CDATA[$P{id}]]></expression>
 				</element>

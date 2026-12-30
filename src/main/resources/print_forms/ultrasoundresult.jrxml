@@ -246,6 +246,14 @@
 				<element kind="image" uuid="16aab6b9-7618-451e-ae48-8bf7bd857bbc" x="-118" y="0" width="61" height="23">
 					<expression><![CDATA[$P{barcodeNumber}]]></expression>
 				</element>
+				<element kind="image" uuid="14220495-3e07-4322-9c5f-ebf98a8083c8" x="-50" y="3" width="48" height="48" scaleImage="RetainShape">
+					<printWhenExpression><![CDATA[$P{driveURL} != null && !$P{driveURL}.isEmpty()]]></printWhenExpression>
+					<expression><![CDATA[$P{driveURL}]]></expression>
+				</element>
+				<element kind="staticText" uuid="8f35aa72-22a4-45f0-a35e-8e35e832404e" x="-60" y="52" width="58" height="12" fontName="Times New Roman" fontSize="8.0" bold="true" hTextAlign="Right">
+					<printWhenExpression><![CDATA[$P{driveURL} != null && !$P{driveURL}.isEmpty()]]></printWhenExpression>
+					<text><![CDATA[Xem KQ online]]></text>
+				</element>
 				<element kind="staticText" uuid="fbffa5e9-b68c-4bd9-be86-34d3537fbfa5" x="2" y="538" width="196" height="15" fontName="Times New Roman" fontSize="12.0" italic="true" bold="true" hTextAlign="Left">
 					<text><![CDATA[Lưu ý: Mang phiếu khi tái khám]]></text>
 				</element>

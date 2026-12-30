@@ -1,6 +1,7 @@
 package BsK.client.ui.component.CheckUpPage.PrintDialog;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
@@ -192,7 +193,9 @@ public class BarcodeGenerator {
         log.info("Generating QR Code with fixed filename: {}", filename);
         
         QRCodeWriter writer = new QRCodeWriter();
-        BitMatrix bitMatrix = writer.encode(text, BarcodeFormat.QR_CODE, width, height);
+        // The paper around it is white already, so a thin margin leaves larger squares that scan better
+        BitMatrix bitMatrix = writer.encode(text, BarcodeFormat.QR_CODE, width, height,
+                java.util.Map.of(EncodeHintType.MARGIN, 1));
         BufferedImage image = MatrixToImageWriter.toBufferedImage(bitMatrix);
         
         // Ensure filename has .png extension

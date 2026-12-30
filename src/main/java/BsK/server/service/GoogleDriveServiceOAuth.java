@@ -5,7 +5,9 @@ import com.google.api.client.extensions.java6.auth.oauth2.AuthorizationCodeInsta
 import com.google.api.client.extensions.jetty.auth.oauth2.LocalServerReceiver;
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow;
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets;
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
+import com.google.api.client.http.ByteArrayContent;
 import com.google.api.client.http.FileContent;
 import com.google.api.client.http.InputStreamContent;
 import com.google.api.client.json.JsonFactory;
@@ -29,6 +31,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -127,57 +130,23 @@ public class GoogleDriveServiceOAuth {
     }
     
     /**
-     * Create a folder for a specific patient
+     * Creates a new folder for a patient. It is not searched by name: the database knows the folder of a patient, and
+     * a search for Patient_490_ can also find Patient_4900_ or a patient of another database with the same number.
      */
     public String createPatientFolder(String patientId, String patientName) throws IOException {
-        String folderName = "Patient_" + patientId + "_" + sanitizeFileName(patientName);
-        
-        // Check if folder already exists
-        Optional<String> existingFolderId = findPatientFolder(patientId);
-        if (existingFolderId.isPresent()) {
-            log.info("Patient folder already exists: {} (ID: {})", folderName, existingFolderId.get());
-            return existingFolderId.get();
-        }
-        
-        // Create new patient folder
-        File folderMetadata = new File();
-        folderMetadata.setName(folderName);
-        folderMetadata.setMimeType("application/vnd.google-apps.folder");
-        folderMetadata.setParents(Collections.singletonList(rootFolderId));
-        
-        File folder = driveService.files().create(folderMetadata)
-                .setFields("id")
-                .execute();
-        
-        log.info("Created patient folder: {} (ID: {})", folderName, folder.getId());
-        return folder.getId();
+        return createFolderUnderParent(rootFolderId, patientFolderName(patientId, patientName));
     }
-    
-    /**
-     * Find existing patient folder by patient ID
-     */
-    private Optional<String> findPatientFolder(String patientId) throws IOException {
-        String query = "name contains 'Patient_" + escapeQueryValue(patientId) + "_' and mimeType='application/vnd.google-apps.folder' and trashed=false and '" + escapeQueryValue(rootFolderId) + "' in parents";
-        
-        FileList result = driveService.files().list()
-                .setQ(query)
-                .setSpaces("drive")
-                .execute();
-        
-        List<File> files = result.getFiles();
-        if (files != null && !files.isEmpty()) {
-            return Optional.of(files.get(0).getId());
-        }
-        
-        return Optional.empty();
+
+    private String patientFolderName(String patientId, String patientName) {
+        return "Patient_" + patientId + "_" + sanitizeFileName(patientName);
     }
-    
+
     /**
      * Create a folder for a specific patient's checkup
      */
     public String createCheckupFolder(String patientId, String patientName, String checkupId) throws IOException {
         // First ensure patient folder exists
-        String patientFolderId = createPatientFolder(patientId, patientName);
+        String patientFolderId = findOrCreateFolder(rootFolderId, patientFolderName(patientId, patientName));
         
         String checkupFolderName = "Checkup_" + checkupId;
         
@@ -283,7 +252,7 @@ public class GoogleDriveServiceOAuth {
      * Get patient folder URL with QR code generation
      */
     public String getPatientFolderUrlWithQR(String patientId, String patientName) throws IOException {
-        String patientFolderId = createPatientFolder(patientId, patientName);
+        String patientFolderId = findOrCreateFolder(rootFolderId, patientFolderName(patientId, patientName));
         String folderUrl = getFolderUrl(patientFolderId);
         
         // Generate QR code for the folder URL
@@ -326,7 +295,7 @@ public class GoogleDriveServiceOAuth {
         log.info("Starting Google Drive OAuth connection test...");
         
         // Create test folder
-        String testFolderId = createPatientFolder("TEST002", "OAuth Test Patient");
+        String testFolderId = findOrCreateFolder(rootFolderId, patientFolderName("TEST002", "OAuth Test Patient"));
         
         // Create a test text file
         java.io.File testFile = new java.io.File("test-oauth-connection.txt");
@@ -457,6 +426,59 @@ public class GoogleDriveServiceOAuth {
         
         log.info("Uploaded file: {} to folder {} (File ID: {})", fileName, folderId, uploadedFile.getId());
         return uploadedFile.getId();
+    }
+
+    /** Marks what was sent when a result was printed; only that may be replaced by the next print. */
+    private static final String PRINTED = "bskPrinted";
+
+    public static boolean isPrinted(File file) {
+        return file.getAppProperties() != null && file.getAppProperties().containsKey(PRINTED);
+    }
+
+    /** False if the folder was deleted on Drive, also if it is still in the trash there. */
+    public boolean folderExists(String folderId) throws IOException {
+        try {
+            return !Boolean.TRUE.equals(driveService.files().get(folderId).setFields("trashed").execute().getTrashed());
+        } catch (GoogleJsonResponseException e) {
+            if (e.getStatusCode() == 404) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    /** All files directly in the folder. */
+    public List<File> listFiles(String folderId) throws IOException {
+        List<File> files = new ArrayList<>();
+        String page = null;
+        do {
+            FileList result = driveService.files().list()
+                    .setQ(String.format("'%s' in parents and trashed = false"
+                            + " and mimeType != 'application/vnd.google-apps.folder'", escapeQueryValue(folderId)))
+                    .setSpaces("drive")
+                    .setPageSize(1000)
+                    .setPageToken(page)
+                    .setFields("nextPageToken, files(id, name, md5Checksum, appProperties)")
+                    .execute();
+            files.addAll(result.getFiles());
+            page = result.getNextPageToken();
+        } while (page != null);
+        return files;
+    }
+
+    public void uploadPrinted(String folderId, String name, byte[] data) throws IOException {
+        File metadata = new File();
+        metadata.setName(name);
+        metadata.setParents(Collections.singletonList(folderId));
+        metadata.setAppProperties(Collections.singletonMap(PRINTED, "1"));
+        driveService.files().create(metadata, new ByteArrayContent(determineMimeType(name), data)).setFields("id").execute();
+        log.info("Uploaded {} to folder {}", name, folderId);
+    }
+
+    /** Google keeps it in the trash for 30 days. */
+    public void moveToTrash(String fileId) throws IOException {
+        driveService.files().update(fileId, new File().setTrashed(true)).setFields("id").execute();
+        log.info("Moved file {} to the trash", fileId);
     }
 
     /**

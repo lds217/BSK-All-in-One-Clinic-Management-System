@@ -21,6 +21,8 @@ import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
 import java.awt.Color;
 import java.io.File;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -53,7 +55,7 @@ public class Server {
             File externalConfig = new File("config/config.properties");
             if (externalConfig.exists()) {
                 try (var input = Files.newInputStream(externalConfig.toPath())) {
-                    props.load(input);
+                    props.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                     log.info("Loaded configuration from external file: {}", externalConfig.getAbsolutePath());
                 }
             } else {
@@ -63,7 +65,7 @@ public class Server {
                         log.error("Unable to find config.properties");
                         throw new RuntimeException("config.properties not found");
                     }
-                    props.load(input);
+                    props.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                     log.info("Loaded configuration from internal resources");
                 }
             }
@@ -173,6 +175,11 @@ public class Server {
         return googleDriveService != null;
     }
 
+    /** Whether the clinic uses Google Drive at all; it may still be disconnected. */
+    public static boolean isGoogleDriveEnabled() {
+        return googleDriveEnabled;
+    }
+
     /**
      * Get Google Drive service instance
      */
@@ -218,12 +225,12 @@ public class Server {
             File externalConfig = new File("config/config.properties");
             if (externalConfig.exists()) {
                 try (var input = Files.newInputStream(externalConfig.toPath())) {
-                    props.load(input);
+                    props.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                 }
             } else {
                 try (InputStream input = Server.class.getClassLoader().getResourceAsStream("config.properties")) {
                     if (input != null) {
-                        props.load(input);
+                        props.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                     }
                 }
             }

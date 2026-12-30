@@ -18,6 +18,8 @@ import java.net.URISyntaxException;
 import lombok.extern.slf4j.Slf4j;
 import java.io.InputStream;
 import java.util.Properties;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.File;
 import java.nio.file.Files;
@@ -80,7 +82,7 @@ public class Client {
             File externalConfig = new File("config/config.properties");
             if (externalConfig.exists()) {
                 try (var input = Files.newInputStream(externalConfig.toPath())) {
-                    config.load(input);
+                    config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                     log.info("Loaded configuration from external file: {}", externalConfig.getAbsolutePath());
                 } catch (IOException e) {
                     log.error("Error loading external config file", e);
@@ -96,7 +98,7 @@ public class Client {
                             new Exception("Không tìm thấy file cấu hình config.properties"));
                         return;
                     }
-                    config.load(input);
+                    config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                     log.info("Loaded configuration from internal resources");
                 } catch (IOException e) {
                     log.error("Error loading internal config file", e);
@@ -245,6 +247,10 @@ public class Client {
         String autoStatus = config.getProperty("app.auto_change_status_to_finished");
         if (autoStatus != null && !autoStatus.isBlank()) {
             LocalStorage.autoChangeStatusToFinished = Boolean.parseBoolean(autoStatus.trim());
+        }
+        String ultrasoundQr = config.getProperty("app.print_ultrasound_qr");
+        if (ultrasoundQr != null && !ultrasoundQr.isBlank()) {
+            LocalStorage.printUltrasoundQr = Boolean.parseBoolean(ultrasoundQr.trim());
         }
         setConfigString(config, "app.project_path", null, v -> LocalStorage.pathToProject = v, LocalStorage.pathToProject);
     }

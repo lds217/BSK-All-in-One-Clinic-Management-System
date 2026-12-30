@@ -50,6 +50,7 @@ import javax.imageio.IIOImage;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.KeyEvent;
@@ -63,6 +64,7 @@ import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -93,7 +95,6 @@ import org.bytedeco.javacv.Frame;
 import org.bytedeco.javacv.Java2DFrameConverter;
 
 // Java imports for concurrent tasks
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -117,6 +118,12 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
+import java.lang.reflect.Field;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.ResultPdf;
 
 // --- DateUtils Import ---
 import BsK.common.util.date.DateUtils;
@@ -125,6 +132,7 @@ import BsK.common.util.date.DateUtils;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperPrintManager;
 import net.sf.jasperreports.engine.JRException;
+import net.sf.jasperreports.swing.JRViewerToolbar;
 import net.sf.jasperreports.view.JasperViewer;
 // --- End JasperReports Imports ---
 
@@ -230,6 +238,9 @@ public class CheckUpPage extends JPanel {
     private ServiceDialog serDialog = null;
     private AddDialog addDialog = null;
     private String selectedCheckupId = null; // Use checkupId to track selection instead of row index
+    /** Checkup ID -> its last print that goes to Google Drive; only that one may report a failure. */
+    private static final Map<String, Object> lastPrints = new ConcurrentHashMap<>();
+    private Patient openedPatient; // as it was opened; an old visit is not in the queue
     /** What the form held when the visit was opened or last saved; null while no visit is open. See {@link #formContent()}. */
     private Map<String, String> savedForm;
     /** What was sent with the save the server has not answered yet. */
@@ -265,6 +276,9 @@ public class CheckUpPage extends JPanel {
     private JButton addPatientButton;
     private JButton[] actionButtons;
     private JButton driveButton;
+    private JButton clearDriveButton; // removes what was sent for this visit
+    private final Set<String> clearingVisits = new HashSet<>();
+    private JButton qrButton; // for this visit: share the images on Drive, with a QR code on the result
     
     // Template info labels
     private JLabel imageCountValueLabel;
@@ -1143,8 +1157,8 @@ public class CheckUpPage extends JPanel {
         rightContainer.add(newRightSplitPane, BorderLayout.CENTER);
 
         // Create a more modern action panel
-        JPanel iconPanel = new JPanel(new GridLayout(2, 3, 10, 10)); // 2x3 grid with 10px gaps
-        iconPanel.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10)); // Reduced top/bottom from 10 to 5
+        JPanel iconPanel = new JPanel(new GridBagLayout()); // 2x3 grid, and the Drive buttons below
+        iconPanel.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5)); // with the insets: 5 px outside, 10 px between
         iconPanel.setBackground(Color.WHITE);
 
         // Define button properties
@@ -1168,9 +1182,48 @@ public class CheckUpPage extends JPanel {
             JButton button = createActionButton(name, text, color);
             button.setEnabled(false); // Disabled by default
             button.addActionListener(e -> handleActionPanelClick(name));
-            iconPanel.add(button);
             actionButtons[i] = button;
         }
+
+        int buttonWidth = Arrays.stream(actionButtons).mapToInt(button -> button.getPreferredSize().width).max().orElse(0);
+        int buttonHeight = Arrays.stream(actionButtons).mapToInt(button -> button.getPreferredSize().height).max().orElse(0);
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.fill = GridBagConstraints.BOTH;
+        cell.insets = new Insets(5, 5, 5, 5);
+        cell.weightx = 1;
+        for (int i = 0; i < actionButtons.length; i++) {
+            cell.gridx = i % 3;
+            cell.gridy = i / 3;
+            actionButtons[i].setPreferredSize(new Dimension(buttonWidth, buttonHeight)); // columns of equal width
+            iconPanel.add(actionButtons[i], cell);
+        }
+
+        qrButton = new JButton();
+        qrButton.setFont(new Font("Arial", Font.BOLD, 12));
+        qrButton.setForeground(Color.WHITE);
+        qrButton.setFocusPainted(false);
+        qrButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        qrButton.setToolTipText("BẬT: phiếu KQ có mã QR, và khi in, phiếu cùng ảnh đã chọn được gửi lên Google Drive, thay cho lần in trước. TẮT: không có mã QR, không gửi gì.");
+        qrButton.addActionListener(e -> {
+            LocalStorage.ultrasoundQrChoices.put(selectedCheckupId, !isQrWanted());
+            updateQrButton();
+        });
+        clearDriveButton = new JButton();
+        clearDriveButton.setFont(new Font("Arial", Font.BOLD, 12));
+        clearDriveButton.setForeground(Color.WHITE);
+        clearDriveButton.setBackground(new Color(198, 40, 40));
+        clearDriveButton.setFocusPainted(false);
+        clearDriveButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        clearDriveButton.setToolTipText("Xóa phiếu và ảnh của lượt khám này trên Google Drive. Ảnh trong phần mềm vẫn còn.");
+        clearDriveButton.addActionListener(e -> clearDrive());
+        updateQrButton();
+        cell.gridx = 0;
+        cell.gridy = 2;
+        cell.insets = new Insets(0, 5, 5, 5);
+        iconPanel.add(clearDriveButton, cell);
+        cell.gridx = 1; // below F9 and F10, the two buttons it is about
+        cell.gridwidth = 2;
+        iconPanel.add(qrButton, cell);
 
         rightContainer.add(iconPanel, BorderLayout.SOUTH);
 
@@ -1835,7 +1888,7 @@ public class CheckUpPage extends JPanel {
     }
 
     /**
-     * Helper method to get the currently selected patient from the queue
+     * Helper method to get the patient of the open visit: from the queue, which is newer, or as it was opened
      * @return The currently selected Patient object, or null if none selected
      */
     private Patient getCurrentSelectedPatient() {
@@ -1847,6 +1900,159 @@ public class CheckUpPage extends JPanel {
         for (Patient patient : patientQueue) {
             if (patient != null && selectedCheckupId.equals(patient.getCheckupId())) {
                 return patient;
+            }
+        }
+        return openedPatient != null && selectedCheckupId.equals(openedPatient.getCheckupId()) ? openedPatient : null;
+    }
+
+    /** Whether the ultrasound result of the open visit carries the QR code: as chosen for this visit, else the default. */
+    private boolean isQrWanted() {
+        return LocalStorage.ultrasoundQrChoices.getOrDefault(selectedCheckupId, LocalStorage.printUltrasoundQr);
+    }
+
+    public void updateQrButton() {
+        boolean on = isQrWanted();
+        qrButton.setText(on ? "Gửi KQ lên Drive + mã QR: BẬT" : "Gửi KQ lên Drive + mã QR: TẮT");
+        qrButton.setBackground(on ? new Color(46, 125, 50) : new Color(117, 117, 117));
+        qrButton.setEnabled(selectedCheckupId != null);
+        boolean clearing = clearingVisits.contains(selectedCheckupId);
+        clearDriveButton.setText(clearing ? "Đang xóa..." : "Xóa trên Drive");
+        clearDriveButton.setEnabled(selectedCheckupId != null && !clearing);
+    }
+
+    /** After a warning, removes the result and images of the open visit from Google Drive, not from the program. */
+    private void clearDrive() {
+        String checkupId = selectedCheckupId;
+        Patient patient = getCurrentSelectedPatient();
+        String name = patient == null ? "" : " của " + patient.getCustomerLastName() + " " + patient.getCustomerFirstName();
+        String[] options = {"Xóa", "Hủy"};
+        int choice = JOptionPane.showOptionDialog(this,
+                "Xóa phiếu siêu âm và ảnh trên Google Drive?\n\n"
+                        + "Lượt khám " + checkupId + name + "\n\n"
+                        + "Bệnh nhân quét mã QR sẽ không còn thấy kết quả.\n"
+                        + "Ảnh trong phần mềm vẫn còn. Nếu in lại khi đang BẬT, kết quả sẽ được gửi lại.",
+                "Xóa trên Google Drive", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+        if (choice != 0 || !checkupId.equals(selectedCheckupId)) {
+            return;
+        }
+        clearingVisits.add(checkupId);
+        updateQrButton();
+        CompletableFuture<VisitShareResponse> request;
+        synchronized (lastPrints) {
+            lastPrints.put(checkupId, new Object()); // a print that is still being sent must not come back
+            request = VisitShare.clear(checkupId);
+        }
+        request.whenComplete((answer, error) -> SwingUtilities.invokeLater(() -> {
+            clearingVisits.remove(checkupId);
+            updateQrButton();
+            boolean cleared = error == null && answer.isSuccess();
+            if (!cleared) {
+                log.error("Checkup {} was not cleared on Google Drive: {}", checkupId, answer, error);
+            }
+            String message = error != null ? "Máy chủ chưa trả lời." : answer.getMessage();
+            JOptionPane.showMessageDialog(this, cleared
+                            ? message.isEmpty() ? "Đã xóa phiếu và ảnh của lượt khám " + checkupId + " trên Google Drive." : message
+                            : "Chưa xóa được kết quả của lượt khám " + checkupId + " trên Google Drive.\n" + message,
+                    "Google Drive", cleared ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+        }));
+    }
+
+    /** The link for the QR code of the result; empty for no QR code, null if the doctor does not want to go on. */
+    private String qrUrlForResult() {
+        if (!isQrWanted() || selectedCheckupId == null) {
+            return "";
+        }
+        String checkupId = selectedCheckupId;
+        VisitShareResponse answer = VisitShare.askLink(this, checkupId);
+        if (!checkupId.equals(selectedCheckupId)) {
+            return null; // the visit was closed meanwhile
+        }
+        if (answer.isSuccess() && answer.getUrl() != null && !answer.getUrl().isBlank()) {
+            return answer.getUrl();
+        }
+        int choice = JOptionPane.showConfirmDialog(this,
+                "Không có mã QR: " + answer.getMessage() + "\nTiếp tục mà không có mã QR?",
+                "Mã QR", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        return choice == JOptionPane.YES_OPTION ? "" : null;
+    }
+
+    /** Sends the printed result of the open visit and its ticked images to Google Drive; to be run once it is printed. */
+    private Runnable shareOf(String qrUrl, JasperPrint result) {
+        String checkupId = selectedCheckupId;
+        List<String> images = selectedImagesForPrint.stream().map(File::getName).toList();
+        return () -> {
+            if (!qrUrl.isEmpty()) {
+                Object print = new Object();
+                lastPrints.put(checkupId, print);
+                shareResult(checkupId, images, result, print);
+            }
+        };
+    }
+
+    private void shareResult(String checkupId, List<String> images, JasperPrint result, Object print) {
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return ResultPdf.of(result);
+            } catch (JRException e) {
+                throw new CompletionException(e);
+            }
+        }).thenCompose(pdf -> {
+            synchronized (lastPrints) {
+                return lastPrints.get(checkupId) == print ? VisitShare.share(checkupId, images, pdf)
+                        : CompletableFuture.<VisitShareResponse>completedFuture(null);
+            }
+        }).whenComplete((answer, error) -> {
+            if (lastPrints.get(checkupId) != print || error == null && answer.isSuccess()) {
+                return; // the visit was printed again or cleared meanwhile, or it worked
+            }
+            log.error("The result of checkup {} was not sent to Google Drive: {}", checkupId, answer, error);
+            Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+            String reason = cause == null ? answer.getMessage()
+                    : cause instanceof TimeoutException ? "Máy chủ chưa trả lời." : "Không tạo được tệp PDF của phiếu.";
+            SwingUtilities.invokeLater(() -> {
+                String[] options = {"Thử lại", "Đóng"};
+                int choice = JOptionPane.showOptionDialog(this,
+                        "Chưa gửi được kết quả của lượt khám " + checkupId + " lên Google Drive.\n" + reason,
+                        "Google Drive", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+                if (choice == 0 && lastPrints.get(checkupId) == print) {
+                    shareResult(checkupId, images, result, print);
+                }
+            });
+        });
+    }
+
+    /** Runs the task when the result is printed from its preview; only looking at it does nothing. */
+    private void afterPrintFrom(JasperViewer viewer, JasperPrint result, Runnable task) throws ReflectiveOperationException {
+        Field field = JRViewerToolbar.class.getDeclaredField("btnPrint");
+        field.setAccessible(true);
+        JButton print = (JButton) field.get(findToolbar(viewer.getContentPane()));
+        for (ActionListener listener : print.getActionListeners()) {
+            print.removeActionListener(listener); // it does not tell whether the result was printed or cancelled
+        }
+        print.addActionListener(e -> {
+            print.setEnabled(false);
+            new Thread(() -> {
+                try {
+                    if (JasperPrintManager.printReport(result, true)) {
+                        task.run();
+                    }
+                } catch (JRException | RuntimeException ex) {
+                    log.error("Error printing from the preview", ex);
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(viewer,
+                            "Không thể in: " + ex.getMessage(), "Lỗi In", JOptionPane.ERROR_MESSAGE));
+                } finally {
+                    SwingUtilities.invokeLater(() -> print.setEnabled(true));
+                }
+            }, "print-preview").start();
+        });
+    }
+
+    private static JRViewerToolbar findToolbar(Container container) {
+        for (Component child : container.getComponents()) {
+            JRViewerToolbar toolbar = child instanceof JRViewerToolbar found ? found
+                    : child instanceof Container inner ? findToolbar(inner) : null;
+            if (toolbar != null) {
+                return toolbar;
             }
         }
         return null;
@@ -1989,9 +2195,10 @@ public class CheckUpPage extends JPanel {
                 }
 
                 // Step 2: Attempt to create the report object BEFORE saving anything.
-                // Get current patient's Google Drive URL for QR code
-                Patient currentPatient = getCurrentSelectedPatient();
-                String currentPatientDriveUrl = (currentPatient != null) ? currentPatient.getDriveUrl() : "";
+                String printQrUrl = qrUrlForResult();
+                if (printQrUrl == null) {
+                    return;
+                }
                 
                 DoctorItem selectedDoctorForPrint = (DoctorItem) doctorComboBox.getSelectedItem();
                 String doctorNameForPrint = (selectedDoctorForPrint != null) ? selectedDoctorForPrint.getName() : "";
@@ -2020,7 +2227,7 @@ public class CheckUpPage extends JPanel {
                         customerWeightSpinner.getValue().toString(),
                         patientHeartRateSpinner.getValue().toString(),
                         bloodPressureSystolicSpinner.getValue() + "/" + bloodPressureDiastolicSpinner.getValue(),
-                        currentPatientDriveUrl, // Google Drive URL for QR code
+                        printQrUrl,
                         customerIdField.getText() // Patient ID
                 );
                 
@@ -2042,12 +2249,15 @@ public class CheckUpPage extends JPanel {
                     statusComboBox.setSelectedItem("ĐÃ KHÁM");
                 }
                 String statusToSavePrint = (String) statusComboBox.getSelectedItem();
+                Runnable shareAfterPrint = shareOf(printQrUrl, jasperPrintToPrint); // now, because saving may close the visit
                 pendingSaveUiBehavior = PendingSaveUiBehavior.KEEP_FORM_SILENT;
                 handleSave();
 
                 // Step 4: Finally, show print dialog with the pre-made object.
                 try {
-                    JasperPrintManager.printReport(jasperPrintToPrint, true); // true = show print dialog
+                    if (JasperPrintManager.printReport(jasperPrintToPrint, true)) { // true = show print dialog
+                        shareAfterPrint.run();
+                    }
                 } catch (JRException e) {
                     log.error("Error showing print dialog", e);
                     JOptionPane.showMessageDialog(this, "Không thể hiển thị hộp thoại in: " + e.getMessage(), "Lỗi In", JOptionPane.ERROR_MESSAGE);
@@ -2063,9 +2273,10 @@ public class CheckUpPage extends JPanel {
                 }
 
                 // Step 2: Attempt to create the report object BEFORE saving anything.
-                // Get current patient's Google Drive URL for QR code  
-                Patient viewPatient = getCurrentSelectedPatient();
-                String viewPatientDriveUrl = (viewPatient != null) ? viewPatient.getDriveUrl() : "";
+                String viewQrUrl = qrUrlForResult();
+                if (viewQrUrl == null) {
+                    return;
+                }
                 
                 DoctorItem selectedDoctorForView = (DoctorItem) doctorComboBox.getSelectedItem();
                 String doctorNameForView = (selectedDoctorForView != null) ? selectedDoctorForView.getName() : "";
@@ -2094,7 +2305,7 @@ public class CheckUpPage extends JPanel {
                         customerWeightSpinner.getValue().toString(),
                         patientHeartRateSpinner.getValue().toString(),
                         bloodPressureSystolicSpinner.getValue() + "/" + bloodPressureDiastolicSpinner.getValue(),
-                        viewPatientDriveUrl, // Google Drive URL for QR code
+                        viewQrUrl,
                         customerIdField.getText() // Patient ID
                 );
 
@@ -2111,11 +2322,22 @@ public class CheckUpPage extends JPanel {
                 }
 
                 // Step 3: If report creation is successful, commit by saving and showing the view.
+                Runnable shareAfterViewPrint = shareOf(viewQrUrl, jasperPrintToView); // now, because saving may close the visit
                 pendingSaveUiBehavior = PendingSaveUiBehavior.KEEP_FORM_SILENT;
                 handleSave();
 
                 // Step 4: Finally, show the viewer with the pre-made object.
-                JasperViewer.viewReport(jasperPrintToView, false);
+                JasperViewer viewer = new JasperViewer(jasperPrintToView, false);
+                if (!viewQrUrl.isEmpty()) {
+                    try {
+                        afterPrintFrom(viewer, jasperPrintToView, shareAfterViewPrint);
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        log.error("The preview cannot tell when it is printed, so its result is not sent", e);
+                        JOptionPane.showMessageDialog(this, "In từ cửa sổ xem trước sẽ không gửi kết quả lên Google Drive. Hãy dùng nút Lưu & In KQ.",
+                                "Google Drive", JOptionPane.WARNING_MESSAGE);
+                    }
+                }
+                viewer.setVisible(true);
                 break;
         }
     }
@@ -2277,6 +2499,7 @@ public class CheckUpPage extends JPanel {
         
         // Now set the new patient ID
         this.selectedCheckupId = selectedPatient.getCheckupId(); // Track selection by ID
+        openedPatient = selectedPatient;
 
         // Enable all action buttons when a patient is selected
         for (Component comp : ((JPanel)((JPanel)rightContainer.getComponent(1))).getComponents()) {
@@ -2285,6 +2508,7 @@ public class CheckUpPage extends JPanel {
             }
         }
         driveButton.setEnabled(true); // <-- ADD THIS LINE
+        updateQrButton();
 
         savedForm = null; // until the new visit is on the form
         pendingSaveForm = null;
@@ -5553,6 +5777,7 @@ public class CheckUpPage extends JPanel {
             }
 
             selectedCheckupId = null;
+            updateQrButton();
             savedForm = null;
             pendingSaveForm = null;
         };

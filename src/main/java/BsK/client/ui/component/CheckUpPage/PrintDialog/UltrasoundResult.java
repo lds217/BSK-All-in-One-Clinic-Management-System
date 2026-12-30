@@ -316,16 +316,19 @@ public class UltrasoundResult {
                 // Generate barcode and get file path
                 String barcodePath = BarcodeGenerator.generateCode128WithFixedName(this.checkupId, 200, 50, "invoice_barcode");
                 parameters.put("barcodeNumber", barcodePath);
-                
-                // Generate QR code for the driveURL
-                String qrcodePath = BarcodeGenerator.generateQRCodeWithFixedName(this.driveUrl, 220, 220, "invoice_qrcode");
-                parameters.put("driveURL", qrcodePath);
-                
             } catch (Exception e) {
-                log.error("Error generating barcode/QR code images: {}", e.getMessage());
-                // Set fallback parameters as null or empty if image generation fails
+                log.error("Error generating barcode image: {}", e.getMessage());
                 parameters.put("barcodeNumber", null);
-                parameters.put("driveURL", null);
+            }
+
+            // The form leaves the QR code out when driveURL is null: no link, or not wanted for this visit
+            parameters.put("driveURL", null);
+            if (!this.driveUrl.isBlank()) {
+                try {
+                    parameters.put("driveURL", BarcodeGenerator.generateQRCodeWithFixedName(this.driveUrl, 480, 480, "invoice_qrcode"));
+                } catch (Exception e) {
+                    log.error("Error generating QR code image: {}", e.getMessage());
+                }
             }
     
             

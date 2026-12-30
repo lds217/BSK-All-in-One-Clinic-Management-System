@@ -15,9 +15,11 @@ import BsK.server.Server;
 import BsK.server.ServerDashboard;
 import BsK.server.network.manager.SessionManager;
 import BsK.server.network.util.UserUtil;
+import BsK.server.service.DriveFolders;
 import BsK.server.service.PatientNames;
 import BsK.server.service.PatientRegistration;
 import BsK.server.service.SummaryReport;
+import BsK.server.service.VisitShares;
 import BsK.server.network.entity.Role;
 import BsK.server.network.entity.User;
 import BsK.server.security.PasswordHasher;
@@ -587,7 +589,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 log.info("Patient {} was updated instead of added again", response.getPatientId());
                 broadcastQueuesOfPatient(response.getPatientId());
             } else if (response.isSuccess()) {
-                createPatientGoogleDriveFolderAsync(response.getPatientId(), addPatientRequest.getPatientLastName(), addPatientRequest.getPatientFirstName());
+                createDriveFolderAsync("patient " + response.getPatientId(), () -> DriveFolders.patient(response.getPatientId()));
             }
         } catch (java.sql.SQLTransientConnectionException e) {
             // Không lấy được kết nối từ pool
@@ -741,7 +743,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                 broadcastCounter(shift);
             }
             // Tạo thư mục Google Drive bất đồng bộ
-            createCheckupGoogleDriveFolderAsync(checkIn.checkupId(), addCheckupRequest.getCustomerId());
+            createDriveFolderAsync("checkup " + checkIn.checkupId(), () -> DriveFolders.visit(checkIn.checkupId()));
         } catch (SQLException e) {
             log.error("SQLException during AddCheckupRequest, nothing was saved.", e);
             UserUtil.sendPacket(currentUser.getSessionId(), new AddCheckupResponse(false, "Lỗi Server: " + e.getMessage(), -1));
@@ -1321,7 +1323,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             UserUtil.sendPacket(currentUser.getSessionId(), new UploadCheckupImageResponse(true, "Tải ảnh lên thành công.", originalFileName));
     
             // 5. Asynchronously upload to Google Drive (your existing logic)
-            uploadCheckupImageToGoogleDriveAsync(checkupId, storedFileName, imageData);
             broadcastImageList(checkupId);
     
         } catch (IOException e) {
@@ -1331,6 +1332,11 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             log.error("An unexpected error occurred during image upload for checkupId {}: {}", checkupId, e.getMessage());
             UserUtil.sendPacket(currentUser.getSessionId(), new UploadCheckupImageResponse(false, "Lỗi không xác định: " + e.getMessage(), originalFileName));
         }
+    }
+
+    if (packet instanceof VisitShareRequest visitShareRequest) {
+        int sessionId = currentUser.getSessionId();
+        VisitShares.answer(visitShareRequest).thenAccept(answer -> UserUtil.sendPacket(sessionId, answer));
     }
 
     if (packet instanceof DeleteCheckupImageRequest deleteCheckupImageRequest) {
@@ -1382,14 +1388,13 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 
         try {
             // 2. Delete the local file if it exists
-            String storedFileName = deleteStoredImage(filePath);
+            deleteStoredImage(filePath);
     
             // 3. Send success response to client immediately
             UserUtil.sendPacket(currentUser.getSessionId(), 
                 new DeleteCheckupImageResponse(true, "Xóa ảnh thành công.", fileName));
     
-            // 4. Asynchronously delete from Google Drive
-            deleteCheckupImageFromGoogleDriveAsync(checkupId, storedFileName);
+            // An image that was already sent to Google Drive stays there; it is deleted by hand on Drive
             broadcastImageList(checkupId);
     
         } catch (IOException e) {
@@ -1418,25 +1423,14 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         String checkupIdStr = String.valueOf(checkupId);
 
         try {
-            String driveFolderId = DatabaseManager.inWriteTransaction(connection -> {
-                // 1. Get drive_folder_id before deleting the checkup record
-                String folderId = null;
-                try (PreparedStatement ps = connection.prepareStatement("SELECT drive_folder_id FROM main.Checkup WHERE checkup_id = ?")) {
-                    ps.setLong(1, checkupId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            folderId = rs.getString("drive_folder_id");
-                        }
-                    }
-                }
-
-                // 2. Define the SQL DELETE statements in the correct order
+            DatabaseManager.inWriteTransaction(connection -> {
+                // 1. Define the SQL DELETE statements in the correct order
                 String deleteOrderItemsSQL = "DELETE FROM main.OrderItem WHERE prescription_id IN (SELECT prescription_id FROM main.MedicineOrder WHERE checkup_id = ?)";
                 String deleteMedicineOrderSQL = "DELETE FROM main.MedicineOrder WHERE checkup_id = ?";
                 String deleteCheckupServiceSQL = "DELETE FROM main.CheckupService WHERE checkup_id = ?";
                 String deleteCheckupSQL = "DELETE FROM main.Checkup WHERE checkup_id = ?";
 
-                // 3. Execute deletes in order
+                // 2. Execute deletes in order
                 try (PreparedStatement psOrderItems = connection.prepareStatement(deleteOrderItemsSQL)) {
                     psOrderItems.setLong(1, checkupId);
                     psOrderItems.executeUpdate();
@@ -1459,20 +1453,17 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         log.warn("Warning: Checkup with ID " + checkupId + " not found.");
                     }
                 }
-                return folderId;
+                return null;
             });
             log.info("Successfully deleted checkup " + checkupId + " and all associated data.");
             lastCheckIn = null; // the same patient may be added again right away
 
-            // 4. Delete local and cloud images only now: files cannot be rolled back.
+            // 3. Delete the images only now: files cannot be rolled back. The folder on Google Drive stays.
             // The checkup is already gone, so a failure here is only logged.
             try {
                 deleteLocalCheckupImageFolder(checkupIdStr);
             } catch (IOException | RuntimeException e) {
                 log.error("Failed to delete local image folder for checkupId {}", checkupId, e);
-            }
-            if (driveFolderId != null && !driveFolderId.trim().isEmpty()) {
-                deleteCheckupImagesFromGoogleDriveAsync(driveFolderId);
             }
 
             broadcastQueueUpdate(deleteCheckupRequest.getShift());
@@ -2790,369 +2781,24 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     }
   }
 
-  /**
-   * Creates a Google Drive folder for a patient asynchronously and updates the drive_url in database.
-   * This method runs in a background thread to avoid blocking the patient creation response.
-   */
-  private void createPatientGoogleDriveFolderAsync(int patientId, String patientLastName, String patientFirstName) {
-    // Run in background thread to avoid blocking
-    new Thread(() -> {
-      try {
-        // Check if Google Drive is connected
-        if (!Server.isGoogleDriveConnected()) {
-          log.info("Google Drive not connected - skipping folder creation for patient {}", patientId);
-          return;
-        }
+  private interface DriveTask {
+    void run() throws Exception;
+  }
 
-        log.info("Creating Google Drive folder for patient {}", patientId);
-        
-        // Create English name (without Patient_ prefix since createPatientFolder will add it)
-        String fullName = (patientLastName + " " + patientFirstName).trim();
-        String englishPatientName = TextUtils.vietnameseToEnglishName(fullName);
-        
-        // Create patient folder in Google Drive
-        String patientFolderId = Server.getGoogleDriveService().createPatientFolder(
-            String.valueOf(patientId), 
-            englishPatientName
-        );
-        
-        // Make the folder public and get sharing URL
-        String folderUrl = Server.getGoogleDriveService().getFolderSharingUrl(patientFolderId);
-        
-        // Update both drive_url and drive_folder_id in database
-        updatePatientDriveInfo(patientId, folderUrl, patientFolderId);
-        
-        log.info("Google Drive folder created successfully for patient {}: {}", patientId, folderUrl);
-        
-        // Notify dashboard
-        if (ServerDashboard.getInstance() != null) {
-          ServerDashboard.getInstance().addLog(
-            String.format("Created Google Drive folder for patient %d: %s", patientId, englishPatientName)
-          );
-        }
-        
-      } catch (Exception e) {
-        log.error("Failed to create Google Drive folder for patient {}: {}", patientId, e.getMessage());
-        
-        // Notify dashboard about the error
-        if (ServerDashboard.getInstance() != null) {
-          ServerDashboard.getInstance().addLog(
-            String.format("Failed to create Google Drive folder for patient %d: %s", patientId, e.getMessage())
-          );
-        }
+  /** Creates a Drive folder in the background. If this fails, it is created when the visit is first shared. */
+  private void createDriveFolderAsync(String owner, DriveTask task) {
+    CompletableFuture.runAsync(() -> {
+      if (!Server.isGoogleDriveConnected()) {
+        log.info("Google Drive not connected - no folder for {}", owner);
+        return;
       }
-    }).start();
-  }
-
-  /**
-   * Updates both the drive_url and drive_folder_id columns for a patient in the database.
-   */
-  private void updatePatientDriveInfo(int patientId, String driveUrl, String driveFolderId) throws SQLException {
-    String sql = "UPDATE Customer SET drive_url = ?, drive_folder_id = ? WHERE customer_id = ?";
-
-    try (Connection conn = DatabaseManager.getConnection();
-         PreparedStatement updateStmt = conn.prepareStatement(sql)) {
-
-        updateStmt.setString(1, driveUrl);
-        updateStmt.setString(2, driveFolderId);
-        updateStmt.setInt(3, patientId);
-
-        int rowsUpdated = updateStmt.executeUpdate();
-
-        if (rowsUpdated > 0) {
-            log.info("Updated Google Drive info for patient {}: URL={}, FolderID={}", patientId, driveUrl, driveFolderId);
-        } else {
-            log.warn("Could not find patient with ID {} to update Google Drive info.", patientId);
-        }
-
-    } catch (SQLException e) {
-        log.error("Failed to update Google Drive info for patient {}: {}", patientId, e.getMessage());
-        throw e;
-    }
-  }
-
-  /**
-   * Tạo thư mục Google Drive cho một lần khám trong một luồng nền (bất đồng bộ).
-   * Phiên bản này sử dụng CompletableFuture cho xử lý bất đồng bộ hiện đại và JDBC an toàn.
-   *
-   * @param checkupId  ID của lần khám.
-   * @param customerId ID của bệnh nhân liên quan.
-   */
-  private void createCheckupGoogleDriveFolderAsync(int checkupId, int customerId) {
-    // Sử dụng CompletableFuture để xử lý bất đồng bộ, hiện đại hơn new Thread().
-    CompletableFuture.runAsync(() -> {
-        try {
-            if (!Server.isGoogleDriveConnected()) {
-                log.info("Google Drive not connected - skipping checkup folder creation for checkup {}", checkupId);
-                return;
-            }
-
-            // Lấy thông tin bệnh nhân từ CSDL một cách an toàn
-            String patientLastName = "";
-            String patientFirstName = "";
-            String patientDriveFolderId = null;
-
-            String sql = "SELECT customer_last_name, customer_first_name, drive_folder_id FROM Customer WHERE customer_id = ?";
-            try (Connection conn = DatabaseManager.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-                
-                stmt.setInt(1, customerId);
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        patientLastName = rs.getString("customer_last_name");
-                        patientFirstName = rs.getString("customer_first_name");
-                        patientDriveFolderId = rs.getString("drive_folder_id");
-                    }
-                }
-            }
-
-            if (patientDriveFolderId == null || patientDriveFolderId.trim().isEmpty()) {
-                log.warn("Patient {} has no Google Drive folder ID - cannot create checkup folder", customerId);
-                return;
-            }
-
-            log.info("Creating Google Drive checkup folder for checkup {}", checkupId);
-            
-            // Giả sử các hàm này đã được triển khai và hoạt động đúng
-            String checkupFolderName = TextUtils.createCheckupFolderNameWithId(checkupId, patientLastName, patientFirstName);
-            String checkupFolderId = createCheckupFolderDirectly(patientDriveFolderId, checkupFolderName);
-            String folderUrl = Server.getGoogleDriveService().getFolderSharingUrl(checkupFolderId);
-            
-            // Gọi hàm cập nhật an toàn
-            updateCheckupDriveInfo(checkupId, folderUrl, checkupFolderId);
-            
-            log.info("Google Drive checkup folder created successfully for checkup {}: {}", checkupId, folderUrl);
-            
-            if (ServerDashboard.getInstance() != null) {
-                ServerDashboard.getInstance().addLog(
-                    String.format("Created Google Drive checkup folder for checkup %d: %s", checkupId, checkupFolderName)
-                );
-            }
-
-        } catch (Exception e) {
-            log.error("Failed to create Google Drive checkup folder for checkup {}: {}", checkupId, e.getMessage(), e);
-            if (ServerDashboard.getInstance() != null) {
-                ServerDashboard.getInstance().addLog(
-                    String.format("Failed to create Google Drive checkup folder for checkup %d: %s", checkupId, e.getMessage())
-                );
-            }
-        }
-    });
-  }
-
-  /**
-   * Creates a checkup folder directly under patient folder using Google Drive API
-   */
-  private String createCheckupFolderDirectly(String parentFolderId, String folderName) throws Exception {
-    return Server.getGoogleDriveService().createFolderUnderParent(parentFolderId, folderName);
-  }
-
-  /**
-   * Cập nhật thông tin Google Drive (drive_url và drive_folder_id) cho một lần khám trong CSDL.
-   *
-   * @param checkupId     ID của lần khám cần cập nhật.
-   * @param driveUrl      URL của thư mục Google Drive.
-   * @param driveFolderId ID của thư mục Google Drive.
-   * @throws SQLException nếu có lỗi truy cập cơ sở dữ liệu xảy ra.
-   */
-  private void updateCheckupDriveInfo(int checkupId, String driveUrl, String driveFolderId) throws SQLException {
-    String sql = "UPDATE Checkup SET drive_url = ?, drive_folder_id = ? WHERE checkup_id = ?";
-    
-    try (Connection conn = DatabaseManager.getConnection();
-        PreparedStatement stmt = conn.prepareStatement(sql)) {
-        
-        stmt.setString(1, driveUrl);
-        stmt.setString(2, driveFolderId);
-        stmt.setInt(3, checkupId);
-        
-        int rowsUpdated = stmt.executeUpdate();
-        if (rowsUpdated == 0) {
-            log.warn("Could not find checkup with ID {} to update Google Drive info.", checkupId);
-        }
-    }
-  }
-
-  /**
-   * Tải ảnh của lần khám lên Google Drive một cách bất đồng bộ.
-   *
-   * @param checkupId  ID của lần khám (dưới dạng String).
-   * @param fileName   Tên của tệp ảnh.
-   * @param imageData  Dữ liệu của tệp ảnh.
-   */
-  private void uploadCheckupImageToGoogleDriveAsync(String checkupId, String fileName, byte[] imageData) {
-    // CẢI TIẾN: Sử dụng CompletableFuture để xử lý bất đồng bộ, hiệu quả hơn new Thread().
-    log.info("uploadCheckupImageToGoogleDriveAsync");
-    CompletableFuture.runAsync(() -> {
-        try {
-            if (!Server.isGoogleDriveConnected()) {
-                log.info("Google Drive not connected - skipping image upload for checkup {}", checkupId);
-                return;
-            }
-
-            // --- SỬA LỖI: Lấy thông tin drive_folder_id từ CSDL một cách an toàn ---
-            String checkupDriveFolderId = null;
-            String sql = "SELECT drive_folder_id FROM Checkup WHERE checkup_id = ?";
-            
-            try (Connection conn = DatabaseManager.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-                
-                // Giả định checkup_id trong CSDL là kiểu số (integer), an toàn hơn là String.
-                stmt.setInt(1, Integer.parseInt(checkupId));
-                
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        checkupDriveFolderId = rs.getString("drive_folder_id");
-                    }
-                }
-            }
-
-            if (checkupDriveFolderId == null || checkupDriveFolderId.trim().isEmpty()) {
-                log.warn("Checkup {} has no Google Drive folder ID - cannot upload image", checkupId);
-                return;
-            }
-
-            log.info("Uploading image {} to Google Drive for checkup {}", fileName, checkupId);
-            
-            // Logic tạo file tạm và xóa sau khi dùng của bạn đã tốt, chúng ta sẽ giữ lại.
-            java.io.File tempFile = null;
-            try {
-                tempFile = createTempFileFromBytes(imageData, fileName);
-                
-                String uploadedFileId = Server.getGoogleDriveService().uploadFileToFolder(
-                    checkupDriveFolderId, tempFile, fileName
-                );
-                
-                log.info("Image uploaded successfully to Google Drive for checkup {}: FileID={}", checkupId, uploadedFileId);
-                
-                if (ServerDashboard.getInstance() != null) {
-                    ServerDashboard.getInstance().addLog(
-                        String.format("Uploaded image %s to Google Drive for checkup %s", fileName, checkupId)
-                    );
-                }
-            } finally {
-                if (tempFile != null && tempFile.exists()) {
-                    if (tempFile.delete()) {
-                        log.debug("Cleaned up temporary file: {}", tempFile.getAbsolutePath());
-                    } else {
-                        log.warn("Could not delete temporary file: {}", tempFile.getAbsolutePath());
-                    }
-                }
-            }
-            
-        } catch (NumberFormatException e) {
-            log.error("Invalid checkupId format '{}' for Google Drive upload.", checkupId);
-        } catch (Exception e) {
-            log.error("Failed to upload image to Google Drive for checkup {}: {}", checkupId, e.getMessage(), e);
-            if (ServerDashboard.getInstance() != null) {
-                ServerDashboard.getInstance().addLog(
-                    String.format("Failed to upload image %s to Google Drive for checkup %s: %s", fileName, checkupId, e.getMessage())
-                );
-            }
-        }
-    });
-  }
-
-  /**
-   * Creates a temporary file from byte array for Google Drive upload
-   */
-  private java.io.File createTempFileFromBytes(byte[] data, String originalFileName) throws IOException {
-    // Get file extension
-    String extension = "";
-    int dotIndex = originalFileName.lastIndexOf('.');
-    if (dotIndex > 0) {
-      extension = originalFileName.substring(dotIndex);
-    }
-    
-    // Create temporary file
-    java.io.File tempFile = java.io.File.createTempFile("checkup_image_", extension);
-    
-    // Write byte data to temporary file
-    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tempFile)) {
-      fos.write(data);
-    }
-    
-    return tempFile;
-  }
-
-  /**
-   * Delete an image from Google Drive asynchronously.
-   *
-   * @param checkupId  ID of the checkup (as String).
-   * @param fileName   Name of the image file to delete.
-   */
-  private void deleteCheckupImageFromGoogleDriveAsync(String checkupId, String fileName) {
-    log.info("deleteCheckupImageFromGoogleDriveAsync - Checkup: {}, File: {}", checkupId, fileName);
-    CompletableFuture.runAsync(() -> {
-        try {
-            if (!Server.isGoogleDriveConnected()) {
-                log.info("Google Drive not connected - skipping image deletion for checkup {}", checkupId);
-                return;
-            }
-
-            // Get the checkup's Google Drive folder ID from database
-            String checkupDriveFolderId = null;
-            String sql = "SELECT drive_folder_id FROM Checkup WHERE checkup_id = ?";
-            
-            try (Connection conn = DatabaseManager.getConnection();
-                PreparedStatement stmt = conn.prepareStatement(sql)) {
-                
-                stmt.setInt(1, Integer.parseInt(checkupId));
-                
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        checkupDriveFolderId = rs.getString("drive_folder_id");
-                    }
-                }
-            }
-
-            if (checkupDriveFolderId == null || checkupDriveFolderId.trim().isEmpty()) {
-                log.warn("Checkup {} has no Google Drive folder ID - cannot delete image", checkupId);
-                return;
-            }
-
-            log.info("Deleting image {} from Google Drive for checkup {}", fileName, checkupId);
-            
-            // Find and delete the file from Google Drive
-            List<com.google.api.services.drive.model.File> files = 
-                Server.getGoogleDriveService().findFilesByName(checkupDriveFolderId, fileName);
-            
-            if (files.isEmpty()) {
-                log.warn("File {} not found in Google Drive folder for checkup {}", fileName, checkupId);
-                return;
-            }
-            
-            // Delete all matching files (there should typically be only one)
-            for (com.google.api.services.drive.model.File file : files) {
-                Server.getGoogleDriveService().deleteFile(file.getId());
-                log.info("Successfully deleted file {} (ID: {}) from Google Drive for checkup {}", 
-                        fileName, file.getId(), checkupId);
-                
-                if (ServerDashboard.getInstance() != null) {
-                    ServerDashboard.getInstance().addLog(
-                        String.format("Deleted image %s from Google Drive for checkup %s", fileName, checkupId)
-                    );
-                }
-            }
-            
-        } catch (Exception e) {
-            log.error("Error deleting image {} from Google Drive for checkup {}", fileName, checkupId, e);
-        }
-    });
-  }
-
-  private void deleteCheckupImagesFromGoogleDriveAsync(String folderId) {
-    log.info("deleteCheckupImagesFromGoogleDriveAsync - Folder: {}", folderId);
-    CompletableFuture.runAsync(() -> {
-        try {
-            if (!Server.isGoogleDriveConnected()) {
-                log.warn("Google Drive not connected - skipping folder deletion.");
-                return;
-            }
-            Server.getGoogleDriveService().deleteFile(folderId);
-            log.info("Successfully deleted folder with ID: {} from Google Drive.", folderId);
-        } catch (Exception e) {
-            log.error("Error deleting folder {} from Google Drive", folderId, e);
-        }
+      try {
+        task.run();
+        ServerDashboard.getInstance().addLog("Created Google Drive folder for " + owner);
+      } catch (Exception e) {
+        log.error("Failed to create Google Drive folder for {}", owner, e);
+        ServerDashboard.getInstance().addLog("Failed to create Google Drive folder for " + owner + ": " + e.getMessage());
+      }
     });
   }
 

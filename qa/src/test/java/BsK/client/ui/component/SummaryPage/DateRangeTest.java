@@ -62,4 +62,15 @@ class DateRangeTest {
     assertEquals(Grouping.MONTH, range("2026-01-01", "2026-03-31").grouping());
     assertEquals(Grouping.MONTH, DateRange.ALL.grouping());
   }
+
+  @Test
+  @DisplayName("a period starts and ends at midnight of the clinic")
+  void moments() {
+    DateRange march = range("2026-03-01", "2026-03-31");
+    assertEquals(java.time.Instant.parse("2026-02-28T17:00:00Z").toEpochMilli(), march.firstMillis());
+    assertEquals(java.time.Instant.parse("2026-03-31T17:00:00Z").toEpochMilli() - 1, march.lastMillis());
+    assertEquals(march.lastMillis() + 1, march.step(1).firstMillis());
+    assertEquals("01/03/2026 – 31/03/2026", march.text());
+    assertEquals("05/03/2026", range("2026-03-05", "2026-03-05").text());
+  }
 }

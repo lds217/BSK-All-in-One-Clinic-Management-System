@@ -18,7 +18,6 @@ import BsK.common.packet.req.GetSummaryRequest;
 import BsK.common.packet.res.ErrorResponse;
 import BsK.common.packet.res.GetSummaryResponse;
 import BsK.common.packet.res.GetSummaryResponse.Column;
-import BsK.common.packet.res.GetSummaryResponse.DoctorDay;
 import BsK.common.packet.res.GetSummaryResponse.DoctorSummary;
 import BsK.common.packet.res.GetSummaryResponse.FrequentPatient;
 import BsK.common.packet.res.GetSummaryResponse.Item;
@@ -48,9 +47,7 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -83,7 +80,6 @@ public class SummaryPage extends JPanel {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter SHORT_DAY = DateTimeFormatter.ofPattern("dd/MM");
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MM/yyyy");
-    private static final Preset[] QUICK = {Preset.TODAY, Preset.THIS_WEEK, Preset.THIS_MONTH, Preset.ALL_TIME};
     private static final String[] AGES = {"Dưới 20", "20 – 29", "30 – 39", "40 – 49", "Từ 50", "Không rõ"};
     private static final String NO_DATA = "Không có dữ liệu.";
     private static final String UNKNOWN_TYPE = "Không rõ loại";
@@ -92,10 +88,7 @@ public class SummaryPage extends JPanel {
     private GetSummaryRequest lastRequest;
     private boolean waiting; // for the answer to lastRequest
 
-    private final Map<Preset, JButton> quickButtons = new EnumMap<>(Preset.class);
-    private final JButton rangeButton = Ui.button("", Ui.UNSELECTED, Ui.INK);
-    private final JButton previousButton = Ui.button("‹", Ui.UNSELECTED, Ui.INK);
-    private final JButton nextButton = Ui.button("›", Ui.UNSELECTED, Ui.INK);
+    private final RangeBar rangeBar = new RangeBar(FlowLayout.RIGHT, range, this::select);
     private final JLabel periodLabel = label("", Font.BOLD, 14, Ui.MUTED);
 
     private final CardLayout tabLayout = new CardLayout();
@@ -199,17 +192,7 @@ public class SummaryPage extends JPanel {
     // ---- period ----
 
     private static LocalDate today() {
-        return LocalDate.now(DateUtils.VIETNAM_ZONE);
-    }
-
-    private static long millis(LocalDate day) {
-        return day.atStartOfDay(DateUtils.VIETNAM_ZONE).toInstant().toEpochMilli();
-    }
-
-    private static String describe(DateRange range) {
-        return range.isAll() ? "Toàn bộ thời gian"
-                : range.days() == 1 ? DAY.format(range.first())
-                : DAY.format(range.first()) + " – " + DAY.format(range.last());
+        return RangeBar.today();
     }
 
     private void select(DateRange range) {
@@ -219,22 +202,16 @@ public class SummaryPage extends JPanel {
 
     /** Asks the server for the selected period. */
     private void load() {
-        Preset preset = range.preset(today());
-        quickButtons.forEach((p, button) -> Ui.setSelected(button, p.on(today()).equals(range)));
-        boolean quick = Arrays.asList(QUICK).contains(preset); // preset may be null
-        Ui.setSelected(rangeButton, !quick);
-        rangeButton.setText(quick ? "Chọn ngày khác..." : (preset == null ? "" : preset.title + ": ") + describe(range));
-        previousButton.setVisible(!range.isAll());
-        nextButton.setVisible(!range.isAll());
-        periodLabel.setText(describe(range));
+        rangeBar.setRange(range); // its named periods may be other days since midnight
+        periodLabel.setText(range.text());
 
         clear("Đang tải...");
         if (range.isAll()) {
             lastRequest = new GetSummaryRequest(0, Long.MAX_VALUE, 0, 0, range.grouping());
         } else {
             DateRange previous = range.previous(today());
-            lastRequest = new GetSummaryRequest(millis(range.first()), millis(range.last().plusDays(1)),
-                    millis(previous.first()), millis(previous.last().plusDays(1)), range.grouping());
+            lastRequest = new GetSummaryRequest(range.firstMillis(), range.lastMillis() + 1,
+                    previous.firstMillis(), previous.lastMillis() + 1, range.grouping());
         }
         waiting = true;
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), lastRequest);
@@ -267,7 +244,7 @@ public class SummaryPage extends JPanel {
             return; // another period was chosen in the meantime
         }
         waiting = false;
-        periodLabel.setText(describe(range) + "  ·  Cập nhật lúc " + DateTimeFormatter.ofPattern("HH:mm")
+        periodLabel.setText(range.text() + "  ·  Cập nhật lúc " + DateTimeFormatter.ofPattern("HH:mm")
                 .format(LocalTime.now(DateUtils.VIETNAM_ZONE)));
         Totals now = s.getTotals();
         Totals before = s.getPrevious();
@@ -669,35 +646,14 @@ public class SummaryPage extends JPanel {
         titles.add(label("Báo cáo khám bệnh", Font.BOLD, 28, new Color(44, 82, 130)), BorderLayout.NORTH);
         titles.add(periodLabel, BorderLayout.SOUTH);
 
-        JPanel controls = transparent(new FlowLayout(FlowLayout.RIGHT, 8, 8));
-        for (Preset preset : QUICK) {
-            JButton button = Ui.button(preset.title, Ui.UNSELECTED, Ui.INK);
-            button.addActionListener(e -> select(preset.on(today())));
-            quickButtons.put(preset, button);
-            controls.add(button);
-        }
-        controls.add(Box.createHorizontalStrut(6));
-        controls.add(previousButton);
-        controls.add(rangeButton);
-        controls.add(nextButton);
-        controls.add(Box.createHorizontalStrut(6));
+        rangeBar.add(Box.createHorizontalStrut(6));
         JButton refresh = Ui.button("Làm mới", Ui.GREEN, Color.WHITE);
         refresh.addActionListener(e -> load());
-        controls.add(refresh);
-
-        previousButton.setToolTipText("Kỳ trước");
-        nextButton.setToolTipText("Kỳ sau");
-        rangeButton.setToolTipText("Chọn khoảng thời gian khác");
-        previousButton.addActionListener(e -> select(range.step(-1)));
-        nextButton.addActionListener(e -> select(range.step(1)));
-        rangeButton.addActionListener(e -> {
-            RangePopup popup = new RangePopup(range, today(), this::select);
-            popup.show(rangeButton, rangeButton.getWidth() - popup.getPreferredSize().width, rangeButton.getHeight() + 4);
-        });
+        rangeBar.add(refresh);
 
         JPanel header = transparent(new BorderLayout());
         header.add(titles, BorderLayout.WEST);
-        header.add(controls, BorderLayout.EAST);
+        header.add(rangeBar, BorderLayout.EAST);
         return header;
     }
 

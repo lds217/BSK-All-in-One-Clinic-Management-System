@@ -2,6 +2,7 @@ package BsK.client.ui.component.SettingsPage;
 
 import BsK.client.Client;
 import BsK.client.LocalStorage;
+import BsK.client.ui.component.CheckUpPage.CheckUpPage;
 import BsK.client.ui.component.MainFrame;
 import lombok.extern.slf4j.Slf4j;
 
@@ -9,6 +10,8 @@ import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.io.File;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Properties;
@@ -19,6 +22,7 @@ public class SettingsDialog extends JDialog {
     private JTextField mediaDirectoryField;
     private JTextField ultrasoundFolderField;
     private JCheckBox autoChangeStatusCheckBox;
+    private JCheckBox printUltrasoundQrCheckBox;
 
     // Fields for additional settings
     private JTextField clinicNameField;
@@ -130,6 +134,12 @@ public class SettingsDialog extends JDialog {
         autoStatusDescription.setForeground(Color.GRAY);
         parent.add(autoStatusDescription, gbc);
         gbc.gridy = 2;
+        printUltrasoundQrCheckBox = new JCheckBox("Mặc định gửi phiếu và ảnh lên Google Drive, in mã QR trên phiếu siêu âm");
+        printUltrasoundQrCheckBox.setFont(new Font("Arial", Font.PLAIN, 12));
+        printUltrasoundQrCheckBox.setSelected(LocalStorage.printUltrasoundQr);
+        printUltrasoundQrCheckBox.addActionListener(e -> hasChanges = true);
+        parent.add(printUltrasoundQrCheckBox, gbc);
+        gbc.gridy = 3;
         gbc.weighty = 1.0;
         gbc.fill = GridBagConstraints.VERTICAL;
         parent.add(Box.createVerticalGlue(), gbc);
@@ -243,7 +253,7 @@ public class SettingsDialog extends JDialog {
             File configFile = new File("config/config.properties");
             if (configFile.exists()) {
                 try (var input = Files.newInputStream(configFile.toPath())) {
-                    originalProps.load(input);
+                    originalProps.load(new InputStreamReader(input, StandardCharsets.UTF_8));
                 }
             }
             applyConfigToFields();
@@ -276,6 +286,7 @@ public class SettingsDialog extends JDialog {
         } else {
             autoChangeStatusCheckBox.setSelected(LocalStorage.autoChangeStatusToFinished);
         }
+        printUltrasoundQrCheckBox.setSelected(LocalStorage.printUltrasoundQr);
     }
 
     private void applyFieldFromConfig(JTextField field, String primaryKey, String aliasKey, String fallback) {
@@ -305,7 +316,8 @@ public class SettingsDialog extends JDialog {
             !serverAddressField.getText().trim().equals(LocalStorage.serverAddress) ||
             !serverPortField.getText().trim().equals(LocalStorage.serverPort);
             
-        boolean noRestartChanges = autoChangeStatusCheckBox.isSelected() != LocalStorage.autoChangeStatusToFinished;
+        boolean noRestartChanges = autoChangeStatusCheckBox.isSelected() != LocalStorage.autoChangeStatusToFinished
+                || printUltrasoundQrCheckBox.isSelected() != LocalStorage.printUltrasoundQr;
 
         if (!restartRequiredChanges && !noRestartChanges) {
             JOptionPane.showMessageDialog(this, "Không có thay đổi nào để lưu.", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
@@ -338,6 +350,7 @@ public class SettingsDialog extends JDialog {
             boolean newAutoStatus = autoChangeStatusCheckBox.isSelected();
             props.setProperty("app.auto_change_status_to_finished", String.valueOf(newAutoStatus));
             LocalStorage.autoChangeStatusToFinished = newAutoStatus;
+            props.setProperty("app.print_ultrasound_qr", String.valueOf(printUltrasoundQrCheckBox.isSelected()));
             
             // Save properties to file
             new File("config").mkdirs();
@@ -347,6 +360,9 @@ public class SettingsDialog extends JDialog {
             }
 
             Client.applyConfigToLocalStorage(props);
+            if (getOwner() instanceof MainFrame mainFrame && mainFrame.getCurrentPage() instanceof CheckUpPage page) {
+                page.updateQrButton(); // it may show the default
+            }
             
             if (restartRequiredChanges) {
                 int choice = JOptionPane.showConfirmDialog(this,

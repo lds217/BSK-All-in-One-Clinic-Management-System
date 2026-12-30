@@ -5,6 +5,8 @@ import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.common.AddDialog.AddDialog;
+import BsK.client.ui.component.SummaryPage.DateRange;
+import BsK.client.ui.component.SummaryPage.RangeBar;
 import BsK.common.entity.DoctorItem;
 import BsK.common.entity.Patient;
 import BsK.common.packet.req.DeleteCheckupRequest;
@@ -28,8 +30,6 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
@@ -47,9 +47,7 @@ public class DataDialog extends JDialog {
     private JTextField phoneField;
     private JTextField checkupIdField;
     private JComboBox<String> doctorComboBox;
-    private JCheckBox dateFilterCheckBox;
-    private JSpinner fromDateSpinner;
-    private JSpinner toDateSpinner;
+    private RangeBar rangeBar;
     private JTable dataTable;
     private DefaultTableModel tableModel;
     private JLabel resultCountLabel;
@@ -162,20 +160,7 @@ public class DataDialog extends JDialog {
         setFieldValue(phoneField, PHONE_PLACEHOLDER, LocalStorage.dataDialogPhoneSearch);
         setFieldValue(checkupIdField, CHECKUP_ID_PLACEHOLDER, LocalStorage.dataDialogIdSearchTerm);
 
-        if (LocalStorage.dataDialogFromDate != null) {
-            fromDateSpinner.setValue(LocalStorage.dataDialogFromDate);
-        } else {
-            fromDateSpinner.setValue(new Date()); // Spinner handles Date object, DateUtils handles timezone during processing
-        }
-
-        if (LocalStorage.dataDialogToDate != null) {
-            toDateSpinner.setValue(LocalStorage.dataDialogToDate);
-        } else {
-            toDateSpinner.setValue(new Date());
-        }
-
-        dateFilterCheckBox.setSelected(LocalStorage.dataDialogDateFilterEnabled);
-        setDateSpinnersEnabled(LocalStorage.dataDialogDateFilterEnabled);
+        rangeBar.setRange(LocalStorage.dataDialogRange);
 
         if (LocalStorage.dataDialogDoctorName != null) {
             doctorComboBox.setSelectedItem(LocalStorage.dataDialogDoctorName);
@@ -231,15 +216,6 @@ public class DataDialog extends JDialog {
         }
     }
 
-    private void setDateSpinnersEnabled(boolean enabled) {
-        if (fromDateSpinner != null) {
-            fromDateSpinner.setEnabled(enabled);
-        }
-        if (toDateSpinner != null) {
-            toDateSpinner.setEnabled(enabled);
-        }
-    }
-
     private JPanel createControlPanel() {
         JPanel controlPanel = new JPanel(new BorderLayout());
         controlPanel.setBorder(BorderFactory.createTitledBorder("Tìm kiếm và Lọc dữ liệu"));
@@ -276,30 +252,18 @@ public class DataDialog extends JDialog {
         searchRow.add(filterButton);
         searchRow.add(clearFilterButton);
 
-        // --- Row 2: date range, doctor and action buttons ---
+        // --- Row 2: period, the same as on the report page. Choosing one searches at once ---
+        JPanel rangeRow = new JPanel(new BorderLayout());
+        rangeRow.setBorder(new EmptyBorder(0, 10, 0, 0));
+        rangeRow.add(new JLabel("Ngày khám:"), BorderLayout.WEST);
+        rangeBar = new RangeBar(FlowLayout.LEFT, DateRange.ALL, range -> {
+            saveFiltersToLocalStorage();
+            fetchData(1);
+        });
+        rangeRow.add(rangeBar, BorderLayout.CENTER);
+
+        // --- Row 3: doctor and action buttons ---
         JPanel bottomRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
-
-        // Date filtering is optional: off by default, only applied when checked
-        dateFilterCheckBox = new JCheckBox("Lọc theo ngày");
-        bottomRow.add(dateFilterCheckBox);
-
-        bottomRow.add(new JLabel("Từ ngày:"));
-        fromDateSpinner = new JSpinner(new SpinnerDateModel());
-        fromDateSpinner.setEditor(new JSpinner.DateEditor(fromDateSpinner, "dd/MM/yyyy"));
-        fromDateSpinner.setPreferredSize(new Dimension(100, 25));
-        bottomRow.add(fromDateSpinner);
-
-        bottomRow.add(new JLabel("Đến ngày:"));
-        toDateSpinner = new JSpinner(new SpinnerDateModel());
-        toDateSpinner.setEditor(new JSpinner.DateEditor(toDateSpinner, "dd/MM/yyyy"));
-        toDateSpinner.setPreferredSize(new Dimension(100, 25));
-        bottomRow.add(toDateSpinner);
-
-        // Enable/disable date spinners with the checkbox
-        dateFilterCheckBox.addActionListener(e -> setDateSpinnersEnabled(dateFilterCheckBox.isSelected()));
-        setDateSpinnersEnabled(false);
-
-        bottomRow.add(Box.createHorizontalStrut(20));
         bottomRow.add(new JLabel("Bác sĩ:"));
 
         doctorComboBox = new JComboBox<>();
@@ -333,6 +297,7 @@ public class DataDialog extends JDialog {
         bottomRow.add(addNewButton);
 
         controlPanel.add(searchRow, BorderLayout.NORTH);
+        controlPanel.add(rangeRow, BorderLayout.CENTER);
         controlPanel.add(bottomRow, BorderLayout.SOUTH);
 
         addNewButton.addActionListener(e -> {
@@ -351,6 +316,7 @@ public class DataDialog extends JDialog {
         });
 
         getAllButton.addActionListener(e -> {
+            rangeBar.setRange(DateRange.ALL); // the table no longer shows only the chosen days
             GetCheckupDataRequest request = new GetCheckupDataRequest();
             request.setPage(1);
             request.setPageSize(recordsPerPage);
@@ -404,33 +370,7 @@ public class DataDialog extends JDialog {
         String phoneSearch = getFieldValue(phoneField, PHONE_PLACEHOLDER);
         String checkupIdSearch = getFieldValue(checkupIdField, CHECKUP_ID_PLACEHOLDER);
 
-        // Date range is only applied when the user enables it
-        Long fromTimestamp = null;
-        Long toTimestamp = null;
-        if (dateFilterCheckBox.isSelected()) {
-            Date fromDate = (Date) fromDateSpinner.getValue();
-            Date toDate = (Date) toDateSpinner.getValue();
-
-            Calendar cal = Calendar.getInstance(DateUtils.VIETNAM_TIMEZONE); // Use Vietnam Timezone
-            cal.setTime(fromDate);
-            cal.set(Calendar.HOUR_OF_DAY, 0);
-            cal.set(Calendar.MINUTE, 0);
-            cal.set(Calendar.SECOND, 0);
-            fromTimestamp = cal.getTimeInMillis();
-
-            cal.setTime(toDate);
-            cal.set(Calendar.HOUR_OF_DAY, 23);
-            cal.set(Calendar.MINUTE, 59);
-            cal.set(Calendar.SECOND, 59);
-            toTimestamp = cal.getTimeInMillis();
-
-            if (fromTimestamp > toTimestamp) {
-                JOptionPane.showMessageDialog(this,
-                        "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.",
-                        "Khoảng ngày không hợp lệ", JOptionPane.WARNING_MESSAGE);
-                return;
-            }
-        }
+        DateRange range = rangeBar.getRange();
 
         String selectedDoctor = (String) doctorComboBox.getSelectedItem();
         Integer doctorId = null;
@@ -455,8 +395,8 @@ public class DataDialog extends JDialog {
         request.setNameSearch(nameSearch);
         request.setPatientIdSearch(patientIdSearch);
         request.setPhoneSearch(phoneSearch);
-        request.setFromDate(fromTimestamp);
-        request.setToDate(toTimestamp);
+        request.setFromDate(range.isAll() ? null : range.firstMillis());
+        request.setToDate(range.isAll() ? null : range.lastMillis());
         request.setDoctorId(doctorId);
         request.setPage(page);
         request.setPageSize(recordsPerPage);
@@ -684,9 +624,7 @@ public class DataDialog extends JDialog {
         LocalStorage.dataDialogPhoneSearch = phoneSearch == null ? "" : phoneSearch;
         LocalStorage.dataDialogIdSearchTerm = checkupIdSearch == null ? "" : checkupIdSearch;
 
-        LocalStorage.dataDialogFromDate = (Date) fromDateSpinner.getValue();
-        LocalStorage.dataDialogToDate = (Date) toDateSpinner.getValue();
-        LocalStorage.dataDialogDateFilterEnabled = dateFilterCheckBox.isSelected();
+        LocalStorage.dataDialogRange = rangeBar.getRange();
         LocalStorage.dataDialogDoctorName = (String) doctorComboBox.getSelectedItem();
     }
 
@@ -697,19 +635,13 @@ public class DataDialog extends JDialog {
         setFieldValue(checkupIdField, CHECKUP_ID_PLACEHOLDER, null);
         doctorComboBox.setSelectedIndex(0);
 
-        Date today = new Date();
-        fromDateSpinner.setValue(today);
-        toDateSpinner.setValue(today);
-        dateFilterCheckBox.setSelected(false);
-        setDateSpinnersEnabled(false);
+        rangeBar.setRange(DateRange.ALL);
 
         LocalStorage.dataDialogNameSearch = "";
         LocalStorage.dataDialogPatientIdSearch = "";
         LocalStorage.dataDialogPhoneSearch = "";
         LocalStorage.dataDialogIdSearchTerm = "";
-        LocalStorage.dataDialogFromDate = today;
-        LocalStorage.dataDialogToDate = today;
-        LocalStorage.dataDialogDateFilterEnabled = false;
+        LocalStorage.dataDialogRange = DateRange.ALL;
         LocalStorage.dataDialogDoctorName = "Tất cả";
     }
 

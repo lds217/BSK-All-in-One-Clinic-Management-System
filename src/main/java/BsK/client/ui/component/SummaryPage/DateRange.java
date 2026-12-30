@@ -1,17 +1,20 @@
 package BsK.client.ui.component.SummaryPage;
 
 import BsK.common.packet.req.GetSummaryRequest.Grouping;
+import BsK.common.util.date.DateUtils;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 
-/** The period of the report, both days included. {@link #ALL} has no days. */
-record DateRange(LocalDate first, LocalDate last) {
+/** A period of whole days, both days included. {@link #ALL} has no days. */
+public record DateRange(LocalDate first, LocalDate last) {
 
-    static final DateRange ALL = new DateRange(null, null);
+    public static final DateRange ALL = new DateRange(null, null);
     private static final int MAX_DAY_COLUMNS = 62;
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     /** The periods offered by name. A running week, month, quarter or year goes to its last day. */
     enum Preset {
@@ -49,8 +52,27 @@ record DateRange(LocalDate first, LocalDate last) {
         return new DateRange(first, first.plusMonths(count).minusDays(1));
     }
 
-    boolean isAll() {
+    public boolean isAll() {
         return first == null;
+    }
+
+    /** The first moment of the period at the clinic. */
+    public long firstMillis() {
+        return millis(first);
+    }
+
+    /** The last moment of the period at the clinic. */
+    public long lastMillis() {
+        return millis(last.plusDays(1)) - 1;
+    }
+
+    private static long millis(LocalDate day) {
+        return day.atStartOfDay(DateUtils.VIETNAM_ZONE).toInstant().toEpochMilli();
+    }
+
+    String text() {
+        return isAll() ? "Toàn bộ thời gian"
+                : days() == 1 ? DAY.format(first) : DAY.format(first) + " – " + DAY.format(last);
     }
 
     int days() {

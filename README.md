@@ -32,7 +32,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Printing**
 - JasperReports templates for the **ultrasound result** (landscape or portrait) and the **medicine/service invoice** (A4 or A5).
-- Each printout carries a Code-128 barcode of the visit ID and a QR code that links to the patient's Google Drive folder.
+- Each printout carries a Code-128 barcode of the visit ID. The ultrasound result can also carry a QR code that links to this visit's Google Drive folder (default in **Cài đặt**, changed per visit with **Gửi KQ lên Drive + mã QR** below the print buttons).
 
 **Admin & data**
 - Manage visits, medicines, services, users and doctors (*Quản Lý Dữ Liệu*), with filtering and **Excel export** (Apache POI).
@@ -42,7 +42,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Server**
 - A live dashboard: connected clients, RAM/CPU, DB size and logs.
-- Optional **Google Drive** integration: each patient gets a folder for their images and PDFs, and the server can back up the database to Drive in one click.
+- Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
 - SQLite in WAL mode with `synchronous=EXTRA` and a periodic checkpoint, so a power cut at the clinic doesn't lose data.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes. Any old plain-text passwords are converted automatically the first time the server starts.
 
@@ -131,6 +131,7 @@ Copy `config/config.properties.example` to `config/config.properties` and fill i
 | `storage.checkup_media_base_dir` | Where photos and videos are stored | `image/checkup_media` |
 | `storage.ultrasound_folder_path` | Folder the ultrasound machine exports to | `ANH SIEU AM` |
 | `app.auto_change_status_to_finished` | Mark the visit as done after printing | `false` |
+| `app.print_ultrasound_qr` | Print the Google Drive QR code on the ultrasound result by default | `false` |
 
 Most of these can also be changed from the client's **Cài đặt** (Settings) dialog.
 
