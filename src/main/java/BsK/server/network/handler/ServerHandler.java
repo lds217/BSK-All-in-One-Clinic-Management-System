@@ -2747,7 +2747,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       removeSession(ctx);
     } else {
       log.error("ERROR: ", cause);
-      ServerDashboard.getInstance().addLog("Error: " + cause.getMessage());
+      ServerDashboard.getInstance().addLog("Lỗi: " + cause.getMessage());
     }
   }
 
@@ -2762,7 +2762,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
   private void removeSession(ChannelHandlerContext ctx) {
     Integer sessionId = SessionManager.onUserDisconnect(ctx.channel());
     if (sessionId != null) {
-      ServerDashboard.getInstance().addLog("Client disconnected: Session " + sessionId);
+      ServerDashboard.getInstance().addLog("Máy con đã ngắt kết nối: phiên " + sessionId);
       ServerDashboard.decrementClients();
     }
   }
@@ -2772,7 +2772,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     if (evt instanceof HandshakeComplete) {
       int SessionId = SessionManager.onUserLogin(ctx.channel());
       log.info("Session {} logged in", SessionId);
-      ServerDashboard.getInstance().addLog("New client connected: Session " + SessionId);
+      ServerDashboard.getInstance().addLog("Máy con mới kết nối: phiên " + SessionId);
       ServerDashboard.incrementClients();
 
       UserUtil.sendPacket(SessionId, new HandshakeCompleteResponse(Protocol.VERSION));
@@ -2794,10 +2794,10 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       }
       try {
         task.run();
-        ServerDashboard.getInstance().addLog("Created Google Drive folder for " + owner);
+        ServerDashboard.getInstance().addLog("Đã tạo thư mục Google Drive: " + owner);
       } catch (Exception e) {
         log.error("Failed to create Google Drive folder for {}", owner, e);
-        ServerDashboard.getInstance().addLog("Failed to create Google Drive folder for " + owner + ": " + e.getMessage());
+        ServerDashboard.getInstance().addLog("Không tạo được thư mục Google Drive: " + owner + ": " + e.getMessage());
       }
     });
   }

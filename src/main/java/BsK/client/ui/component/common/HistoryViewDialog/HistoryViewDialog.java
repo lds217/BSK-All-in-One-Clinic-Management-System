@@ -1,856 +1,655 @@
 package BsK.client.ui.component.common.HistoryViewDialog;
 
-import javax.swing.*;
-import javax.swing.border.TitledBorder;
-import javax.swing.table.DefaultTableModel;
-import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeModel;
-import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
-import java.awt.event.ActionEvent;
-import java.awt.event.KeyEvent;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.text.DecimalFormat;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
-import javax.imageio.ImageIO;
-import javax.swing.text.rtf.RTFEditorKit;
-import lombok.extern.slf4j.Slf4j;
-import BsK.common.util.date.DateUtils;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
+import BsK.client.ui.component.SummaryPage.Ui;
 import BsK.common.packet.req.GetImagesByCheckupIdReq;
 import BsK.common.packet.req.GetOrderInfoByCheckupReq;
 import BsK.common.packet.res.GetImagesByCheckupIdRes;
 import BsK.common.packet.res.GetOrderInfoByCheckupRes;
+import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Frame;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import javax.imageio.ImageIO;
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextPane;
+import javax.swing.KeyStroke;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import lombok.extern.slf4j.Slf4j;
 
+/** One earlier visit of a patient, only to look at: images on the left, findings and prescription on the right. */
 @Slf4j
 public class HistoryViewDialog extends JDialog {
-    
-    // Data models
-    private String checkupId;
-    private String patientName;
-    private String checkupDate;
-    private String content;
-    private String suggestion;
-    private String diagnosis;
-    private String conclusion;
-    private String reCheckupDate;
-    private String doctorName;
+
+    private static final Color BACKGROUND = new Color(241, 245, 249);
+    private static final Color HIGHLIGHT = new Color(239, 246, 255);
+    private static final Color SCREEN = new Color(17, 24, 39); // behind an ultrasound image
+    private static final Color TOTAL = new Color(220, 38, 38);
+    private static final int ANSWER_MILLIS = 15_000;
+
+    private final String checkupId;
     private String[][] medicinePrescription;
     private String[][] servicePrescription;
-    
-    // Vitals data
-    private String customerHeight;
-    private String customerWeight;
-    private String heartRate;
-    private String bloodPressure;
-    
-    // UI Components
-    private JLabel imagePreviewLabel;
-    private JPanel imageListPanel;
-    private JScrollPane imageListScrollPane;
-    private JTextPane contentArea;
-    private JTextArea suggestionArea;
-    private JTextArea diagnosisArea;
-    private JTextArea conclusionArea;
-    private JTree prescriptionTree;
-    private DefaultTreeModel prescriptionTreeModel;
-    private DefaultMutableTreeNode rootPrescriptionNode;
-    private JLabel totalMedCostLabel;
-    private JLabel totalSerCostLabel;
-    private JLabel overallTotalCostLabel;
-    
-    // Constants
-    private static final int THUMBNAIL_WIDTH = 80;
-    private static final int THUMBNAIL_HEIGHT = 80;
-    // Using LocalStorage.checkupMediaBaseDir which is loaded at startup
-    private static final DecimalFormat df = new DecimalFormat("#,##0");
-    
-    // Current selected image
-    private BufferedImage currentSelectedImage;
-    private List<File> imageFiles;
+
+    private final List<BufferedImage> images = new ArrayList<>();
+    private final List<Thumbnail> thumbnails = new ArrayList<>();
+    private int selectedImage = -1;
+    private boolean imagesAnswered;
+    private boolean ordersAnswered;
+
+    private final ImageView imageView = new ImageView();
+    private final JPanel thumbnailPanel = Ui.transparent(new FlowLayout(FlowLayout.LEFT, 8, 4));
+    private final JLabel imageListTitle = Ui.label("Danh sách hình ảnh", Font.BOLD, 15, Ui.INK);
+    private final JLabel imageNumber = Ui.label("", Font.PLAIN, 13, Ui.MUTED);
+    private final JButton previousImage = Ui.button("‹", Ui.UNSELECTED, Ui.INK);
+    private final JButton nextImage = Ui.button("›", Ui.UNSELECTED, Ui.INK);
+    private final JPanel orders = new WidthOfView();
+    private final JLabel totalCost = Ui.label("", Font.BOLD, 17, TOTAL);
+
+    private final Timer noAnswer = new Timer(ANSWER_MILLIS, e -> showMissingAnswers());
     private final ResponseListener<GetOrderInfoByCheckupRes> orderInfoListener = this::handleGetOrderInfoResponse;
     private final ResponseListener<GetImagesByCheckupIdRes> imagesListener = this::handleGetImagesResponse;
-    
-    public HistoryViewDialog(Frame parent, String checkupId, String patientName, String checkupDate, String suggestion, String diagnosis, String conclusion, String notes, String reCheckupDate, String doctorName, String customerHeight, String customerWeight, String heartRate, String bloodPressure) {
-        super(parent, "Xem chi tiết lịch sử khám - " + patientName, true);
+
+    public HistoryViewDialog(Frame parent, String checkupId, String patientName, String checkupDate, String suggestion,
+            String diagnosis, String conclusion, String notes, String reCheckupDate, String doctorName, String customerHeight,
+            String customerWeight, String heartRate, String bloodPressure) {
+        super(parent, "Lịch sử khám - " + patientName, true);
         this.checkupId = checkupId;
-        this.patientName = patientName;
-        this.checkupDate = checkupDate;
-        this.imageFiles = new ArrayList<>();
-        
-        // Set data from parameters
-        this.content = notes; // This is the RTF content
-        this.suggestion = suggestion;
-        this.diagnosis = diagnosis;
-        this.conclusion = conclusion;
-        this.reCheckupDate = reCheckupDate;
-        this.doctorName = doctorName;
-        this.customerHeight = customerHeight;
-        this.customerWeight = customerWeight;
-        this.heartRate = heartRate;
-        this.bloodPressure = bloodPressure;
-        initializeDialog(parent);
-        setupUI();
-        
-        // Add listeners
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+
+        String[][] facts = {
+            {"Ngày khám", date(checkupDate)}, {"Bác sĩ khám", text(doctorName)}, {"Ngày tái khám", date(reCheckupDate)},
+            {"Mã khám", checkupId}, {"Chiều cao", withUnit(customerHeight, "cm")}, {"Cân nặng", withUnit(customerWeight, "kg")},
+            {"Nhịp tim", withUnit(heartRate, "lần/phút")}, {"Huyết áp", withUnit(bloodPressure, "mmHg")}
+        };
+        JSplitPane left = Ui.split(JSplitPane.VERTICAL_SPLIT, createImagePanel(), createImageListPanel(), 1);
+        JSplitPane right = Ui.split(JSplitPane.VERTICAL_SPLIT,
+                createFindingsPanel(text(conclusion), notes, text(diagnosis), text(suggestion)), createOrdersPanel(), 0.52);
+        JSplitPane both = Ui.split(JSplitPane.HORIZONTAL_SPLIT, left, right, 0.6);
+        JPanel content = new JPanel(new BorderLayout(0, 12));
+        content.setBackground(BACKGROUND);
+        content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        content.add(createHeader(patientName, facts), BorderLayout.NORTH);
+        content.add(both, BorderLayout.CENTER);
+        setContentPane(content);
+        addKeys();
+
+        pack(); // the dividers can only be placed once the window is laid out
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setSize(Math.min(1280, screen.width - 40), Math.min(860, screen.height - 40));
+        setMinimumSize(new Dimension(Math.min(900, getWidth()), Math.min(560, getHeight())));
+        setLocationRelativeTo(parent);
+        validate();
+        both.setDividerLocation(0.6);
+        validate();
+        left.setDividerLocation(Math.max(150, left.getHeight() - 170)); // room for one row of small images
+        right.setDividerLocation(0.52);
+
+        showImage(-1);
+        showOrders();
         ClientHandler.addResponseListener(GetOrderInfoByCheckupRes.class, orderInfoListener);
         ClientHandler.addResponseListener(GetImagesByCheckupIdRes.class, imagesListener);
+        try {
+            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(checkupId));
+            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetImagesByCheckupIdReq(checkupId));
+        } catch (RuntimeException e) {
+            log.error("Could not ask for the details of checkup {}", checkupId, e);
+        }
+        noAnswer.setRepeats(false);
+        noAnswer.start();
+    }
 
-        // Fetch real data from server
-        fetchOrderInformation();
-        fetchCheckupImages();
+    @Override
+    public void dispose() {
+        noAnswer.stop();
+        ClientHandler.deleteListener(GetOrderInfoByCheckupRes.class, orderInfoListener);
+        ClientHandler.deleteListener(GetImagesByCheckupIdRes.class, imagesListener);
+        super.dispose();
     }
-    
-    private void fetchOrderInformation() {
-        try {
-            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(this.checkupId));
-            log.info("Sent GetOrderInfoByCheckupReq for checkupId: {}", this.checkupId);
-        } catch (Exception e) {
-            log.error("Error sending GetOrderInfoByCheckupReq for checkupId: {}", this.checkupId, e);
+
+    private void addKeys() {
+        bind("ESCAPE", this::dispose);
+        bind("LEFT", () -> showImage(selectedImage - 1));
+        bind("RIGHT", () -> showImage(selectedImage + 1));
+    }
+
+    private void bind(String key, Runnable action) {
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key), key);
+        getRootPane().getActionMap().put(key, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                action.run();
+            }
+        });
+    }
+
+    // --- Header ---
+
+    private JPanel createHeader(String patientName, String[][] facts) {
+        JButton close = Ui.button("Đóng (Esc)", Ui.UNSELECTED, Ui.INK);
+        close.addActionListener(e -> dispose());
+        JPanel title = Ui.transparent(new BorderLayout(12, 0));
+        title.add(Ui.label(patientName, Font.BOLD, 22, Ui.INK), BorderLayout.CENTER);
+        title.add(close, BorderLayout.EAST);
+
+        JPanel row = Ui.transparent(new GridBagLayout());
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.anchor = GridBagConstraints.WEST;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(0, 0, 0, 28);
+        for (String[] fact : facts) {
+            if (fact[1].isEmpty()) {
+                continue; // most visits have no vitals
+            }
+            JLabel value = Ui.label(fact[1], Font.BOLD, 14, Ui.INK);
+            value.setToolTipText(fact[1]);
+            JPanel item = Ui.transparent(new GridLayout(2, 1));
+            item.add(Ui.label(fact[0], Font.PLAIN, 12, Ui.MUTED));
+            item.add(value);
+            if (fact[0].startsWith("Bác sĩ")) {
+                item.setMinimumSize(new Dimension(90, item.getPreferredSize().height)); // the only long one
+            }
+            row.add(item, cell);
+        }
+        cell.weightx = 1;
+        row.add(Box.createHorizontalGlue(), cell);
+
+        JPanel header = Ui.whitePanel(title, row);
+        header.setPreferredSize(null);
+        return header;
+    }
+
+    // --- Images ---
+
+    private JPanel createImagePanel() {
+        previousImage.addActionListener(e -> showImage(selectedImage - 1));
+        nextImage.addActionListener(e -> showImage(selectedImage + 1));
+        previousImage.setToolTipText("Ảnh trước (phím ←)");
+        nextImage.setToolTipText("Ảnh sau (phím →)");
+        JPanel buttons = Ui.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        for (JButton button : List.of(previousImage, nextImage)) {
+            button.setFont(Ui.font(Font.BOLD, 18));
+            button.setBorder(BorderFactory.createEmptyBorder());
+            button.setPreferredSize(new Dimension(36, 28));
+        }
+        buttons.add(previousImage);
+        buttons.add(imageNumber);
+        buttons.add(nextImage);
+        JPanel top = Ui.transparent(new BorderLayout());
+        top.add(Ui.label("Hình ảnh", Font.BOLD, 15, Ui.INK), BorderLayout.WEST);
+        top.add(buttons, BorderLayout.EAST);
+        return Ui.whitePanel(top, imageView);
+    }
+
+    private JPanel createImageListPanel() {
+        JScrollPane scroll = new JScrollPane(thumbnailPanel, JScrollPane.VERTICAL_SCROLLBAR_NEVER,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(Color.WHITE);
+        scroll.getHorizontalScrollBar().setUnitIncrement(40);
+        scroll.addMouseWheelListener(e -> scroll.getHorizontalScrollBar().setValue(
+                scroll.getHorizontalScrollBar().getValue() + e.getWheelRotation() * 60));
+        return Ui.whitePanel(imageListTitle, scroll);
+    }
+
+    private void handleGetImagesResponse(GetImagesByCheckupIdRes response) {
+        if (!checkupId.equals(response.getCheckupId())) {
+            return;
+        }
+        List<String> names = response.getImageNames() == null ? List.of() : response.getImageNames();
+        List<byte[]> data = response.getImageDatas() == null ? List.of() : response.getImageDatas();
+        List<BufferedImage> read = new ArrayList<>();
+        List<Thumbnail> small = new ArrayList<>();
+        for (int i = 0; i < Math.min(names.size(), data.size()); i++) { // large images take a while: not on the Swing thread
+            try {
+                BufferedImage image = data.get(i) == null ? null : ImageIO.read(new ByteArrayInputStream(data.get(i)));
+                if (image == null) {
+                    log.warn("{} of checkup {} is not an image", names.get(i), checkupId);
+                    continue;
+                }
+                read.add(image);
+                small.add(new Thumbnail(fit(image, Thumbnail.WIDTH, Thumbnail.HEIGHT), names.get(i)));
+            } catch (IOException e) {
+                log.error("Could not read image {}", names.get(i), e);
+            }
+        }
+        SwingUtilities.invokeLater(() -> {
+            imagesAnswered = true;
+            images.clear();
+            images.addAll(read);
+            thumbnails.clear();
+            thumbnails.addAll(small);
+            thumbnailPanel.removeAll();
+            for (int i = 0; i < small.size(); i++) {
+                int number = i;
+                small.get(i).addActionListener(e -> showImage(number));
+                thumbnailPanel.add(small.get(i));
+            }
+            imageListTitle.setText("Danh sách hình ảnh" + (read.isEmpty() ? "" : " (" + read.size() + ")"));
+            thumbnailPanel.revalidate();
+            thumbnailPanel.repaint();
+            selectedImage = -1;
+            showImage(read.isEmpty() ? -1 : 0);
+        });
+    }
+
+    private void showImage(int number) {
+        if (!images.isEmpty() && (number < 0 || number >= images.size())) {
+            return;
+        }
+        selectedImage = number;
+        imageView.show(images.isEmpty() ? null : images.get(number), imagesAnswered ? "Lượt khám này không có hình ảnh" : "Đang tải hình ảnh...");
+        imageNumber.setText(images.isEmpty() ? "" : number + 1 + " / " + images.size());
+        previousImage.setVisible(images.size() > 1);
+        nextImage.setVisible(images.size() > 1);
+        previousImage.setEnabled(number > 0);
+        nextImage.setEnabled(number < images.size() - 1);
+        previousImage.setForeground(previousImage.isEnabled() ? Ui.INK : Color.LIGHT_GRAY);
+        nextImage.setForeground(nextImage.isEnabled() ? Ui.INK : Color.LIGHT_GRAY);
+        for (int i = 0; i < thumbnails.size(); i++) {
+            thumbnails.get(i).mark(i == number);
+        }
+        if (number >= 0) {
+            thumbnailPanel.scrollRectToVisible(thumbnails.get(number).getBounds());
         }
     }
-    
-    private void fetchCheckupImages() {
-        try {
-            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetImagesByCheckupIdReq(this.checkupId));
-            log.info("Sent GetImagesByCheckupIdReq for checkupId: {}", this.checkupId);
-        } catch (Exception e) {
-            log.error("Error sending GetImagesByCheckupIdReq for checkupId: {}", this.checkupId, e);
+
+    /** The image as large as fits, never stretched. Halving it step by step keeps thin lines of large images. */
+    private static BufferedImage fit(BufferedImage image, int width, int height) {
+        double scale = Math.min((double) width / image.getWidth(), (double) height / image.getHeight());
+        int w = Math.max(1, (int) (image.getWidth() * scale));
+        int h = Math.max(1, (int) (image.getHeight() * scale));
+        BufferedImage current = image;
+        while (current.getWidth() / 2 > w && current.getHeight() / 2 > h) {
+            current = scaled(current, current.getWidth() / 2, current.getHeight() / 2);
+        }
+        return scaled(current, w, h);
+    }
+
+    private static BufferedImage scaled(BufferedImage image, int width, int height) {
+        BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = result.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(image, 0, 0, width, height, null);
+        g.dispose();
+        return result;
+    }
+
+    /** The large image. It follows the size of the window. */
+    private static final class ImageView extends JComponent {
+        private BufferedImage image;
+        private BufferedImage fitted;
+        private String message = "";
+
+        void show(BufferedImage image, String message) {
+            this.image = image;
+            this.message = message;
+            fitted = null;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(image == null ? BACKGROUND : SCREEN);
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+            int width = getWidth() - 12;
+            int height = getHeight() - 12;
+            if (image == null) {
+                g.setFont(Ui.font(Font.PLAIN, 15));
+                g.setColor(Ui.MUTED);
+                g.drawString(message, (getWidth() - g.getFontMetrics().stringWidth(message)) / 2, getHeight() / 2);
+            } else if (width > 0 && height > 0) {
+                if (fitted == null || fitted.getWidth() != width && fitted.getHeight() != height
+                        || fitted.getWidth() > width || fitted.getHeight() > height) {
+                    fitted = fit(image, width, height);
+                }
+                g.drawImage(fitted, (getWidth() - fitted.getWidth()) / 2, (getHeight() - fitted.getHeight()) / 2, null);
+            }
+            g.dispose();
         }
     }
-    
+
+    private static final class Thumbnail extends JButton {
+        static final int WIDTH = 100;
+        static final int HEIGHT = 75;
+
+        private final BufferedImage small;
+        private boolean marked;
+
+        Thumbnail(BufferedImage small, String name) {
+            this.small = small;
+            setToolTipText(name);
+            setPreferredSize(new Dimension(WIDTH + 6, HEIGHT + 6));
+            setBorder(null);
+            setContentAreaFilled(false);
+            setFocusable(false); // the arrow keys belong to the whole window
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        void mark(boolean marked) {
+            this.marked = marked;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            g.setColor(marked ? Ui.ACCENT : getModel().isRollover() ? Ui.MUTED : Ui.LINE);
+            g.fillRect(0, 0, getWidth(), getHeight());
+            g.setColor(SCREEN);
+            g.fillRect(3, 3, WIDTH, HEIGHT);
+            g.drawImage(small, 3 + (WIDTH - small.getWidth()) / 2, 3 + (HEIGHT - small.getHeight()) / 2, null);
+        }
+    }
+
+    // --- Findings ---
+
+    private JPanel createFindingsPanel(String conclusion, String notes, String diagnosis, String suggestion) {
+        JTextArea conclusionText = textArea(conclusion.isEmpty() ? "Không có kết luận" : conclusion);
+        conclusionText.setFont(Ui.font(Font.BOLD, 15));
+        conclusionText.setForeground(conclusion.isEmpty() ? Ui.MUTED : Ui.INK);
+        conclusionText.setBorder(null);
+        conclusionText.setOpaque(false);
+        JPanel strip = new JPanel(new BorderLayout(0, 2)); // nearly every visit has one, so it is always visible
+        strip.setBackground(HIGHLIGHT);
+        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 4, 0, 0, Ui.ACCENT),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        strip.add(Ui.label("Kết luận", Font.PLAIN, 12, Ui.MUTED), BorderLayout.NORTH);
+        strip.add(conclusionText, BorderLayout.CENTER);
+
+        CardLayout cards = new CardLayout();
+        JPanel pages = Ui.transparent(cards);
+        JPanel buttons = Ui.transparent(new GridLayout(1, 3, 8, 0));
+        List<JButton> tabs = new ArrayList<>();
+        String[] names = {"Nội dung", "Chẩn đoán", "Đề nghị"};
+        JComponent[] contents = {notesPane(notes), textArea(diagnosis), textArea(suggestion)};
+        boolean[] filled = {true, !diagnosis.isEmpty(), !suggestion.isEmpty()};
+        for (int i = 0; i < names.length; i++) {
+            JScrollPane scroll = new JScrollPane(contents[i], JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+            scroll.setBorder(BorderFactory.createLineBorder(Ui.LINE));
+            scroll.getVerticalScrollBar().setUnitIncrement(20);
+            pages.add(scroll, names[i]);
+            JButton tab = Ui.button(names[i], Ui.UNSELECTED, Ui.INK);
+            tabs.add(tab);
+            buttons.add(tab);
+            String name = names[i];
+            if (filled[i]) {
+                tab.addActionListener(e -> {
+                    cards.show(pages, name);
+                    for (int t = 0; t < tabs.size(); t++) {
+                        if (filled[t]) {
+                            Ui.setSelected(tabs.get(t), tabs.get(t) == tab);
+                        }
+                    }
+                });
+            } else {
+                tab.setEnabled(false);
+                tab.setBackground(BACKGROUND);
+                tab.setForeground(new Color(180, 187, 197));
+                tab.setToolTipText("Không có thông tin");
+            }
+        }
+        Ui.setSelected(tabs.get(0), true);
+
+        JPanel top = Ui.transparent(new BorderLayout(0, 10));
+        top.add(strip, BorderLayout.NORTH);
+        top.add(buttons, BorderLayout.SOUTH);
+        return Ui.whitePanel(top, pages);
+    }
+
+    private static JTextArea textArea(String text) {
+        JTextArea area = new JTextArea(text);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(Ui.font(Font.PLAIN, 14));
+        area.setForeground(Ui.INK);
+        area.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        area.setCaretPosition(0);
+        return area;
+    }
+
+    private JComponent notesPane(String rtf) {
+        if (text(rtf).isEmpty() || rtf.contains("\\cf0 null\\par")) {
+            return textArea("Không có nội dung khám");
+        }
+        JTextPane pane = new JTextPane();
+        pane.setEditable(false);
+        pane.setBackground(Color.WHITE);
+        pane.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        pane.setContentType("text/rtf");
+        try {
+            pane.getEditorKit().read(new ByteArrayInputStream(rtf.getBytes()), pane.getDocument(), 0);
+            pane.setCaretPosition(0);
+            return pane;
+        } catch (Exception e) {
+            log.error("Could not show the findings of checkup {}", checkupId, e);
+            return textArea("Không thể hiển thị nội dung khám (lỗi định dạng).");
+        }
+    }
+
+    // --- Medicines and services ---
+
+    private JPanel createOrdersPanel() {
+        orders.setOpaque(false);
+        JPanel body = Ui.transparent(new BorderLayout(0, 8));
+        body.add(Ui.scroll(orders), BorderLayout.CENTER);
+        JPanel total = Ui.transparent(new BorderLayout());
+        total.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Ui.LINE),
+                BorderFactory.createEmptyBorder(8, 0, 0, 6)));
+        total.add(Ui.label("Tổng cộng", Font.BOLD, 15, Ui.INK), BorderLayout.WEST);
+        total.add(totalCost, BorderLayout.EAST);
+        body.add(total, BorderLayout.SOUTH);
+        return Ui.whitePanel(Ui.label("Đơn thuốc và dịch vụ", Font.BOLD, 15, Ui.INK), body);
+    }
+
     private void handleGetOrderInfoResponse(GetOrderInfoByCheckupRes response) {
         if (!checkupId.equals(response.getCheckupId())) {
             return; // for the visit that is open in the form
         }
         SwingUtilities.invokeLater(() -> {
-            setMedicinePrescription(response.getMedicinePrescription());
-            setServicePrescription(response.getServicePrescription());
-            log.info("Successfully updated history order tree for checkupId: {}", checkupId);
+            ordersAnswered = true;
+            medicinePrescription = response.getMedicinePrescription();
+            servicePrescription = response.getServicePrescription();
+            showOrders();
         });
     }
 
-    private void handleGetImagesResponse(GetImagesByCheckupIdRes response) {
-        log.info("Client received GetImagesByCheckupIdRes for checkupId: {}. Image count: {}", 
-            response.getCheckupId(), response.getImageDatas() != null ? response.getImageDatas().size() : 0);
-        if (checkupId.equals(response.getCheckupId())) {
-            SwingUtilities.invokeLater(() -> {
-                updateImageList(response.getImageNames(), response.getImageDatas());
-            });
-        }
-    }
-    
-    private void initializeDialog(Frame parent) {
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(1200, 800);
-        setLocationRelativeTo(parent);
-        setResizable(true);
-        setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
-        
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowIconified(WindowEvent e) {
-                if (parent != null) {
-                    parent.setState(Frame.ICONIFIED);
-                }
-            }
-            
-            @Override
-            public void windowDeiconified(WindowEvent e) {
-                if (parent != null && parent.getState() == Frame.ICONIFIED) {
-                    parent.setState(Frame.NORMAL);
-                }
-            }
-
-            @Override
-            public void windowClosed(WindowEvent e) {
-                // Clean up listeners when dialog is closed
-                ClientHandler.deleteListener(GetOrderInfoByCheckupRes.class, orderInfoListener);
-                ClientHandler.deleteListener(GetImagesByCheckupIdRes.class, imagesListener);
-            }
-        });
-    }
-    
-    private void setupUI() {
-        setLayout(new BorderLayout(10, 10));
-        
-        // Create main content panel with padding
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
-        
-        // Create header panel
-        JPanel headerPanel = createHeaderPanel();
-        mainPanel.add(headerPanel, BorderLayout.NORTH);
-        
-        // Create center panel with main content
-        JPanel centerPanel = createCenterPanel();
-        mainPanel.add(centerPanel, BorderLayout.CENTER);
-        
-        add(mainPanel, BorderLayout.CENTER);
-
-        // Add Escape key listener to close dialog
-        JRootPane rootPane = this.getRootPane();
-        InputMap inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
-        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "ESCAPE");
-        ActionMap actionMap = rootPane.getActionMap();
-        actionMap.put("ESCAPE", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                dispose();
-            }
-        });
-    }
-    
-    private JPanel createHeaderPanel() {
-        JPanel headerPanel = new JPanel(new BorderLayout());
-        headerPanel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 2, 0, new Color(63, 81, 181)),
-            BorderFactory.createEmptyBorder(10, 15, 10, 15)
-        ));
-        headerPanel.setBackground(new Color(248, 249, 250));
-        
-        // Patient Info Panel
-        JPanel patientInfoPanel = new JPanel(new GridBagLayout());
-        patientInfoPanel.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(5, 5, 5, 20); // Add spacing between components
-
-        JLabel titleLabel = new JLabel("THÔNG TIN KHÁM BỆNH");
-        titleLabel.setFont(new Font("Arial", Font.BOLD, 20)); // Increased title font
-        titleLabel.setForeground(new Color(63, 81, 181));
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 4; // Span across all columns
-        gbc.weightx = 1.0;
-        gbc.insets = new Insets(2, 0, 10, 20); // More bottom margin for title
-        patientInfoPanel.add(titleLabel, gbc);
-
-        // Reset constraints
-        gbc.gridwidth = 1;
-        gbc.weightx = 0;
-        gbc.insets = new Insets(4, 5, 4, 15);
-
-        // Define fonts for reuse
-        Font labelFont = new Font("Arial", Font.BOLD, 14);
-        Font valueFont = new Font("Arial", Font.PLAIN, 14);
-
-        // --- ROW 1 ---
-        gbc.gridy = 1;
-        gbc.gridx = 0;
-        JLabel patientLabel = new JLabel("Bệnh nhân:");
-        patientLabel.setFont(labelFont);
-        patientInfoPanel.add(patientLabel, gbc);
-
-        gbc.gridx = 1;
-        JLabel patientNameLabel = new JLabel(patientName);
-        patientNameLabel.setFont(valueFont);
-        patientInfoPanel.add(patientNameLabel, gbc);
-
-        gbc.gridx = 2;
-        JLabel doctorLabel = new JLabel("Bác sĩ khám:");
-        doctorLabel.setFont(labelFont);
-        patientInfoPanel.add(doctorLabel, gbc);
-
-        gbc.gridx = 3;
-        JLabel doctorNameLabel = new JLabel(getDisplayableString(this.doctorName));
-        doctorNameLabel.setFont(valueFont);
-        patientInfoPanel.add(doctorNameLabel, gbc);
-
-        // --- ROW 2 ---
-        gbc.gridy = 2;
-        gbc.gridx = 0;
-        JLabel dateLabel = new JLabel("Ngày khám:");
-        dateLabel.setFont(labelFont);
-        patientInfoPanel.add(dateLabel, gbc);
-
-        gbc.gridx = 1;
-        JLabel checkupDateLabel = new JLabel(formatDate(checkupDate));
-        checkupDateLabel.setFont(valueFont);
-        patientInfoPanel.add(checkupDateLabel, gbc);
-
-        gbc.gridx = 2;
-        JLabel recheckupDateLabel = new JLabel("Ngày tái khám:");
-        recheckupDateLabel.setFont(labelFont);
-        patientInfoPanel.add(recheckupDateLabel, gbc);
-
-        gbc.gridx = 3;
-        JLabel recheckupValueLabel = new JLabel(getDisplayableString(this.reCheckupDate));
-        recheckupValueLabel.setFont(valueFont);
-        patientInfoPanel.add(recheckupValueLabel, gbc);
-
-        // --- ROW 3 ---
-        gbc.gridy = 3;
-        gbc.gridx = 0;
-        JLabel idLabel = new JLabel("Mã khám:");
-        idLabel.setFont(labelFont);
-        patientInfoPanel.add(idLabel, gbc);
-
-        gbc.gridx = 1;
-        JLabel checkupIdLabel = new JLabel(checkupId);
-        checkupIdLabel.setFont(valueFont);
-        patientInfoPanel.add(checkupIdLabel, gbc);
-
-        // --- ROW 4 - Vitals Information ---
-        gbc.gridy = 4;
-        gbc.gridx = 0;
-        JLabel heightLabel = new JLabel("Chiều cao:");
-        heightLabel.setFont(labelFont);
-        patientInfoPanel.add(heightLabel, gbc);
-
-        gbc.gridx = 1;
-        JLabel heightValueLabel = new JLabel(getDisplayableString(this.customerHeight) + " cm");
-        heightValueLabel.setFont(valueFont);
-        patientInfoPanel.add(heightValueLabel, gbc);
-
-        gbc.gridx = 2;
-        JLabel weightLabel = new JLabel("Cân nặng:");
-        weightLabel.setFont(labelFont);
-        patientInfoPanel.add(weightLabel, gbc);
-
-        gbc.gridx = 3;
-        JLabel weightValueLabel = new JLabel(getDisplayableString(this.customerWeight) + " kg");
-        weightValueLabel.setFont(valueFont);
-        patientInfoPanel.add(weightValueLabel, gbc);
-
-        // --- ROW 5 - Heart Rate and Blood Pressure ---
-        gbc.gridy = 5;
-        gbc.gridx = 0;
-        JLabel heartRateLabel = new JLabel("Nhịp tim:");
-        heartRateLabel.setFont(labelFont);
-        patientInfoPanel.add(heartRateLabel, gbc);
-
-        gbc.gridx = 1;
-        JLabel heartRateValueLabel = new JLabel(getDisplayableString(this.heartRate) + " bpm");
-        heartRateValueLabel.setFont(valueFont);
-        patientInfoPanel.add(heartRateValueLabel, gbc);
-
-        gbc.gridx = 2;
-        JLabel bloodPressureLabel = new JLabel("Huyết áp:");
-        bloodPressureLabel.setFont(labelFont);
-        patientInfoPanel.add(bloodPressureLabel, gbc);
-
-        gbc.gridx = 3;
-        JLabel bloodPressureValueLabel = new JLabel(getDisplayableString(this.bloodPressure) + " mmHg");
-        bloodPressureValueLabel.setFont(valueFont);
-        patientInfoPanel.add(bloodPressureValueLabel, gbc);
-        
-        headerPanel.add(patientInfoPanel, BorderLayout.CENTER);
-        
-        // Right side - Close button
-        JButton closeButton = new JButton("Đóng");
-        closeButton.setFont(new Font("Arial", Font.BOLD, 12));
-        closeButton.setBackground(new Color(244, 67, 54));
-        closeButton.setForeground(Color.WHITE);
-        closeButton.setFocusPainted(false);
-        closeButton.setBorder(BorderFactory.createEmptyBorder(8, 20, 8, 20));
-        closeButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        closeButton.addActionListener(e -> dispose());
-        
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setOpaque(false);
-        buttonPanel.add(closeButton);
-        headerPanel.add(buttonPanel, BorderLayout.EAST);
-        
-        return headerPanel;
-    }
-    
-    private JPanel createCenterPanel() {
-        JPanel centerPanel = new JPanel(new BorderLayout(10, 10));
-        
-        // Create main split pane (horizontal)
-        JSplitPane mainSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-        mainSplitPane.setResizeWeight(0.6); // Left side gets 60%
-        mainSplitPane.setDividerSize(8);
-        mainSplitPane.setContinuousLayout(true);
-        
-        // Left side - Image section (split vertically)
-        JSplitPane leftSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-        leftSplitPane.setResizeWeight(0.75); // Top gets 75%
-        leftSplitPane.setDividerSize(6);
-        leftSplitPane.setContinuousLayout(true);
-        
-        // Top left - Image preview (biggest area)
-        JPanel imagePreviewPanel = createImagePreviewPanel();
-        leftSplitPane.setTopComponent(imagePreviewPanel);
-        
-        // Bottom left - Image list
-        JPanel imageListPanelContainer = createImageListPanel();
-        leftSplitPane.setBottomComponent(imageListPanelContainer);
-        
-        mainSplitPane.setLeftComponent(leftSplitPane);
-        
-        // Right side (split vertically)
-        JSplitPane rightSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-        rightSplitPane.setResizeWeight(0.5); // Equal split
-        rightSplitPane.setDividerSize(6);
-        rightSplitPane.setContinuousLayout(true);
-        
-        // Top right - Information content
-        JPanel infoPanel = createInformationPanel();
-        rightSplitPane.setTopComponent(infoPanel);
-        
-        // Bottom right - Prescription tree
-        JPanel prescriptionPanel = createPrescriptionPanel();
-        rightSplitPane.setBottomComponent(prescriptionPanel);
-        
-        mainSplitPane.setRightComponent(rightSplitPane);
-        
-        centerPanel.add(mainSplitPane, BorderLayout.CENTER);
-        
-        return centerPanel;
-    }
-    
-    private JPanel createImagePreviewPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createLineBorder(new Color(76, 175, 80), 2),
-            "Xem trước hình ảnh",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14), new Color(76, 175, 80)
-        ));
-        
-        // Create image preview label
-        imagePreviewLabel = new JLabel();
-        imagePreviewLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        imagePreviewLabel.setVerticalAlignment(SwingConstants.CENTER);
-        imagePreviewLabel.setBackground(new Color(250, 250, 250));
-        imagePreviewLabel.setOpaque(true);
-        imagePreviewLabel.setBorder(BorderFactory.createLoweredBevelBorder());
-        
-        // Default message
-        imagePreviewLabel.setText("<html><center><div style='color: #999; font-size: 14px;'>" +
-                                 "<p>Chọn hình ảnh bên dưới để xem</p>" +
-                                 "<p>hoặc không có hình ảnh nào</p></div></center></html>");
-        
-        JScrollPane scrollPane = new JScrollPane(imagePreviewLabel);
-        scrollPane.setPreferredSize(new Dimension(400, 300));
-        panel.add(scrollPane, BorderLayout.CENTER);
-        
-        return panel;
-    }
-    
-    private JPanel createImageListPanel() {
-        JPanel containerPanel = new JPanel(new BorderLayout());
-        containerPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createLineBorder(new Color(255, 152, 0), 2),
-            "Danh sách hình ảnh",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14), new Color(255, 152, 0)
-        ));
-        
-        // Create image list panel with flow layout
-        imageListPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-        imageListPanel.setBackground(Color.WHITE);
-        
-        // Create scroll pane for image list
-        imageListScrollPane = new JScrollPane(imageListPanel);
-        imageListScrollPane.setPreferredSize(new Dimension(0, 120));
-        imageListScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        imageListScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_NEVER);
-        
-        containerPanel.add(imageListScrollPane, BorderLayout.CENTER);
-        
-        return containerPanel;
-    }
-    
-    private JPanel createInformationPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createLineBorder(new Color(63, 81, 181), 2),
-            "Thông tin khám bệnh",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14), new Color(63, 81, 181)
-        ));
-        
-        // Create tabbed pane for different information sections
-        JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.setFont(new Font("Arial", Font.BOLD, 12));
-        
-        // Content tab
-        contentArea = new JTextPane();
-        contentArea.setEditable(false);
-        contentArea.setFont(new Font("Arial", Font.PLAIN, 12));
-        contentArea.setBackground(new Color(248, 249, 250));
-        contentArea.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        setRtfContent(contentArea, this.content);
-        JScrollPane contentScroll = new JScrollPane(contentArea);
-        tabbedPane.addTab("Nội dung khám", contentScroll);
-        
-        // Suggestion tab
-        suggestionArea = new JTextArea(getDisplayableString(this.suggestion));
-        suggestionArea.setEditable(false);
-        suggestionArea.setLineWrap(true);
-        suggestionArea.setWrapStyleWord(true);
-        suggestionArea.setFont(new Font("Arial", Font.PLAIN, 12));
-        suggestionArea.setBackground(new Color(248, 249, 250));
-        suggestionArea.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        JScrollPane suggestionScroll = new JScrollPane(suggestionArea);
-        tabbedPane.addTab("Đề nghị", suggestionScroll);
-        
-        // Diagnosis tab
-        diagnosisArea = new JTextArea(getDisplayableString(this.diagnosis));
-        diagnosisArea.setEditable(false);
-        diagnosisArea.setLineWrap(true);
-        diagnosisArea.setWrapStyleWord(true);
-        diagnosisArea.setFont(new Font("Arial", Font.PLAIN, 12));
-        diagnosisArea.setBackground(new Color(248, 249, 250));
-        diagnosisArea.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        JScrollPane diagnosisScroll = new JScrollPane(diagnosisArea);
-        tabbedPane.addTab("Chẩn đoán", diagnosisScroll);
-        
-        // Conclusion tab
-        conclusionArea = new JTextArea(getDisplayableString(this.conclusion));
-        conclusionArea.setEditable(false);
-        conclusionArea.setLineWrap(true);
-        conclusionArea.setWrapStyleWord(true);
-        conclusionArea.setFont(new Font("Arial", Font.PLAIN, 12));
-        conclusionArea.setBackground(new Color(248, 249, 250));
-        conclusionArea.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        JScrollPane conclusionScroll = new JScrollPane(conclusionArea);
-        tabbedPane.addTab("Kết luận", conclusionScroll);
-        
-        panel.add(tabbedPane, BorderLayout.CENTER);
-        
-        return panel;
-    }
-    
-    private JPanel createPrescriptionPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createLineBorder(new Color(156, 39, 176), 2),
-            "Đơn thuốc & Dịch vụ",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14), new Color(156, 39, 176)
-        ));
-        
-        // Create prescription tree
-        rootPrescriptionNode = new DefaultMutableTreeNode("Đơn thuốc & Dịch vụ");
-        prescriptionTreeModel = new DefaultTreeModel(rootPrescriptionNode);
-        prescriptionTree = new JTree(prescriptionTreeModel);
-        prescriptionTree.setFont(new Font("Arial", Font.PLAIN, 12));
-        prescriptionTree.setRowHeight(22);
-        prescriptionTree.setShowsRootHandles(true);
-        prescriptionTree.setRootVisible(false);
-        
-        JScrollPane treeScrollPane = new JScrollPane(prescriptionTree);
-        treeScrollPane.setPreferredSize(new Dimension(0, 200));
-        
-        // Create cost summary panel
-        JPanel costSummaryPanel = new JPanel(new GridBagLayout());
-        costSummaryPanel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(1, 0, 0, 0, Color.LIGHT_GRAY),
-            BorderFactory.createEmptyBorder(10, 15, 10, 15)
-        ));
-        costSummaryPanel.setBackground(new Color(248, 249, 250));
-        
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(2, 0, 2, 0);
-        
-        totalMedCostLabel = new JLabel("Tổng tiền thuốc: 0 VNĐ");
-        totalMedCostLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        gbc.gridx = 0; gbc.gridy = 0;
-        costSummaryPanel.add(totalMedCostLabel, gbc);
-        
-        totalSerCostLabel = new JLabel("Tổng tiền dịch vụ: 0 VNĐ");
-        totalSerCostLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        gbc.gridy = 1;
-        costSummaryPanel.add(totalSerCostLabel, gbc);
-        
-        overallTotalCostLabel = new JLabel("TỔNG CỘNG: 0 VNĐ");
-        overallTotalCostLabel.setFont(new Font("Arial", Font.BOLD, 14));
-        overallTotalCostLabel.setForeground(new Color(244, 67, 54));
-        gbc.gridy = 2;
-        costSummaryPanel.add(overallTotalCostLabel, gbc);
-        
-        panel.add(treeScrollPane, BorderLayout.CENTER);
-        panel.add(costSummaryPanel, BorderLayout.SOUTH);
-        
-        return panel;
-    }
-    
-    private void updateImageList(List<String> imageNames, List<byte[]> imageDatas) {
-        SwingUtilities.invokeLater(() -> {
-            imageListPanel.removeAll();
-            
-            if (imageNames != null && !imageNames.isEmpty()) {
-                log.info("Populating image list with {} images for checkupId: {}", imageNames.size(), checkupId);
-                for (int i = 0; i < imageNames.size(); i++) {
-                    byte[] imageData = imageDatas.get(i);
-                    String imageName = imageNames.get(i);
-                    try {
-                        ByteArrayInputStream bais = new ByteArrayInputStream(imageData);
-                        BufferedImage image = ImageIO.read(bais);
-                        if (image != null) {
-                            JButton thumbnailButton = createThumbnailButton(image, imageName);
-                            imageListPanel.add(thumbnailButton);
-                        } else {
-                            log.warn("Failed to decode image data for '{}'. ImageIO.read returned null. Data length: {} bytes.", imageName, imageData.length);
-                        }
-                    } catch (IOException e) {
-                        log.error("Error decoding image data for {}", imageName, e);
-                    }
-                }
-                // Display the first image automatically
-                if (!imageDatas.isEmpty()) {
-                    try {
-                        ByteArrayInputStream bais = new ByteArrayInputStream(imageDatas.get(0));
-                        BufferedImage firstImage = ImageIO.read(bais);
-                        if (firstImage != null) {
-                             displayFullImage(firstImage, imageNames.get(0));
-                        }
-                    } catch (IOException e) {
-                        log.error("Error decoding first image", e);
-                    }
-                }
-            } else {
-                log.info("No images found for checkupId: {}. Displaying 'No images' label.", checkupId);
-                JLabel noImagesLabel = new JLabel("Không có hình ảnh nào");
-                noImagesLabel.setFont(new Font("Arial", Font.ITALIC, 12));
-                noImagesLabel.setForeground(Color.GRAY);
-                imageListPanel.add(noImagesLabel);
-            }
-            
-            imageListPanel.revalidate();
-            imageListPanel.repaint();
-        });
-    }
-    
-    private JButton createThumbnailButton(BufferedImage image, String imageName) {
-        JButton button = new JButton();
-        button.setPreferredSize(new Dimension(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT));
-        button.setBorder(BorderFactory.createRaisedBevelBorder());
-        button.setFocusPainted(false);
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        
-        if (image != null) {
-            Image scaledImage = image.getScaledInstance(
-                THUMBNAIL_WIDTH - 4, THUMBNAIL_HEIGHT - 4, Image.SCALE_SMOOTH);
-            button.setIcon(new ImageIcon(scaledImage));
-            
-            // Add click listener to show full image
-            button.addActionListener(e -> displayFullImage(image, imageName));
-        } else {
-             button.setText("Error");
-        }
-        
-        // Add hover effects
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                button.setBorder(BorderFactory.createRaisedBevelBorder());
-            }
-            
-            @Override
-            public void mouseExited(MouseEvent e) {
-                button.setBorder(BorderFactory.createLoweredBevelBorder());
-            }
-        });
-        
-        return button;
-    }
-    
-    private void displayFullImage(BufferedImage image, String imageName) {
-        currentSelectedImage = image;
-
-        // Calculate the best fit for the preview area.
-        // Use the container's size (the JScrollPane's viewport) instead of the label's own size
-        // to avoid a feedback loop where the scaled image size influences the next scaling operation.
-        Container previewContainer = imagePreviewLabel.getParent();
-        Dimension previewSize = (previewContainer != null && previewContainer.getWidth() > 0)
-            ? previewContainer.getSize()
-            : new Dimension(400, 300); // Fallback size
-
-        double scaleX = (double) previewSize.width / image.getWidth();
-        double scaleY = (double) previewSize.height / image.getHeight();
-        double scale = Math.min(scaleX, scaleY);
-
-        int scaledWidth = (int) (image.getWidth() * scale);
-        int scaledHeight = (int) (image.getHeight() * scale);
-
-        Image scaledImage = image.getScaledInstance(scaledWidth, scaledHeight, Image.SCALE_SMOOTH);
-        ImageIcon icon = new ImageIcon(scaledImage);
-
-        imagePreviewLabel.setText(""); // Clear text
-        imagePreviewLabel.setIcon(icon);
-        imagePreviewLabel.setToolTipText("Hình ảnh: " + imageName + " (" + image.getWidth() + "x" + image.getHeight() + ")");
-    }
-    
-    private void updatePrescriptionTree() {
-        rootPrescriptionNode.removeAllChildren();
-        double totalMedicineCost = 0;
-        double totalServiceCost = 0;
-
-        // Add medicines
-        if (medicinePrescription != null && medicinePrescription.length > 0) {
-            DefaultMutableTreeNode medicinesNode = new DefaultMutableTreeNode("Thuốc (" + medicinePrescription.length + ")");
-            for (String[] med : medicinePrescription) {
-                if (med == null || med.length < 10) continue;
-                
-                String medDisplay = String.format("%s - SL: %s %s", med[1], med[2], med[3]);
-                DefaultMutableTreeNode medNode = new DefaultMutableTreeNode(medDisplay);
-                medNode.add(new DefaultMutableTreeNode("Liều dùng: Sáng " + med[4] + " / Trưa " + med[5] + " / Chiều " + med[6]));
-                
-                try {
-                    medNode.add(new DefaultMutableTreeNode("Đơn giá: " + df.format(Double.parseDouble(med[7])) + " VNĐ"));
-                    medNode.add(new DefaultMutableTreeNode("Thành tiền: " + df.format(Double.parseDouble(med[8])) + " VNĐ"));
-                    totalMedicineCost += Double.parseDouble(med[8]);
-                } catch (NumberFormatException e) {
-                    medNode.add(new DefaultMutableTreeNode("Đơn giá: Lỗi"));
-                    medNode.add(new DefaultMutableTreeNode("Thành tiền: Lỗi"));
-                }
-                
-                if (med[9] != null && !med[9].isEmpty()) {
-                    medNode.add(new DefaultMutableTreeNode("Ghi chú: " + med[9]));
-                }
-                medicinesNode.add(medNode);
-            }
-            rootPrescriptionNode.add(medicinesNode);
-        }
-
-        // Add services
-        if (servicePrescription != null && servicePrescription.length > 0) {
-            DefaultMutableTreeNode servicesNode = new DefaultMutableTreeNode("Dịch vụ (" + servicePrescription.length + ")");
-            for (String[] ser : servicePrescription) {
-                if (ser == null || ser.length < 6) continue;
-                
-                String serDisplay = String.format("%s - SL: %s", ser[1], ser[2]);
-                DefaultMutableTreeNode serNode = new DefaultMutableTreeNode(serDisplay);
-                
-                try {
-                    serNode.add(new DefaultMutableTreeNode("Đơn giá: " + df.format(Double.parseDouble(ser[3])) + " VNĐ"));
-                    serNode.add(new DefaultMutableTreeNode("Thành tiền: " + df.format(Double.parseDouble(ser[4])) + " VNĐ"));
-                    totalServiceCost += Double.parseDouble(ser[4]);
-                } catch (NumberFormatException e) {
-                    serNode.add(new DefaultMutableTreeNode("Đơn giá: Lỗi"));
-                    serNode.add(new DefaultMutableTreeNode("Thành tiền: Lỗi"));
-                }
-                
-                if (ser[5] != null && !ser[5].isEmpty()) {
-                    serNode.add(new DefaultMutableTreeNode("Ghi chú: " + ser[5]));
-                }
-                servicesNode.add(serNode);
-            }
-            rootPrescriptionNode.add(servicesNode);
-        }
-        
-        // Update cost labels
-        totalMedCostLabel.setText("Tổng tiền thuốc: " + df.format(totalMedicineCost) + " VNĐ");
-        totalSerCostLabel.setText("Tổng tiền dịch vụ: " + df.format(totalServiceCost) + " VNĐ");
-        overallTotalCostLabel.setText("TỔNG CỘNG: " + df.format(totalMedicineCost + totalServiceCost) + " VNĐ");
-
-        // Refresh tree
-        prescriptionTreeModel.reload();
-        
-        // Expand all nodes
-        for (int i = 0; i < prescriptionTree.getRowCount(); i++) {
-            prescriptionTree.expandRow(i);
-        }
-    }
-    
-    private boolean isImageFile(String filename) {
-        String[] extensions = {".jpg", ".jpeg", ".png", ".gif", ".bmp"};
-        String lowerFilename = filename.toLowerCase();
-        for (String ext : extensions) {
-            if (lowerFilename.endsWith(ext)) {
-                return true;
+    private void showOrders() {
+        orders.removeAll();
+        double medicines = 0;
+        double services = 0;
+        List<JPanel> medicineRows = new ArrayList<>();
+        List<JPanel> serviceRows = new ArrayList<>();
+        for (String[] m : medicinePrescription == null ? new String[0][] : medicinePrescription) {
+            if (m != null && m.length >= 10) {
+                medicines += number(m[8]);
+                medicineRows.add(orderRow(m[1], m[8], text(m[2]) + " " + text(m[3]) + priceOf(m[7]),
+                        dose("Sáng", m[4]) + dose("Trưa", m[5]) + dose("Chiều", m[6]), m[9]));
             }
         }
-        return false;
+        for (String[] s : servicePrescription == null ? new String[0][] : servicePrescription) {
+            if (s != null && s.length >= 6) {
+                services += number(s[4]);
+                serviceRows.add(orderRow(s[1], s[4], "SL " + text(s[2]) + priceOf(s[3]), "", s[5]));
+            }
+        }
+        addSection("Thuốc", medicineRows, medicines);
+        addSection("Dịch vụ", serviceRows, services);
+        if (medicineRows.isEmpty() && serviceRows.isEmpty()) {
+            JLabel none = Ui.label(ordersAnswered ? "Không có thuốc hay dịch vụ" : "Đang tải...", Font.PLAIN, 14, Ui.MUTED);
+            none.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+            orders.add(none);
+        }
+        totalCost.setText(ordersAnswered ? Ui.money(Math.round(medicines + services)) : "");
+        orders.revalidate();
+        orders.repaint();
     }
-    
-    private String formatDate(String dateStr) {
+
+    private void addSection(String name, List<JPanel> rows, double cost) {
+        if (rows.isEmpty()) {
+            return;
+        }
+        JPanel heading = line(Ui.label(name + " (" + rows.size() + ")", Font.BOLD, 13, Ui.ACCENT),
+                Ui.label(Ui.money(Math.round(cost)), Font.BOLD, 13, Ui.MUTED));
+        heading.setBorder(BorderFactory.createEmptyBorder(orders.getComponentCount() == 0 ? 0 : 12, 0, 2, 0));
+        orders.add(heading);
+        rows.forEach(orders::add);
+    }
+
+    private static JPanel orderRow(String name, String cost, String amount, String doses, String note) {
+        JLabel title = Ui.label(text(name), Font.BOLD, 14, Ui.INK);
+        title.setToolTipText(text(name));
+        JPanel row = Ui.transparent(null);
+        row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.LINE),
+                BorderFactory.createEmptyBorder(6, 0, 6, 0)));
+        row.add(line(title, Ui.label(Ui.money(Math.round(number(cost))), Font.PLAIN, 14, Ui.INK)));
+        String details = amount.trim() + doses;
+        for (String detail : new String[] {details, text(note).isEmpty() ? "" : "Ghi chú: " + text(note)}) {
+            if (!detail.isEmpty()) {
+                JLabel label = Ui.label(detail, Font.PLAIN, 13, Ui.MUTED);
+                label.setToolTipText(detail);
+                row.add(line(label, null));
+            }
+        }
+        return row;
+    }
+
+    /** One text line across the panel; a long text ends with "..." instead of pushing the amount out. */
+    private static JPanel line(JLabel left, JLabel right) {
+        JPanel line = Ui.transparent(new BorderLayout(12, 0));
+        line.setAlignmentX(Component.LEFT_ALIGNMENT);
+        line.add(left, BorderLayout.CENTER);
+        if (right != null) {
+            right.setHorizontalAlignment(SwingConstants.RIGHT);
+            line.add(right, BorderLayout.EAST);
+        }
+        return line;
+    }
+
+    private static String priceOf(String price) {
+        return number(price) == 0 ? "" : " × " + Ui.money(Math.round(number(price)));
+    }
+
+    private static String dose(String time, String amount) {
+        return reading(amount).isEmpty() ? "" : "  ·  " + time + " " + text(amount);
+    }
+
+    private void showMissingAnswers() {
+        if (!imagesAnswered) {
+            imageView.show(null, "Máy chủ chưa gửi hình ảnh. Hãy đóng và mở lại.");
+        }
+        if (!ordersAnswered) {
+            orders.removeAll();
+            orders.add(Ui.label("Máy chủ chưa trả lời. Hãy đóng và mở lại.", Font.PLAIN, 14, Ui.MUTED));
+            orders.revalidate();
+            orders.repaint();
+        }
+    }
+
+    /** As wide as the visible part, so only its height scrolls. */
+    private static final class WidthOfView extends JPanel implements Scrollable {
+        WidthOfView() {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return 20;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return visible.height;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    // --- Values ---
+
+    private static String text(String value) {
+        return value == null || value.isBlank() || "null".equalsIgnoreCase(value.trim()) ? "" : value.trim();
+    }
+
+    /** A measured value, or "" if it was not taken: those are stored as 0 or 0/0. */
+    public static String reading(String value) {
+        String text = text(value);
+        return text.matches("0*([.,]0*)?(/0*)?") ? "" : text;
+    }
+
+    private static String withUnit(String value, String unit) {
+        return reading(value).isEmpty() ? "" : reading(value) + " " + unit;
+    }
+
+    private static double number(String value) {
         try {
-            if (dateStr != null && dateStr.matches("-?\\d+")) {
-                // Timestamp - Use Vietnam timezone (UTC+7) for consistent display
-                Date date = new Date(Long.parseLong(dateStr));
-                return DateUtils.createVietnamDateFormat("dd/MM/yyyy HH:mm").format(date);
-            } else if (dateStr != null && !dateStr.trim().isEmpty()) {
-                // Already formatted date
-                return dateStr;
-            }
+            return Double.parseDouble(text(value));
         } catch (NumberFormatException e) {
-            log.warn("Error formatting date: {}", dateStr, e);
-        }
-        return dateStr != null ? dateStr : "Không rõ";
-    }
-    
-    // Setters for updating data from external sources
-    public void setContent(String content) {
-        this.content = content;
-        if (contentArea != null) {
-            setRtfContent(contentArea, content);
+            return 0;
         }
     }
-    
-    public void setSuggestion(String suggestion) {
-        this.suggestion = suggestion;
-        if (suggestionArea != null) {
-            suggestionArea.setText(getDisplayableString(suggestion));
-        }
+
+    /** Some dates come as text, others as milliseconds. */
+    private static String date(String value) {
+        String text = text(value);
+        return text.matches("\\d{9,}") ? DateUtils.createVietnamDateFormat("dd/MM/yyyy").format(new Date(Long.parseLong(text)))
+                : reading(text);
     }
-    
-    public void setDiagnosis(String diagnosis) {
-        this.diagnosis = diagnosis;
-        if (diagnosisArea != null) {
-            diagnosisArea.setText(getDisplayableString(diagnosis));
-        }
-    }
-    
-    public void setConclusion(String conclusion) {
-        this.conclusion = conclusion;
-        if (conclusionArea != null) {
-            conclusionArea.setText(getDisplayableString(conclusion));
-        }
-    }
-    
-    public void setMedicinePrescription(String[][] medicinePrescription) {
-        this.medicinePrescription = medicinePrescription;
-        updatePrescriptionTree();
-    }
-    
-    public void setServicePrescription(String[][] servicePrescription) {
-        this.servicePrescription = servicePrescription;
-        updatePrescriptionTree();
-    }
-    
-    private void setRtfContent(JTextPane textPane, String rtfContent) {
-        textPane.setContentType("text/rtf");
-        // Check for null, empty, or placeholder RTF content
-        if (rtfContent == null || rtfContent.isBlank() || rtfContent.contains("\\cf0 null\\par")) {
-            rtfContent = "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Arial;}}\\fs24\\i\\cf1 Không có thông tin.\\par}"; // Italic "No information"
-        }
-        try {
-            // The RTF data from the database might be encoded in a specific way.
-            // Using a stream helps handle character encoding correctly.
-            textPane.getEditorKit().read(new java.io.ByteArrayInputStream(rtfContent.getBytes()), textPane.getDocument(), 0);
-        } catch (Exception e) {
-            log.error("Failed to set RTF content for checkupId {}", checkupId, e);
-            // Fallback to plain text if RTF parsing fails
-            textPane.setContentType("text/plain");
-            textPane.setText("Không thể hiển thị nội dung chi tiết (lỗi định dạng).");
-        }
-    }
-    
-    private String getDisplayableString(String input) {
-        if (input == null || input.isBlank() || "null".equalsIgnoreCase(input.trim())) {
-            return "Không có thông tin";
-        }
-        return input;
-    }
-} 
+}

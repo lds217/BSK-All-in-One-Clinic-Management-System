@@ -12,6 +12,7 @@ import BsK.client.ui.component.common.MedicineDialog.MedicineDialog;
 import BsK.client.ui.component.common.ServiceDialog.ServiceDialog;
 import BsK.client.ui.component.common.TemplateDialog.TemplateDialog;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.PrenatalForm;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.MedicineInvoice;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.UltrasoundResult;
 import BsK.client.ui.component.common.DateLabelFormatter;
@@ -1217,13 +1218,28 @@ public class CheckUpPage extends JPanel {
         clearDriveButton.setToolTipText("Xóa phiếu và ảnh của lượt khám này trên Google Drive. Ảnh trong phần mềm vẫn còn.");
         clearDriveButton.addActionListener(e -> clearDrive());
         updateQrButton();
+        JButton prenatalFormButton = new JButton("Phiếu khám thai");
+        prenatalFormButton.setFont(new Font("Arial", Font.BOLD, 12));
+        prenatalFormButton.setForeground(Color.WHITE);
+        prenatalFormButton.setBackground(new Color(84, 110, 122));
+        prenatalFormButton.setFocusPainted(false);
+        prenatalFormButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        prenatalFormButton.addActionListener(e -> openPrenatalForm());
+
+        JPanel extraPanel = new JPanel(new GridLayout(1, 3, 6, 0));
+        extraPanel.setOpaque(false);
+        extraPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true), "Tiện ích",
+                        TitledBorder.LEADING, TitledBorder.TOP, new Font("Arial", Font.BOLD, 13), new Color(63, 81, 181)),
+                BorderFactory.createEmptyBorder(0, 2, 2, 2)));
+        extraPanel.add(clearDriveButton);
+        extraPanel.add(qrButton);
+        extraPanel.add(prenatalFormButton);
         cell.gridx = 0;
         cell.gridy = 2;
-        cell.insets = new Insets(0, 5, 5, 5);
-        iconPanel.add(clearDriveButton, cell);
-        cell.gridx = 1; // below F9 and F10, the two buttons it is about
-        cell.gridwidth = 2;
-        iconPanel.add(qrButton, cell);
+        cell.gridwidth = 3;
+        cell.insets = new Insets(0, 2, 3, 2);
+        iconPanel.add(extraPanel, cell);
 
         rightContainer.add(iconPanel, BorderLayout.SOUTH);
 
@@ -1736,7 +1752,7 @@ public class CheckUpPage extends JPanel {
                         // Ensure the selected record has enough data fields (now need 15 for vitals)
                         if (selectedHistory != null && selectedHistory.length >= 15) {
                             String checkupId = selectedHistory[1];
-                            String patientName = customerFirstNameField.getText() + " " + customerLastNameField.getText();
+                            String patientName = (customerLastNameField.getText().trim() + " " + customerFirstNameField.getText().trim()).trim();
                             String checkupDate = selectedHistory[0];
                             String suggestion = selectedHistory[2];
                             String diagnosis = selectedHistory[3];
@@ -1912,7 +1928,7 @@ public class CheckUpPage extends JPanel {
 
     public void updateQrButton() {
         boolean on = isQrWanted();
-        qrButton.setText(on ? "Gửi KQ lên Drive + mã QR: BẬT" : "Gửi KQ lên Drive + mã QR: TẮT");
+        qrButton.setText(on ? "Drive + QR: BẬT" : "Drive + QR: TẮT");
         qrButton.setBackground(on ? new Color(46, 125, 50) : new Color(117, 117, 117));
         qrButton.setEnabled(selectedCheckupId != null);
         boolean clearing = clearingVisits.contains(selectedCheckupId);
@@ -2072,6 +2088,28 @@ public class CheckUpPage extends JPanel {
         JOptionPane.showMessageDialog(this, "Thuốc và dịch vụ của lượt khám này chưa tải xong. Vui lòng thử lại.",
                 "Đang tải", JOptionPane.WARNING_MESSAGE);
         return false;
+    }
+
+    /** A rare extra form, printed next to the ultrasound result. It takes the visit as it is on the screen and changes nothing. */
+    private void openPrenatalForm() {
+        if (checkupIdField.getText().isBlank()) {
+            JOptionPane.showMessageDialog(this, "Hãy mở một lượt khám trước.", "Phiếu khám thai", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<String> address = new ArrayList<>(List.of(customerAddressField.getText().trim()));
+        for (JComboBox<String> part : List.of(wardComboBox, provinceComboBox)) {
+            if (part.getSelectedIndex() > 0) { // the first one is only the name of the list
+                address.add(String.valueOf(part.getSelectedItem()));
+            }
+        }
+        address.removeIf(String::isBlank);
+        DoctorItem doctor = (DoctorItem) doctorComboBox.getSelectedItem();
+        new PrenatalForm(mainFrame, new PrenatalForm.Visit(checkupIdField.getText(), customerIdField.getText(),
+                (customerLastNameField.getText().trim() + " " + customerFirstNameField.getText().trim()).trim(),
+                dobPicker.getJFormattedTextField().getText(), (String) genderComboBox.getSelectedItem(),
+                String.join(", ", address), datePicker.getJFormattedTextField().getText(), diagnosisField.getText(),
+                conclusionField.getText(), suggestionField.getText(), recheckupDatePicker.getJFormattedTextField().getText(),
+                doctor == null ? "" : doctor.getName())).setVisible(true);
     }
 
     private void handleActionPanelClick(String name) {
@@ -2875,10 +2913,10 @@ public class CheckUpPage extends JPanel {
                         tableData[i][0] = this.history[i][0];  // Ngày khám
                         tableData[i][1] = this.history[i][6];  // Loại khám
                         tableData[i][2] = this.history[i][7];  // Kết luận
-                        tableData[i][3] = this.history[i][11]; // Cao (cm)
-                        tableData[i][4] = this.history[i][12]; // Nặng (kg)
-                        tableData[i][5] = this.history[i][13]; // Nhịp tim
-                        tableData[i][6] = this.history[i][14]; // Huyết áp
+                        tableData[i][3] = HistoryViewDialog.reading(this.history[i][11]); // Cao (cm)
+                        tableData[i][4] = HistoryViewDialog.reading(this.history[i][12]); // Nặng (kg)
+                        tableData[i][5] = HistoryViewDialog.reading(this.history[i][13]); // Nhịp tim
+                        tableData[i][6] = HistoryViewDialog.reading(this.history[i][14]); // Huyết áp
                     }
                 }
                 historyModel.setDataVector(tableData, historyColumns);

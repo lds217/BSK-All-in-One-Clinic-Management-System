@@ -22,14 +22,14 @@ import javax.swing.SwingConstants;
 import javax.swing.plaf.basic.BasicSplitPaneDivider;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
 
-/** Colours, number formats and small components shared by the parts of the report page. */
-final class Ui {
+/** Colours, number formats and small components shared by the report page and the history window. */
+public final class Ui {
 
-    static final Color INK = new Color(31, 41, 55);
-    static final Color MUTED = new Color(107, 114, 128);
-    static final Color LINE = new Color(229, 231, 235);
-    static final Color ACCENT = new Color(59, 130, 246);
-    static final Color UNSELECTED = new Color(226, 232, 240);
+    public static final Color INK = new Color(31, 41, 55);
+    public static final Color MUTED = new Color(107, 114, 128);
+    public static final Color LINE = new Color(229, 231, 235);
+    public static final Color ACCENT = new Color(59, 130, 246);
+    public static final Color UNSELECTED = new Color(226, 232, 240);
     static final Color PURPLE = new Color(139, 92, 246);
     static final Color GREEN = new Color(16, 185, 129);
     static final Color ORANGE = new Color(245, 158, 11);
@@ -43,7 +43,7 @@ final class Ui {
         return String.format(Locale.GERMANY, "%,d", value); // 21.572, as in Vietnamese
     }
 
-    static String money(long value) {
+    public static String money(long value) {
         return number(value) + " đ";
     }
 
@@ -59,18 +59,18 @@ final class Ui {
         return (total == 0 ? 0 : Math.round(100.0 * part / total)) + "%";
     }
 
-    static Font font(int style, int size) {
+    public static Font font(int style, int size) {
         return new Font("Segoe UI", style, size);
     }
 
-    static JLabel label(String text, int style, int size, Color color) {
+    public static JLabel label(String text, int style, int size, Color color) {
         JLabel label = new JLabel(text);
         label.setFont(font(style, size));
         label.setForeground(color);
         return label;
     }
 
-    static JButton button(String text, Color background, Color foreground) {
+    public static JButton button(String text, Color background, Color foreground) {
         JButton button = new JButton(text);
         button.setUI(new RoundedButtonUI(background, foreground, 10));
         button.setFont(font(Font.BOLD, 13));
@@ -78,18 +78,18 @@ final class Ui {
         return button;
     }
 
-    static void setSelected(JButton button, boolean selected) {
+    public static void setSelected(JButton button, boolean selected) {
         button.setBackground(selected ? ACCENT : UNSELECTED);
         button.setForeground(selected ? Color.WHITE : INK);
     }
 
-    static JPanel transparent(LayoutManager layout) {
+    public static JPanel transparent(LayoutManager layout) {
         JPanel panel = new JPanel(layout);
         panel.setOpaque(false);
         return panel;
     }
 
-    static JPanel whitePanel(JComponent header, JComponent body) {
+    public static JPanel whitePanel(JComponent header, JComponent body) {
         RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
         panel.setLayout(new BorderLayout(0, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
@@ -101,12 +101,12 @@ final class Ui {
         return panel;
     }
 
-    static JPanel whitePanel(String title, JComponent body) {
+    public static JPanel whitePanel(String title, JComponent body) {
         return whitePanel(label(title, Font.BOLD, 18, INK), body);
     }
 
     /** Two parts with a divider between them that can be dragged. The weight is the first part's share of the space. */
-    static JSplitPane split(int orientation, JComponent first, JComponent second, double weight) {
+    public static JSplitPane split(int orientation, JComponent first, JComponent second, double weight) {
         JSplitPane split = new JSplitPane(orientation, true, first, second);
         split.setUI(new BasicSplitPaneUI() {
             @Override
@@ -134,7 +134,7 @@ final class Ui {
     }
 
     /** Lets a component scroll without a frame or background of its own. */
-    static JScrollPane scroll(JComponent content) {
+    public static JScrollPane scroll(JComponent content) {
         JScrollPane scroll = new JScrollPane(content, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());

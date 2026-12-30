@@ -243,7 +243,7 @@ class SessionTest extends ServerTestBase {
   }
 
   private static long disconnectLines(int session) throws Exception {
-    return dashboardLog().lines().filter(l -> l.endsWith("Client disconnected: Session " + session)).count();
+    return dashboardLog().lines().filter(l -> l.endsWith("Máy con đã ngắt kết nối: phiên " + session)).count();
   }
 
   private static EmbeddedChannel embedded() {

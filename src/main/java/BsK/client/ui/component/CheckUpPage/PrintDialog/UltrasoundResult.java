@@ -47,7 +47,7 @@ public class UltrasoundResult {
     /**
      * Load and compile Jasper report from JRXML with robust error handling for JAR environment
      */
-    private static JasperReport loadCompiledReport(String reportName) {
+    static JasperReport loadCompiledReport(String reportName) {
         String jrxmlPath = "/print_forms/" + reportName + ".jrxml";
         
         try (InputStream jrxmlStream = loadResourceAsStream(jrxmlPath)) {

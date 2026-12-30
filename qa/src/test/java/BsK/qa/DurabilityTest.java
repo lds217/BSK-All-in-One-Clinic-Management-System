@@ -238,8 +238,78 @@ class DurabilityTest extends ServerTestBase {
     // The real upload code; the connection breaks while the file is being sent.
     FolderDrive broken = fakeDrive(backup);
     broken.useRealUpload = true;
-    assertEquals("connection lost", assertThrows(IOException.class, broken::backupCompleteDatabaseSet).getMessage());
+    shortPauses();
+    IOException lost = assertThrows(IOException.class, broken::backupCompleteDatabaseSet);
+    assertTrue(lost.getMessage().contains("Mất kết nối"), lost.getMessage());
+    assertEquals("connection lost", lost.getCause().getMessage());
+    assertEquals(List.of("folder"), broken.trashed, "the empty backup folder is removed");
     assertFalse(Files.exists(broken.uploaded.getParent()), "left after a broken connection: " + broken.uploaded);
+  }
+
+  @Test
+  @DisplayName("an upload whose connection breaks again and again continues where it stopped, and arrives complete")
+  void uploadContinues(@TempDir Path dir) throws Exception {
+    byte[] data = new byte[11 * 1024 * 1024 + 123];
+    new java.util.Random(1).nextBytes(data);
+    Path file = Files.write(dir.resolve("BSK.db"), data);
+    var arrived = new java.io.ByteArrayOutputStream();
+    List<String> requests = new ArrayList<>();
+    var transport = new MockHttpTransport() {
+      @Override
+      public com.google.api.client.http.LowLevelHttpRequest buildRequest(String method, String url) {
+        return new com.google.api.client.testing.http.MockLowLevelHttpRequest(url) {
+          @Override
+          public com.google.api.client.http.LowLevelHttpResponse execute() throws IOException {
+            var response = new MockLowLevelHttpResponse().setContentType("application/json");
+            if (!method.equals("PUT")) {
+              requests.add(method);
+              return response.addHeader("Location", "http://localhost/upload").setContent("{\"files\":[]}");
+            }
+            String range = getFirstHeaderValue("Content-Range");
+            requests.add(range);
+            boolean question = range.startsWith("bytes */");
+            int n = requests.size();
+            if (!question) {
+              var body = new java.io.ByteArrayOutputStream();
+              getStreamingContent().writeTo(body);
+              assertEquals(arrived.size(), Integer.parseInt(range.replaceAll("bytes (\\d+)-.*", "$1")), "continues at the right place");
+              boolean breaks = n % 2 == 1; // after a part of it has arrived
+              arrived.write(body.toByteArray(), 0, breaks ? Math.min(body.size(), 1_310_720) : body.size());
+              if (breaks) {
+                throw new IOException("Error writing request body to server");
+              }
+            } else if (n % 5 == 0) {
+              return response.setStatusCode(503).setContent("{}");
+            }
+            if (arrived.size() == data.length) {
+              return response.setContent("{\"id\":\"done\"}");
+            }
+            response.setStatusCode(308);
+            return arrived.size() == 0 ? response : response.addHeader("Range", "bytes=0-" + (arrived.size() - 1));
+          }
+        };
+      }
+    };
+    FolderDrive drive = fakeDrive(dir);
+    set(drive, transport);
+    shortPauses();
+    drive.useRealUpload = true;
+    assertEquals("done", drive.uploadFileToFolder("folder", file.toFile(), "BSK.db"));
+    assertArrayEquals(data, arrived.toByteArray());
+    assertEquals(1, requests.stream().filter("POST"::equals).count(), "one file is created, not several: " + requests);
+    assertTrue(requests.stream().filter(r -> r.startsWith("bytes */")).count() >= 3, "it did break: " + requests);
+  }
+
+  private static void shortPauses() throws Exception {
+    Field pause = GoogleDriveServiceOAuth.class.getDeclaredField("firstUploadPauseMillis");
+    pause.setAccessible(true);
+    pause.setInt(null, 1);
+  }
+
+  private static void set(GoogleDriveServiceOAuth drive, MockHttpTransport transport) throws Exception {
+    Field service = GoogleDriveServiceOAuth.class.getDeclaredField("driveService");
+    service.setAccessible(true);
+    service.set(drive, new Drive.Builder(transport, GsonFactory.getDefaultInstance(), null).setApplicationName("qa").build());
   }
 
   @Test
@@ -266,6 +336,12 @@ class DurabilityTest extends ServerTestBase {
     Runnable beforeUpload;
     int savedAtUpload;
     boolean useRealUpload;
+    List<String> trashed;
+
+    @Override
+    public void moveToTrash(String id) {
+      trashed.add(id);
+    }
 
     @Override
     public String uploadFileToFolder(String folderId, File file, String name) throws IOException {
@@ -289,6 +365,7 @@ class DurabilityTest extends ServerTestBase {
     unsafeField.setAccessible(true);
     FolderDrive drive = (FolderDrive) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(FolderDrive.class);
     drive.target = target;
+    drive.trashed = new ArrayList<>();
     // Answers every folder lookup with an existing folder; an upload starts, then loses its connection.
     var transport = new MockHttpTransport() {
       @Override
@@ -307,10 +384,7 @@ class DurabilityTest extends ServerTestBase {
                 .setContent("{\"files\":[{\"id\":\"folder\"}]}"));
       }
     };
-    Field service = GoogleDriveServiceOAuth.class.getDeclaredField("driveService");
-    service.setAccessible(true);
-    service.set(drive, new Drive.Builder(transport, GsonFactory.getDefaultInstance(), null)
-        .setApplicationName("qa").build());
+    set(drive, transport);
     return drive;
   }
 

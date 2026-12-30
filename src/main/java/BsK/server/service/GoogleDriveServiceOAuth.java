@@ -9,9 +9,13 @@ import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.ByteArrayContent;
 import com.google.api.client.http.FileContent;
+import com.google.api.client.http.HttpRequest;
+import com.google.api.client.http.HttpRequestInitializer;
+import com.google.api.client.http.HttpUnsuccessfulResponseHandler;
 import com.google.api.client.http.InputStreamContent;
 import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.gson.GsonFactory;
+import com.google.api.client.util.ExponentialBackOff;
 import com.google.api.client.util.store.FileDataStoreFactory;
 import com.google.api.services.drive.Drive;
 import com.google.api.services.drive.DriveScopes;
@@ -47,6 +51,9 @@ public class GoogleDriveServiceOAuth {
     // Directory to store authorization tokens
     private static final String TOKENS_DIRECTORY_PATH = "tokens";
     
+    private static final int UPLOAD_CHUNK = 4 * 1024 * 1024; // a broken connection repeats at most this much
+    private static int firstUploadPauseMillis = 1000;        // doubles up to 30 times this; tests shorten it
+
     private Drive driveService;
     private String rootFolderId; // BSK Clinic root folder
     private String rootFolderName; // Configurable root folder name
@@ -419,13 +426,55 @@ public class GoogleDriveServiceOAuth {
         try (FileInputStream in = new FileInputStream(localFile)) {
             InputStreamContent mediaContent = new InputStreamContent(mimeType, in);
             mediaContent.setLength(localFile.length());
-            uploadedFile = driveService.files().create(fileMetadata, mediaContent)
-                    .setFields("id,webViewLink,webContentLink")
-                    .execute();
+            Drive.Files.Create upload = patientDrive().files().create(fileMetadata, mediaContent)
+                    .setFields("id,webViewLink,webContentLink");
+            upload.getMediaHttpUploader().setChunkSize(UPLOAD_CHUNK);
+            uploadedFile = upload.execute();
         }
         
         log.info("Uploaded file: {} to folder {} (File ID: {})", fileName, folderId, uploadedFile.getId());
         return uploadedFile.getId();
+    }
+
+    /**
+     * The same Drive, but a large upload survives a broken connection: it waits, asks Google how much has arrived and
+     * continues from there, for about 3 minutes. Only sending a part or reading is repeated, never creating something.
+     */
+    private Drive patientDrive() {
+        HttpRequestInitializer usual = driveService.getRequestFactory().getInitializer(); // signs the requests
+        return new Drive.Builder(driveService.getRequestFactory().getTransport(), JSON_FACTORY, request -> {
+            if (usual != null) {
+                usual.initialize(request);
+            }
+            HttpUnsuccessfulResponseHandler signIn = request.getUnsuccessfulResponseHandler();
+            ExponentialBackOff pauses = new ExponentialBackOff.Builder().setInitialIntervalMillis(firstUploadPauseMillis)
+                    .setMultiplier(2).setMaxIntervalMillis(30 * firstUploadPauseMillis).build();
+            request.setReadTimeout(120_000);
+            request.setIOExceptionHandler((r, canRepeat) -> canRepeat && pause(r, pauses, "connection broken"));
+            request.setUnsuccessfulResponseHandler((r, response, canRepeat) ->
+                    signIn != null && signIn.handleResponse(r, response, canRepeat)
+                            || canRepeat && (response.getStatusCode() >= 500 || response.getStatusCode() == 429)
+                            && pause(r, pauses, "answer " + response.getStatusCode()));
+        }).setApplicationName(APPLICATION_NAME).build();
+    }
+
+    /** False if the request must not be repeated. */
+    private static boolean pause(HttpRequest request, ExponentialBackOff pauses, String reason) throws IOException {
+        if (!"PUT".equals(request.getRequestMethod()) && !"GET".equals(request.getRequestMethod())) {
+            return false;
+        }
+        long millis = pauses.nextBackOffMillis();
+        if (millis == ExponentialBackOff.STOP) {
+            return false;
+        }
+        log.warn("Upload to Google Drive interrupted ({}), continuing in {} ms", reason, millis);
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /** Marks what was sent when a result was printed; only that may be replaced by the next print. */
@@ -601,7 +650,23 @@ public class GoogleDriveServiceOAuth {
 
             // 4. Upload the snapshot
             log.info("Uploading database snapshot: BSK.db ({} MB)", Files.size(snapshot) / (1024 * 1024));
-            uploadFileToFolder(sessionFolderId, snapshot.toFile(), "BSK.db");
+            try {
+                uploadFileToFolder(sessionFolderId, snapshot.toFile(), "BSK.db");
+            } catch (IOException | RuntimeException e) {
+                try {
+                    moveToTrash(sessionFolderId); // an empty folder must not look like a backup
+                } catch (IOException | RuntimeException cleanup) {
+                    log.warn("Could not remove the empty backup folder {}: {}", sessionFolderName, cleanup.toString());
+                }
+                if (e instanceof GoogleJsonResponseException answer) {
+                    throw String.valueOf(answer.getMessage()).contains("storageQuotaExceeded")
+                            ? new IOException("Google Drive đã hết dung lượng.", e) : answer;
+                }
+                if (e instanceof IOException) {
+                    throw new IOException("Mất kết nối khi tải lên Google Drive. Hãy kiểm tra internet của máy chủ.", e);
+                }
+                throw e;
+            }
             log.info("🎉 Database backup complete! Uploaded to folder: {}", sessionFolderName);
 
             return sessionFolderId;

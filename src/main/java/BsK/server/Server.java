@@ -372,9 +372,9 @@ public class Server {
           dashboard.updateStatus("Đang chạy", Color.GREEN);
           dashboard.addLog("Máy chủ đã khởi động thành công trên cổng " + PORT);
           if (isGoogleDriveConnected()) {
-              dashboard.addLog("Tích hợp Google Drive: Đã kết nối");
+              dashboard.addLog("Google Drive: đã kết nối.");
           } else {
-              dashboard.addLog("Tích hợp Google Drive: Chưa kết nối");
+              dashboard.addLog(isGoogleDriveEnabled() ? "Google Drive: chưa kết nối." : "Google Drive: đang tắt.");
           }
           
           f.channel().closeFuture().sync();
@@ -410,7 +410,7 @@ public class Server {
 
         if (!isGoogleDriveConnected() || googleDriveService == null) {
             dashboard.addLog("Không thể sao lưu cơ sở dữ liệu: Google Drive chưa kết nối.");
-            throw new IOException("Dịch vụ Google Drive không khả dụng.");
+            throw new IOException("Google Drive chưa kết nối. Hãy bấm \"Kết nối lại\" rồi thử lại.");
         }
 
         // Verify main database file exists
@@ -422,14 +422,11 @@ public class Server {
             throw new IOException("Không tìm thấy tệp cơ sở dữ liệu: " + dbPath);
         }
 
-        dashboard.addLog("Đang kiểm tra các tệp cơ sở dữ liệu...");
-        dashboard.addLog("  • BSK.db: " + (dbFile.length() / (1024 * 1024)) + " MB");
-
         // Upload a complete snapshot to a timestamped folder
-        dashboard.addLog("Đang tạo và tải lên bản sao đầy đủ của cơ sở dữ liệu...");
+        dashboard.addLog("Đang sao lưu cơ sở dữ liệu (" + (dbFile.length() / (1024 * 1024)) + " MB) lên Google Drive...");
         String folderId = googleDriveService.backupCompleteDatabaseSet();
         
-        dashboard.addLog("✅ Sao lưu hoàn tất! Tất cả tệp đã được lưu vào Google Drive.");
+        dashboard.addLog("Đã sao lưu cơ sở dữ liệu lên Google Drive.");
         log.info("Database backup completed successfully. Folder ID: {}", folderId);
-    }   
+    }
 }

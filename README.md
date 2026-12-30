@@ -32,7 +32,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Printing**
 - JasperReports templates for the **ultrasound result** (landscape or portrait) and the **medicine/service invoice** (A4 or A5).
-- Each printout carries a Code-128 barcode of the visit ID. The ultrasound result can also carry a QR code that links to this visit's Google Drive folder (default in **Cài đặt**, changed per visit with **Gửi KQ lên Drive + mã QR** below the print buttons).
+- Each printout carries a Code-128 barcode of the visit ID. The ultrasound result can also carry a QR code that links to this visit's Google Drive folder (default in **Cài đặt**, changed per visit with **Drive + QR** below the print buttons).
 
 **Admin & data**
 - Manage visits, medicines, services, users and doctors (*Quản Lý Dữ Liệu*), with filtering and **Excel export** (Apache POI).
@@ -41,7 +41,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 - An emergency button (*Khẩn cấp*) that alerts every client, and a simple chat between stations.
 
 **Server**
-- A live dashboard: connected clients, RAM/CPU, DB size and logs.
+- A live dashboard: connected clients, RAM/CPU, DB size, logs, and quick access to the data folders. **Sao lưu dữ liệu** backs up the database when wanted to Google Drive.
 - Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
 - SQLite in WAL mode with `synchronous=EXTRA` and a periodic checkpoint, so a power cut at the clinic doesn't lose data.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes. Any old plain-text passwords are converted automatically the first time the server starts.
@@ -183,6 +183,7 @@ The report layouts live in `src/main/resources/print_forms/`:
 |---|---|
 | `ultrasoundresult.jrxml` / `ultrasoundresult_potrait.jrxml` | Ultrasound result (landscape / portrait) |
 | `medserinvoice.jrxml` / `medserinvoice_A5.jrxml` | Medicine + service invoice (A4 / A5) |
+| `prenatalcheckup.jrxml` | Prenatal check-up form for an employer (**Phiếu khám thai**); what is typed in its window is only printed, not saved |
 
 You can edit them with **Jaspersoft Studio**. Times New Roman is bundled as a JasperReports font extension so Vietnamese text renders correctly in PDFs.
 

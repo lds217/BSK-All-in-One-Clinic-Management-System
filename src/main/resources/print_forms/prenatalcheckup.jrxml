@@ -1,0 +1,198 @@
+<!-- Prenatal check-up form (A4), kept short so that a patient can give it to an employer.
+     A line with an empty value is left out: checkupReason, gestationalAge, dueDate, patientDiagnos, checkupConclusion,
+     checkupSuggestion, reCheckupDate, and the days off when leaveDays is null or 0. -->
+<jasperReport name="prenatalcheckup" language="java" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" uuid="4756fb1e-6280-4978-a360-0b0dd6964c4b">
+	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="One Empty Record"/>
+	<property name="com.jaspersoft.studio.unit." value="pixel"/>
+	<parameter name="clinicPrefix" class="java.lang.String"/>
+	<parameter name="clinicName" class="java.lang.String"/>
+	<parameter name="clinicAddress" class="java.lang.String"/>
+	<parameter name="clinicPhone" class="java.lang.String"/>
+	<parameter name="barcodeNumber" class="java.lang.String"/>
+	<parameter name="id" class="java.lang.String"/>
+	<parameter name="patientId" class="java.lang.String"/>
+	<parameter name="patientName" class="java.lang.String"/>
+	<parameter name="patientDOB" class="java.lang.String"/>
+	<parameter name="patientGender" class="java.lang.String"/>
+	<parameter name="patientAddress" class="java.lang.String"/>
+	<parameter name="checkupDate" class="java.lang.String"/>
+	<parameter name="checkupReason" class="java.lang.String"/>
+	<parameter name="gestationalAge" class="java.lang.String"/>
+	<parameter name="dueDate" class="java.lang.String"/>
+	<parameter name="patientDiagnos" class="java.lang.String"/>
+	<parameter name="checkupConclusion" class="java.lang.String"/>
+	<parameter name="leaveDays" class="java.lang.Integer"/>
+	<parameter name="leaveFrom" class="java.lang.String"/>
+	<parameter name="leaveTo" class="java.lang.String"/>
+	<parameter name="checkupSuggestion" class="java.lang.String"/>
+	<parameter name="reCheckupDate" class="java.lang.String"/>
+	<parameter name="doctorName" class="java.lang.String"/>
+	<query language="sql"><![CDATA[]]></query>
+	<title height="142" splitType="Stretch">
+		<element kind="textField" uuid="76f73920-7192-42d1-a198-fd14bc89a91f" x="0" y="0" width="440" height="23" forecolor="#FF0905" fontName="Times New Roman" fontSize="18.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true">
+			<expression><![CDATA[$P{clinicPrefix}]]></expression>
+		</element>
+		<element kind="textField" uuid="de1fe8e8-7acf-4aca-a3c5-c64c121468e8" positionType="Float" x="0" y="23" width="440" height="23" forecolor="#FF0905" fontName="Times New Roman" fontSize="18.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true">
+			<expression><![CDATA[$P{clinicName}]]></expression>
+		</element>
+		<element kind="frame" uuid="781f614a-cf59-4191-8bbf-2f989fcaa6bf" positionType="Float" x="0" y="50" width="440" height="17">
+			<element kind="staticText" uuid="fba5312a-e123-4547-90b8-89d57fa60b0b" x="0" y="0" width="50" height="17" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Địa chỉ:]]></text>
+			</element>
+			<element kind="textField" uuid="83e8274b-7ea6-4f24-a27f-156c0d9b037e" x="50" y="0" width="390" height="17" fontName="Times New Roman" fontSize="13.0" textAdjust="StretchHeight" blankWhenNull="true">
+				<expression><![CDATA[$P{clinicAddress}]]></expression>
+			</element>
+		</element>
+		<element kind="frame" uuid="acc6a510-20f5-42f9-a961-4dbf277f1b34" positionType="Float" x="0" y="67" width="440" height="17">
+			<element kind="staticText" uuid="3810d655-ec78-48b8-8c3f-fdb34f24add2" x="0" y="0" width="50" height="17" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[SĐT:]]></text>
+			</element>
+			<element kind="textField" uuid="e60dbccf-6564-4e48-94ae-14b3de1bb4eb" x="50" y="0" width="390" height="17" fontName="Times New Roman" fontSize="13.0" textAdjust="StretchHeight" blankWhenNull="true">
+				<expression><![CDATA[$P{clinicPhone}]]></expression>
+			</element>
+		</element>
+		<element kind="image" uuid="da0fec18-71d2-45a0-a468-971c730acd43" x="451" y="2" width="104" height="26">
+			<expression><![CDATA[$P{barcodeNumber}]]></expression>
+		</element>
+		<element kind="textField" uuid="6181728f-cbd7-4f13-9bdd-5afe3a8defd1" x="451" y="29" width="104" height="15" fontName="Times New Roman" fontSize="12.0" blankWhenNull="true" hTextAlign="Center">
+			<expression><![CDATA[$P{id}]]></expression>
+		</element>
+		<element kind="staticText" uuid="6dc94563-1397-4a9f-bf07-db53adeaa25f" positionType="Float" x="0" y="100" width="555" height="28" forecolor="#FF0905" fontName="Times New Roman" fontSize="22.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[PHIẾU KHÁM THAI]]></text>
+		</element>
+	</title>
+	<detail>
+		<band height="82" splitType="Prevent">
+			<element kind="staticText" uuid="12f6bdd1-f696-4c81-a788-75bb6b1b9ffe" x="0" y="0" width="300" height="20" forecolor="#FF0905" fontName="Times New Roman" fontSize="15.0" bold="true">
+				<text><![CDATA[I. Thông tin]]></text>
+			</element>
+			<element kind="staticText" uuid="7586a572-f360-4cda-b6d8-0228c2ab3c86" x="0" y="22" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Họ và tên:]]></text>
+			</element>
+			<element kind="textField" uuid="62f33dfd-856c-4395-b7dd-4a68846595ee" x="85" y="22" width="470" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true" bold="true">
+				<expression><![CDATA[$P{patientName}]]></expression>
+			</element>
+			<element kind="staticText" uuid="089db053-32d6-4dcd-8e39-1d97675aff83" x="0" y="42" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Ngày sinh:]]></text>
+			</element>
+			<element kind="textField" uuid="641c1e2d-22c1-4128-bd5c-05c8a7135a65" x="85" y="42" width="100" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{patientDOB}]]></expression>
+			</element>
+			<element kind="staticText" uuid="41a2bdf2-dc57-4e55-99d6-3ae2554aab71" x="190" y="42" width="62" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Giới tính:]]></text>
+			</element>
+			<element kind="textField" uuid="4891d34b-86c5-4aa0-9847-1cb68de41c77" x="252" y="42" width="60" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{patientGender}]]></expression>
+			</element>
+			<element kind="staticText" uuid="6dce4dfc-ac22-4673-8a90-15dc9ab57e2a" x="320" y="42" width="90" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Mã BN:]]></text>
+			</element>
+			<element kind="textField" uuid="be65bdcd-4164-4abb-83bb-deb8f9f2c845" x="410" y="42" width="145" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{patientId}]]></expression>
+			</element>
+			<element kind="staticText" uuid="f0f9c6cc-d556-4f9e-9f29-995ef5e09f9f" x="0" y="62" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Địa chỉ:]]></text>
+			</element>
+			<element kind="textField" uuid="c8e1e731-9bf3-402d-b40c-d0c147a1dc4d" x="85" y="62" width="470" height="16" fontName="Times New Roman" fontSize="13.0" textAdjust="StretchHeight" blankWhenNull="true">
+				<expression><![CDATA[$P{patientAddress}]]></expression>
+			</element>
+		</band>
+		<band height="52" splitType="Prevent">
+			<element kind="staticText" uuid="bbcad6c8-f301-4f5b-8f16-9c630344466b" x="0" y="10" width="300" height="20" forecolor="#FF0905" fontName="Times New Roman" fontSize="15.0" bold="true">
+				<text><![CDATA[II. Nội dung khám]]></text>
+			</element>
+			<element kind="staticText" uuid="2258b3b3-f27a-4166-a7a6-208e1739c1f0" x="0" y="32" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Ngày khám:]]></text>
+			</element>
+			<element kind="textField" uuid="828795df-26d8-492b-b6a2-661e94748b96" x="85" y="32" width="225" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{checkupDate}]]></expression>
+			</element>
+			<element kind="staticText" uuid="3787144b-f90b-475a-8015-c0eef866fb20" x="320" y="32" width="90" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<printWhenExpression><![CDATA[$P{checkupReason} != null && !$P{checkupReason}.trim().isEmpty()]]></printWhenExpression>
+				<text><![CDATA[Lý do khám:]]></text>
+			</element>
+			<element kind="textField" uuid="344b05d5-5f2a-457a-bac8-67e8d0557374" x="410" y="32" width="145" height="16" fontName="Times New Roman" fontSize="13.0" textAdjust="StretchHeight" blankWhenNull="true">
+				<expression><![CDATA[$P{checkupReason}]]></expression>
+			</element>
+		</band>
+		<band height="20" splitType="Prevent">
+			<printWhenExpression><![CDATA[($P{gestationalAge} != null && !$P{gestationalAge}.trim().isEmpty()) || ($P{dueDate} != null && !$P{dueDate}.trim().isEmpty())]]></printWhenExpression>
+			<element kind="staticText" uuid="7cd7b894-c3b7-401a-bf76-e8d02c36d561" x="0" y="0" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<printWhenExpression><![CDATA[$P{gestationalAge} != null && !$P{gestationalAge}.trim().isEmpty()]]></printWhenExpression>
+				<text><![CDATA[Tuổi thai:]]></text>
+			</element>
+			<element kind="textField" uuid="ad52495b-698e-4024-b018-7bb8e4a8f81e" x="85" y="0" width="225" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{gestationalAge}]]></expression>
+			</element>
+			<element kind="staticText" uuid="8d9c5c06-bd16-43af-8efd-f7920bbea8f7" x="320" y="0" width="90" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<printWhenExpression><![CDATA[$P{dueDate} != null && !$P{dueDate}.trim().isEmpty()]]></printWhenExpression>
+				<text><![CDATA[Ngày dự sanh:]]></text>
+			</element>
+			<element kind="textField" uuid="7447a50e-64b4-4e85-8e28-cca08d9e5e0e" x="410" y="0" width="145" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{dueDate}]]></expression>
+			</element>
+		</band>
+		<band height="20" splitType="Prevent">
+			<printWhenExpression><![CDATA[$P{patientDiagnos} != null && !$P{patientDiagnos}.trim().isEmpty()]]></printWhenExpression>
+			<element kind="staticText" uuid="23f26e4a-563a-4265-afc1-a51a996e6e18" x="0" y="0" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Chẩn đoán:]]></text>
+			</element>
+			<element kind="textField" uuid="97d2d245-26e1-4abc-9854-674881ebb5bd" x="85" y="0" width="470" height="16" fontName="Times New Roman" fontSize="13.0" textAdjust="StretchHeight" blankWhenNull="true">
+				<expression><![CDATA[$P{patientDiagnos}.trim()]]></expression>
+			</element>
+		</band>
+		<band height="52" splitType="Prevent">
+			<printWhenExpression><![CDATA[$P{checkupConclusion} != null && !$P{checkupConclusion}.trim().isEmpty()]]></printWhenExpression>
+			<element kind="staticText" uuid="6a656066-5e5a-4d50-9f81-d3bcf2c6e975" x="0" y="10" width="300" height="20" forecolor="#FF0905" fontName="Times New Roman" fontSize="15.0" bold="true">
+				<text><![CDATA[III. Kết luận]]></text>
+			</element>
+			<element kind="textField" uuid="738c9a76-d174-4aac-93da-4f448a27e1bb" x="0" y="32" width="555" height="16" fontName="Times New Roman" fontSize="12.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true">
+				<expression><![CDATA[$P{checkupConclusion}.trim()]]></expression>
+			</element>
+		</band>
+		<band height="32" splitType="Prevent">
+			<printWhenExpression><![CDATA[($P{leaveDays} != null && $P{leaveDays} > 0) || ($P{checkupSuggestion} != null && !$P{checkupSuggestion}.trim().isEmpty()) || ($P{reCheckupDate} != null && !$P{reCheckupDate}.trim().isEmpty())]]></printWhenExpression>
+			<element kind="staticText" uuid="247ce5dc-e50c-4291-8072-81f16c6efef9" x="0" y="10" width="300" height="20" forecolor="#FF0905" fontName="Times New Roman" fontSize="15.0" bold="true">
+				<text><![CDATA[Đề nghị:]]></text>
+			</element>
+		</band>
+		<band height="20" splitType="Prevent">
+			<printWhenExpression><![CDATA[$P{checkupSuggestion} != null && !$P{checkupSuggestion}.trim().isEmpty()]]></printWhenExpression>
+			<element kind="textField" uuid="6fc93487-c569-44c9-8c79-a5cae8f47345" x="0" y="0" width="555" height="16" fontName="Times New Roman" fontSize="12.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true">
+				<expression><![CDATA[$P{checkupSuggestion}.trim()]]></expression>
+			</element>
+		</band>
+		<band height="20" splitType="Prevent">
+			<printWhenExpression><![CDATA[$P{leaveDays} != null && $P{leaveDays} > 0]]></printWhenExpression>
+			<element kind="staticText" uuid="031b78ad-b3a3-4e64-a837-be1d649a6f41" x="0" y="0" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Số ngày nghỉ:]]></text>
+			</element>
+			<element kind="textField" uuid="8925b8c6-c866-44ef-b932-9a4f0dc1108d" x="85" y="0" width="470" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[new java.text.DecimalFormat("00").format($P{leaveDays}) + " ngày" + ($P{leaveFrom} == null || $P{leaveFrom}.trim().isEmpty() || $P{leaveTo} == null || $P{leaveTo}.trim().isEmpty() ? "" : " (từ ngày " + $P{leaveFrom} + " đến hết ngày " + $P{leaveTo} + ")")]]></expression>
+			</element>
+		</band>
+		<band height="20" splitType="Prevent">
+			<printWhenExpression><![CDATA[$P{reCheckupDate} != null && !$P{reCheckupDate}.trim().isEmpty()]]></printWhenExpression>
+			<element kind="staticText" uuid="f4690e9f-3076-4dc4-aca1-f80c9d91203b" x="0" y="0" width="85" height="16" fontName="Times New Roman" fontSize="13.0" bold="true">
+				<text><![CDATA[Tái khám:]]></text>
+			</element>
+			<element kind="textField" uuid="07288916-2aef-4019-8158-290ae9e02f62" x="85" y="0" width="470" height="16" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true">
+				<expression><![CDATA[$P{reCheckupDate}]]></expression>
+			</element>
+		</band>
+	</detail>
+	<summary height="178" splitType="Prevent">
+		<element kind="textField" uuid="c0437156-3a8a-448c-8e95-a97677316dcf" x="275" y="14" width="280" height="18" fontName="Times New Roman" fontSize="13.0" blankWhenNull="true" italic="true" hTextAlign="Center">
+			<expression><![CDATA[$P{checkupDate} == null ? null : $P{checkupDate}.trim().replaceFirst("^(\\d{2})/(\\d{2})/(\\d{4})$", "Ngày $1 tháng $2 năm $3")]]></expression>
+		</element>
+		<element kind="staticText" uuid="d5573977-91c3-4fe8-9501-966e64f3f87b" x="275" y="32" width="280" height="18" fontName="Times New Roman" fontSize="13.0" bold="true" hTextAlign="Center">
+			<text><![CDATA[Bác sĩ khám]]></text>
+		</element>
+		<element kind="staticText" uuid="36f751ee-cb59-42b1-9ea8-679101de0e9b" x="275" y="50" width="280" height="16" fontName="Times New Roman" fontSize="11.0" italic="true" hTextAlign="Center">
+			<text><![CDATA[(Ký tên, đóng dấu)]]></text>
+		</element>
+		<element kind="textField" uuid="d938954e-4f10-4abd-ac6d-f9b564d50f18" x="275" y="158" width="280" height="20" fontName="Times New Roman" fontSize="14.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true" hTextAlign="Center">
+			<expression><![CDATA[$P{doctorName}]]></expression>
+		</element>
+	</summary>
+</jasperReport>
