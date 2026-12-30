@@ -3,6 +3,7 @@ package BsK.client.network.handler;
 
 import BsK.client.LocalStorage;
 import BsK.client.ui.component.CheckUpPage.VisitImageSync;
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.client.ui.handler.UIHandler;
 import BsK.common.Protocol;
 import BsK.common.entity.DoctorItem;
@@ -143,6 +144,12 @@ public class ClientHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         VisitImageSync.onImage(image);
       } else if (packet instanceof UploadCheckupImageResponse upload) {
         VisitImageSync.onUploaded(upload);
+      } else if (packet instanceof CallPatientResponse call) { // the TV, too, is open on any page
+        TvQueue.onCall(call);
+      } else if (packet instanceof GetCheckUpQueueResponse queue) {
+        TvQueue.onQueue(queue.getQueue());
+      } else if (packet instanceof GetCheckUpQueueUpdateResponse queue && queue.getShift() == LocalStorage.currentShift) {
+        TvQueue.onQueue(queue.getQueue());
       }
 
       // Dispatch to registered listeners

@@ -1,5 +1,6 @@
 package BsK.client.ui.component.common.AddDialog;
 
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
@@ -56,6 +57,7 @@ public class AddDialog extends JDialog {
     private String[][] patientData;
     private JCheckBox specifyQueueNumberCheckBox; 
     private JSpinner queueNumberSpinner;        
+    private int lastAddedQueueNumber;
     
     // --- Checkup & Action Buttons ---
     private JComboBox<DoctorItem> doctorComboBox;
@@ -91,6 +93,7 @@ public class AddDialog extends JDialog {
             // IMPORTANT: Update local storage immediately with the new queue number from the response.
             // This ensures that when the form is cleared, the spinner gets the latest max value.
             int newQueueNumber = response.getQueueNumber();
+            lastAddedQueueNumber = newQueueNumber;
             if (newQueueNumber > LocalStorage.currentMaxQueueNumber) {
                 LocalStorage.currentMaxQueueNumber = newQueueNumber;
             }
@@ -630,8 +633,10 @@ public class AddDialog extends JDialog {
         // Add listener to enable/disable spinner when checkbox is toggled
         specifyQueueNumberCheckBox.addActionListener(e -> {
             queueNumberSpinner.setEnabled(specifyQueueNumberCheckBox.isSelected());
-            queueNumberSpinner.setValue(LocalStorage.currentMaxQueueNumber + 1);
+            int ticket = ticketToEnter();
+            queueNumberSpinner.setValue(ticket > 0 ? ticket : LocalStorage.currentMaxQueueNumber + 1);
         });
+        suggestQueueNumber();
 
 
         // Add the main action button - spans full width and is more prominent
@@ -918,9 +923,7 @@ public class AddDialog extends JDialog {
             
             // Clear table selection
             patientTable.clearSelection();
-            specifyQueueNumberCheckBox.setSelected(false);
-            queueNumberSpinner.setEnabled(false);
-            queueNumberSpinner.setValue(LocalStorage.currentMaxQueueNumber + 1);
+            suggestQueueNumber();
             // Update button states
             saveButton.setEnabled(false);
             addPatientButton.setEnabled(true);
@@ -1271,6 +1274,19 @@ private void setupDebounceSearch() {
             // If the province isn't found, we can't get the wards, so clear the target.
             this.targetWard = null;
         }
+    }
+
+    /** The number of the paper ticket that was just called into this room, otherwise the server gives the next one. */
+    private void suggestQueueNumber() {
+        int ticket = ticketToEnter();
+        specifyQueueNumberCheckBox.setSelected(ticket > 0);
+        queueNumberSpinner.setValue(ticket > 0 ? ticket : LocalStorage.currentMaxQueueNumber + 1);
+        queueNumberSpinner.setEnabled(false); // until a patient is selected
+    }
+
+    private int ticketToEnter() {
+        int ticket = TvQueue.ticketToEnter();
+        return ticket == lastAddedQueueNumber ? 0 : ticket; // the queue may not have arrived yet
     }
 
     private void updateSaveButtonState() {

@@ -20,7 +20,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 **Front desk**
 - Register new patients or look up returning ones by name, phone or patient ID. Province and ward come from the built-in Vietnamese administrative-unit tables.
 - Each patient gets a queue number per shift (*Ca sáng* / *Ca chiều*), and the queue updates live on every connected client.
-- A **TV waiting-room screen** (*Màn hình chờ TV*) shows the queue and the status of each exam room (*Phòng 1 / Phòng 2*).
+- A **TV waiting-room screen** (*Màn hình TV*) shows the number called into each exam room (*Phòng 1 / 2 / 3*) and reads it out loud. It shows no patient details.
 
 **Exam room**
 - One check-up screen holds patient info, vitals (weight, height, heart rate, blood pressure) and the visit history.

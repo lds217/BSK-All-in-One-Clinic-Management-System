@@ -6,6 +6,7 @@ import BsK.client.ui.component.InfoPage.InfoDialog;
 import BsK.client.ui.component.SettingsPage.SettingsDialog;
 import BsK.client.ui.component.DataDialog.DataDialog;
 import BsK.client.ui.component.CheckUpPage.CheckUpPage;
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.common.Error;
 import BsK.common.packet.req.EmergencyRequest;
 import BsK.common.packet.req.LogoutRequest;
@@ -14,6 +15,7 @@ import BsK.common.packet.req.GetCounterRequest;
 import BsK.common.util.network.NetworkUtil;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
+import BsK.common.packet.res.CallPatientResponse;
 import BsK.common.packet.res.EmergencyResponse;
 import BsK.common.packet.res.ErrorResponse;
 import BsK.common.packet.res.SimpleMessageResponse;
@@ -71,12 +73,14 @@ public class NavBar extends JPanel {
         
         this.setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
         this.setBackground(new Color(240, 240, 240));
-        this.setBorder(BorderFactory.createEmptyBorder(5, 25, 5, 25));
+        boolean narrow = Toolkit.getDefaultToolkit().getScreenSize().width < 1530; // otherwise the last items do not fit
+        int margin = narrow ? 8 : 25;
+        this.setBorder(BorderFactory.createEmptyBorder(5, margin, 5, margin));
 
         // Left section with navigation items
         JPanel navItemsPanel = new JPanel();
         navItemsPanel.setBackground(this.getBackground());
-        navItemsPanel.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        navItemsPanel.setLayout(new FlowLayout(FlowLayout.LEFT, narrow ? 3 : 8, 0));
         navItemsPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
 
         // Center section with current page title
@@ -85,18 +89,20 @@ public class NavBar extends JPanel {
         titlePanel.setAlignmentY(Component.CENTER_ALIGNMENT);
 
         JLabel titleLabel = new JLabel(activePageTitle);
-        titleLabel.setFont(new Font("Arial", Font.BOLD, 24));
+        titleLabel.setFont(new Font("Arial", Font.BOLD, narrow ? 18 : 24));
         titleLabel.setForeground(new Color(60, 60, 60));
         titlePanel.add(titleLabel, new GridBagConstraints());
 
         // Right section with user info, counter, message button, and emergency button
-        JPanel userPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel userPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, narrow ? 3 : 10, 0));
         userPanel.setBackground(this.getBackground());
         userPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
 
         // NEW: Add counter spinner
         Component counterComponent = createCounterSpinner();
         userPanel.add(counterComponent);
+
+        userPanel.add(createTvButton());
 
         Component messageButton = createMessageButton();
         userPanel.add(messageButton);
@@ -161,7 +167,7 @@ public class NavBar extends JPanel {
                     BorderFactory.createEmptyBorder(5, 2, 5, 2)
             ));
             itemPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            itemPanel.setPreferredSize(new Dimension(82, 55));
+            itemPanel.setPreferredSize(new Dimension(narrow ? 80 : 82, 55));
 
             final JLabel label = new JLabel(itemText);
             label.setForeground(defaultTextColor);
@@ -291,7 +297,9 @@ public class NavBar extends JPanel {
         }
 
         String version = getClientVersion();
-        if (!"N/A".equals(version)) {
+        if (narrow) {
+            welcomeLabel.setToolTipText("Phiên bản: " + version); // the logout menu needs the space more
+        } else if (!"N/A".equals(version)) {
             JLabel versionLabel = new JLabel("Phiên bản: " + version);
             versionLabel.setFont(new Font("Arial", Font.PLAIN, 10));
             versionLabel.setForeground(new Color(120, 120, 120));
@@ -575,6 +583,7 @@ public class NavBar extends JPanel {
                 return;
             }
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new LogoutRequest());
+            TvQueue.close();
             LocalStorage.username = null;
             LocalStorage.userId = -1;
             LocalStorage.role = null;
@@ -596,6 +605,36 @@ public class NavBar extends JPanel {
         item.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
         item.addActionListener(action);
         return item;
+    }
+
+    /** Calls ticket numbers and switches the TV on. Shows on every page which number is in which room. */
+    private Component createTvButton() {
+        Color color = new Color(63, 81, 181);
+        RoundedPanel button = new RoundedPanel(15, color, true);
+        button.setLayout(new GridLayout(2, 1));
+        button.setPreferredSize(new Dimension(130, 55));
+        button.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+        JLabel title = new JLabel("Màn hình TV", Assets.icon("tv.png", 18), SwingConstants.CENTER);
+        title.setFont(new Font("Arial", Font.BOLD, 12));
+        JLabel rooms = new JLabel("", SwingConstants.CENTER);
+        rooms.setFont(new Font("Arial", Font.BOLD, 12));
+        for (JLabel label : new JLabel[]{title, rooms}) {
+            label.setForeground(Color.WHITE);
+            button.add(label);
+        }
+        ClientHandler.addResponseListener(CallPatientResponse.class,
+                call -> SwingUtilities.invokeLater(() -> rooms.setText(TvQueue.summary())));
+        rooms.setText(TvQueue.summary());
+
+        button.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                TvQueue.showControls(mainFrame);
+            }
+        });
+        return button;
     }
 
     private Component createMessageButton() {

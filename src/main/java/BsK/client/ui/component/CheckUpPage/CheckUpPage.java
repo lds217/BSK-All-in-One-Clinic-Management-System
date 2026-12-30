@@ -17,7 +17,7 @@ import BsK.client.ui.component.CheckUpPage.PrintDialog.UltrasoundResult;
 import BsK.client.ui.component.common.DateLabelFormatter;
 import BsK.client.ui.component.common.NavBar;
 import BsK.client.ui.component.common.RoundedPanel;
-import BsK.client.ui.component.QueueViewPage.QueueViewPage;
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.common.entity.DoctorItem;
 import BsK.common.entity.Patient;
 import BsK.common.entity.Status;
@@ -193,14 +193,11 @@ public class CheckUpPage extends JPanel {
         }
     }
 
-    private JPanel room1StatusPanel;
-    private JLabel room1StatusLabel;
-    private JPanel room2StatusPanel;
-    private JLabel room2StatusLabel;
+    private final JPanel[] roomStatusPanels = new JPanel[TvQueue.ROOMS];
+    private final JLabel[] roomStatusLabels = new JLabel[TvQueue.ROOMS];
 
     private MainFrame mainFrame;
     private List<Patient> patientQueue = new ArrayList<>();
-    private String[][] rawQueueForTv = new String[][]{};
     private String[][] history;
     private DefaultTableModel historyModel;
     private JTable historyTable;
@@ -216,7 +213,7 @@ public class CheckUpPage extends JPanel {
     private final ResponseListener<SyncCheckupImagesResponse> syncImagesResponseListener = this::handleSyncImagesResponse;
     private final ResponseListener<DeleteCheckupImageResponse> deleteImageResponseListener = this::handleDeleteImageResponse;
     private final ResponseListener<SaveCheckupRes> saveCheckupResponseListener = this::handleSaveCheckupResponse;
-    private JTextField checkupIdField, customerLastNameField, customerFirstNameField,customerAddressField, customerPhoneField, customerIdField, customerCccdDdcnField;
+    private JTextField checkupIdField, queueNumberField, customerLastNameField, customerFirstNameField,customerAddressField, customerPhoneField, customerIdField, customerCccdDdcnField;
     private JTextArea suggestionField, diagnosisField, conclusionField; // Changed symptomsField to suggestionField
     private JTextPane notesField;
     private UndoManager notesUndoManager;
@@ -273,7 +270,6 @@ public class CheckUpPage extends JPanel {
     private JLabel imageCountValueLabel;
     private JLabel genderValueLabel;
 
-    private QueueViewPage tvQueueFrame;
     private QueueManagementPage queueManagementPage; // The new queue window
 
     // New UI components for prescription display
@@ -627,10 +623,24 @@ public class CheckUpPage extends JPanel {
         patientInfoInnerPanel.add(idLabel, gbcPatient);
 
         gbcPatient.gridx = 1; gbcPatient.weightx = 0.4;
-        checkupIdField = new JTextField(15);
+        checkupIdField = new JTextField(8);
         checkupIdField.setFont(fieldFont);
         checkupIdField.setEditable(false);
-        patientInfoInnerPanel.add(checkupIdField, gbcPatient);
+        queueNumberField = new JTextField(4); // to compare with the number called into the room
+        queueNumberField.setFont(fieldFont);
+        queueNumberField.setEditable(false);
+        queueNumberField.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel queueNumberLabel = new JLabel("STT");
+        queueNumberLabel.setFont(labelFont);
+        JPanel queueNumberPanel = new JPanel(new BorderLayout(8, 0));
+        queueNumberPanel.setOpaque(false);
+        queueNumberPanel.add(queueNumberLabel, BorderLayout.WEST);
+        queueNumberPanel.add(queueNumberField, BorderLayout.CENTER);
+        JPanel visitPanel = new JPanel(new BorderLayout(12, 0));
+        visitPanel.setOpaque(false);
+        visitPanel.add(checkupIdField, BorderLayout.CENTER);
+        visitPanel.add(queueNumberPanel, BorderLayout.EAST);
+        patientInfoInnerPanel.add(visitPanel, gbcPatient);
 
         customerIdField = new JTextField(15);
         customerIdField.setFont(fieldFont);
@@ -1181,8 +1191,6 @@ public class CheckUpPage extends JPanel {
 
         setupShortcuts();
         
-        // NOTE: CallPatientResponse is already handled by callPatientResponseListener (handleCallPatientResponse method)
-        // which updates both tvQueueFrame and room status panels. No duplicate listener needed here.
     }
 
     /** Builds the "Điều khiển phòng khám" panel with room selection, call/free buttons and status panels. */
@@ -1210,9 +1218,13 @@ public class CheckUpPage extends JPanel {
 
         // Room Selection ComboBox
         gbcRoom.gridx = 1;
-        String[] roomOptions = {"Phòng 1", "Phòng 2"};
-        callRoomComboBox = new JComboBox<>(roomOptions);
+        callRoomComboBox = new JComboBox<>();
+        for (int room = 1; room <= TvQueue.ROOMS; room++) {
+            callRoomComboBox.addItem("Phòng " + room);
+        }
         callRoomComboBox.setFont(fieldFont);
+        callRoomComboBox.setSelectedIndex(TvQueue.ownRoom() - 1);
+        callRoomComboBox.addActionListener(e -> TvQueue.setOwnRoom(callRoomComboBox.getSelectedIndex() + 1));
         roomControlPanel.add(callRoomComboBox, gbcRoom);
 
         // Call Patient Button
@@ -1243,29 +1255,20 @@ public class CheckUpPage extends JPanel {
         gbcRoom.gridheight = 2; // Make panels span 2 rows vertically
         gbcRoom.fill = GridBagConstraints.BOTH; // Fill available space
 
-        // Room 1 Status Panel
-        gbcRoom.gridx = 3; gbcRoom.gridy = 0;
-        room1StatusPanel = new JPanel(new BorderLayout());
-        room1StatusPanel.setPreferredSize(new Dimension(110, 0)); // Set width, height is controlled by layout
-        room1StatusLabel = new JLabel("", SwingConstants.CENTER);
-        room1StatusLabel.putClientProperty("baseText", "PHÒNG 1"); // Store base text for reuse
-        styleRoomStatusPanel(room1StatusPanel, room1StatusLabel, Color.GREEN.darker(), "TRỐNG"); // Initial state
-        room1StatusPanel.add(room1StatusLabel, BorderLayout.CENTER);
-        roomControlPanel.add(room1StatusPanel, gbcRoom);
-
-        // Room 2 Status Panel
-        gbcRoom.gridx = 4; gbcRoom.gridy = 0;
-        room2StatusPanel = new JPanel(new BorderLayout());
-        room2StatusPanel.setPreferredSize(new Dimension(110, 0)); // Set width, height is controlled by layout
-        room2StatusLabel = new JLabel("", SwingConstants.CENTER);
-        room2StatusLabel.putClientProperty("baseText", "PHÒNG 2"); // Store base text for reuse
-        styleRoomStatusPanel(room2StatusPanel, room2StatusLabel, Color.GREEN.darker(), "TRỐNG"); // Initial state
-        room2StatusPanel.add(room2StatusLabel, BorderLayout.CENTER);
-        roomControlPanel.add(room2StatusPanel, gbcRoom);
+        for (int i = 0; i < TvQueue.ROOMS; i++) {
+            gbcRoom.gridx = 3 + i; gbcRoom.gridy = 0;
+            roomStatusPanels[i] = new JPanel(new BorderLayout());
+            roomStatusPanels[i].setPreferredSize(new Dimension(90, 0)); // Set width, height is controlled by layout
+            roomStatusLabels[i] = new JLabel("", SwingConstants.CENTER);
+            roomStatusLabels[i].putClientProperty("baseText", "PHÒNG " + (i + 1)); // Store base text for reuse
+            roomStatusPanels[i].add(roomStatusLabels[i], BorderLayout.CENTER);
+            roomControlPanel.add(roomStatusPanels[i], gbcRoom);
+        }
+        showRoomStatus();
         return roomControlPanel;
     }
 
-    /** Builds the top control bar (queue list / TV screen / add patient buttons). */
+    /** Builds the top control bar (queue list / add patient buttons). */
     private JPanel buildTopControlPanel(MainFrame mainFrame) {
         JPanel controlPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 5)); // Reduced vertical gap from 10 to 5
         controlPanel.setBorder(BorderFactory.createEmptyBorder(3, 5, 3, 5)); // Reduced top/bottom from 5 to 3
@@ -1286,22 +1289,6 @@ public class CheckUpPage extends JPanel {
             }
             queueManagementPage.setVisible(true);
             queueManagementPage.toFront();
-        });
-
-        JButton tvQueueButton = new JButton("Màn hình chờ TV");
-        tvQueueButton.setBackground(new Color(0, 150, 136));
-        tvQueueButton.setForeground(Color.WHITE);
-        tvQueueButton.setFocusPainted(false);
-        tvQueueButton.setBorder(BorderFactory.createEmptyBorder(8, 15, 8, 15)); // Reduced vertical padding from 10 to 8
-        tvQueueButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        tvQueueButton.addActionListener(e -> {
-            if (tvQueueFrame == null || !tvQueueFrame.isDisplayable()) {
-                tvQueueFrame = new QueueViewPage();
-            } else {
-                tvQueueFrame.toFront(); 
-            }
-            tvQueueFrame.updateQueueData(this.rawQueueForTv); 
-            tvQueueFrame.setVisible(true);
         });
 
         addPatientButton = new JButton("<html>THÊM BN <font color='red'><b>(F2)</b></font></html>");
@@ -1339,7 +1326,6 @@ public class CheckUpPage extends JPanel {
         });
 
         controlPanel.add(openQueueButton);
-        controlPanel.add(tvQueueButton);
         controlPanel.add(addPatientButton);
         return controlPanel;
     }
@@ -2305,6 +2291,7 @@ public class CheckUpPage extends JPanel {
 
         // Set checkupId field
         checkupIdField.setText(selectedPatient.getCheckupId());
+        queueNumberField.setText(twoDigits(selectedPatient.getQueueNumber()));
 
         // == Supersonic View Reset & Setup ==
         if (imageRefreshTimer != null && imageRefreshTimer.isRunning()) {
@@ -2688,18 +2675,14 @@ public class CheckUpPage extends JPanel {
             return; // updates of both shifts are sent to every station
         }
         log.info("Received checkup update queue");
-        this.rawQueueForTv = response.getQueue(); 
         this.patientQueue.clear();
-        if (this.rawQueueForTv != null) {
-            for (String[] patientData : this.rawQueueForTv) {
+        if (response.getQueue() != null) {
+            for (String[] patientData : response.getQueue()) {
                 this.patientQueue.add(new Patient(patientData));
             }
         }
         if (queueManagementPage != null) {
             queueManagementPage.updateQueueTable();
-        }
-        if (tvQueueFrame != null && tvQueueFrame.isVisible()) {
-            tvQueueFrame.updateQueueData(this.rawQueueForTv);
         }
         });
     }
@@ -2707,76 +2690,43 @@ public class CheckUpPage extends JPanel {
     private void handleGetCheckUpQueueResponse(GetCheckUpQueueResponse response) {
         SwingUtilities.invokeLater(() -> {
         log.info("Received checkup queue");
-        this.rawQueueForTv = response.getQueue(); 
         this.patientQueue.clear();
-        if (this.rawQueueForTv != null) {
-            for (String[] patientData : this.rawQueueForTv) {
+        if (response.getQueue() != null) {
+            for (String[] patientData : response.getQueue()) {
                 this.patientQueue.add(new Patient(patientData));
             }
         }
         if (queueManagementPage != null) {
             queueManagementPage.updateQueueTable();
         }
-        if (tvQueueFrame != null && tvQueueFrame.isVisible()) {
-            tvQueueFrame.updateQueueData(this.rawQueueForTv);
-        }
         });
     }
 
     private void handleCallPatientResponse(CallPatientResponse response) {
-        SwingUtilities.invokeLater(() -> {
-        log.info("Received call patient response: Room {}, Patient ID {}, Queue Number {}, Status {}", 
-               response.getRoomId(), response.getPatientId(), response.getQueueNumber(), response.getStatus());
-        if (tvQueueFrame != null && tvQueueFrame.isVisible()) {
-            if (response.getStatus() == Status.PROCESSING) {
-                String patientIdToFind = String.valueOf(response.getPatientId());
-                String queueNumber = response.getQueueNumber();
-                String patientDisplayInfo = queueNumber; // Use queue number instead of patient ID
+        log.info("Received call patient response: Room {}, Patient ID {}, Queue Number {}, Status {}",
+                response.getRoomId(), response.getPatientId(), response.getQueueNumber(), response.getStatus());
+        SwingUtilities.invokeLater(this::showRoomStatus);
+    }
 
-                if (this.patientQueue != null) {
-                    for (Patient patient : this.patientQueue) {
-                        if (patient != null && patientIdToFind.equals(patient.getCheckupId())) {
-                            String ho = patient.getCustomerLastName(); String ten = patient.getCustomerFirstName();
-                            String customerDob = patient.getCustomerDob(); String namSinh = "N/A";
-                            if (customerDob != null && !customerDob.isEmpty()) {
-                                // Extract year from DOB for display
-                                int year = DateUtils.extractYearFromTimestamp(customerDob);
-                                if (year != -1) {
-                                    namSinh = String.valueOf(year);
-                                } else {
-                                    // Try to parse as date string and extract year
-                                    Date dobDate = DateUtils.convertToDate(customerDob);
-                                    if (dobDate != null) {
-                                        // Use Vietnam timezone (UTC+7) for consistent date display
-                                        Calendar calendar = Calendar.getInstance(DateUtils.VIETNAM_TIMEZONE);
-                                        calendar.setTime(dobDate);
-                                        namSinh = String.valueOf(calendar.get(Calendar.YEAR));
-                                    }
-                                }
-                            }
-                            patientDisplayInfo = ho + " " + ten + " (" + namSinh + ")";
-                            break; 
-                        }
-                    }
-                }
-                tvQueueFrame.updateSpecificRoomStatus(response.getRoomId(), String.valueOf(response.getPatientId()), queueNumber, patientDisplayInfo, response.getStatus());
-            } else if (response.getStatus() == Status.EMPTY) {
-                tvQueueFrame.markRoomAsFree(response.getRoomId());
-            }
-        }
-        });
+    /** As the rooms show it. The data window sends "5" where the queue sends "05". */
+    private static String twoDigits(String queueNumber) {
+        return queueNumber != null && queueNumber.length() == 1 ? "0" + queueNumber : queueNumber;
+    }
 
-        if (response.getRoomId() == 1 && response.getStatus() == Status.PROCESSING) {
-            styleRoomStatusPanel(room1StatusPanel, room1StatusLabel, Color.RED.darker(), "STT: " + response.getQueueNumber());
-        } else if (response.getRoomId() == 2 && response.getStatus() == Status.PROCESSING) {
-            styleRoomStatusPanel(room2StatusPanel, room2StatusLabel, Color.RED.darker(), "STT: " + response.getQueueNumber());
-        } else if (response.getRoomId() == 1 && response.getStatus() == Status.EMPTY) {
-            styleRoomStatusPanel(room1StatusPanel, room1StatusLabel, Color.GREEN.darker(), "TRỐNG");
-        } else if (response.getRoomId() == 2 && response.getStatus() == Status.EMPTY) {
-            styleRoomStatusPanel(room2StatusPanel, room2StatusLabel, Color.GREEN.darker(), "TRỐNG");
+    private void showRoomStatus() {
+        for (int i = 0; i < TvQueue.ROOMS; i++) {
+            showRoomStatus(i + 1, roomStatusPanels[i], roomStatusLabels[i]);
         }
     }
 
+    private void showRoomStatus(int room, JPanel panel, JLabel label) {
+        CallPatientResponse call = TvQueue.inRoom(room);
+        if (call == null) {
+            styleRoomStatusPanel(panel, label, Color.GREEN.darker(), "TRỐNG");
+        } else {
+            styleRoomStatusPanel(panel, label, Color.RED.darker(), "STT: " + call.getQueueNumber());
+        }
+    }
 
     private void handleFreeRoom() {
         int selectedRoomIndex = callRoomComboBox.getSelectedIndex();
@@ -5538,6 +5488,7 @@ public class CheckUpPage extends JPanel {
             
             // Reset all fields to default values
             checkupIdField.setText("");
+            queueNumberField.setText("");
             customerLastNameField.setText("");
             customerFirstNameField.setText("");
             customerAddressField.setText("");

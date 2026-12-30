@@ -642,7 +642,7 @@
 	</pageHeader>
 	<summary height="90" splitType="Stretch">
 		<element kind="staticText" uuid="4884d0d3-eb98-4fd9-865c-a0d39f14ddce" x="279" y="10" width="70" height="15" fontName="Times New Roman" fontSize="10.0" bold="true" hTextAlign="Center">
-			<text><![CDATA[Bác sĩ chỉ định:]]></text>
+			<text><![CDATA[Bác sĩ chỉ định:]]></text> 
 		</element>
 		<element kind="textField" uuid="7430fd89-6565-41e6-a25a-619a9ab8f788" x="243" y="72" width="136" height="15" fontName="Times New Roman" fontSize="12.0" bold="true" hTextAlign="Center">
 			<expression><![CDATA[$P{doctorName}]]></expression>

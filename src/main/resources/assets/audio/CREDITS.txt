@@ -1,0 +1,3 @@
+Voice: generated with Piper, voice vi_VN-vais1000-medium, trained on the VAIS-1000 Vietnamese Speech Synthesis Corpus
+https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus
+License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/

@@ -12,4 +12,10 @@ public class CallPatientResponse implements Packet {
     int roomId;
     String queueNumber;
     Status status;
+    /** An earlier call, sent to a station that has just logged in: it is shown, but not announced again. */
+    boolean resent;
+
+    public CallPatientResponse(int patientId, int roomId, String queueNumber, Status status) {
+        this(patientId, roomId, queueNumber, status, false);
+    }
 }

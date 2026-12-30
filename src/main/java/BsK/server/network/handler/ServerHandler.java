@@ -7,6 +7,7 @@ import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
 import BsK.common.Error;
 import BsK.common.Protocol;
+import BsK.common.util.RoomCalls;
 import BsK.common.entity.Status;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
@@ -80,6 +81,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         return thread;
       });
 
+  /** Changed and sent on the broadcast thread only, so all stations see the calls in the same order. */
+  private static final RoomCalls ROOM_CALLS = new RoomCalls();
+
   /** The same check-in sent again from one station within this time is a double click. */
   private static final long DOUBLE_CLICK_NANOS = java.time.Duration.ofSeconds(3).toNanos();
 
@@ -124,6 +128,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Send response to client User {} authenticated, role {}, session {}", user.getUserId(), user.getRole(), user.getSessionId());
         // Update client connection info
         SessionManager.updateUserRole(ctx.channel().id().asLongText(), user.getRole().toString(), user.getUserId());
+        broadcastInOrder(() -> ROOM_CALLS.replay().forEach(call -> UserUtil.sendPacket(user.getSessionId(), call)));
       } else {
         log.info("User {} failed to authenticate", user.getUserId());
         UserUtil.sendPacket(user.getSessionId(), new ErrorResponse(Error.INVALID_CREDENTIALS));
@@ -809,12 +814,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 
       if (packet instanceof CallPatientRequest callPatientRequest) {
         log.debug("Received CallPatientRequest to call patient checkup_id: {}", callPatientRequest.getPatientId());
-        int checkupId = callPatientRequest.getPatientId(); // This is the checkup_id
-        int roomId = callPatientRequest.getRoomId();
-        Status status = callPatientRequest.getStatus();
-        String queueNumber = callPatientRequest.getQueueNumber();
         // send to all clients with the queue number included
-        UserUtil.broadcastToAuthenticated(new CallPatientResponse(checkupId, roomId, queueNumber, status));
+        broadcastInOrder(() -> UserUtil.broadcastToAuthenticated(ROOM_CALLS.accept(callPatientRequest)));
       }
 
       if (packet instanceof SaveCheckupRequest saveCheckupRequest) {
