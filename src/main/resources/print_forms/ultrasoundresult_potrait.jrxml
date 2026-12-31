@@ -140,7 +140,7 @@
 					<expression><![CDATA[$P{clinicName}]]></expression>
 				</element>
 				<element kind="textField" uuid="4b29a6e4-9aed-4c75-9f68-32b335661ef7" x="1" y="28" width="398" height="12" textAdjust="ScaleFont" fontName="Times New Roman" fontSize="10.0" hTextAlign="Center">
-					<expression><![CDATA[($P{clinicAddress} == null || $P{clinicAddress}.trim().isEmpty() ? "" : "Địa chỉ: " + $P{clinicAddress}.trim()) + ($P{clinicAddress} == null || $P{clinicAddress}.trim().isEmpty() || $P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : " - ") + ($P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : "SĐT: " + $P{clinicPhone}.trim())]]></expression>
+					<expression><![CDATA[$P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : "SĐT: " + $P{clinicPhone}.trim()]]></expression>
 				</element>
 				<element kind="image" uuid="69654713-8c32-44f0-9d34-a2a7b9b2bb8d" x="401" y="0" width="80" height="34">
 					<expression><![CDATA[$P{barcodeNumber}]]></expression>

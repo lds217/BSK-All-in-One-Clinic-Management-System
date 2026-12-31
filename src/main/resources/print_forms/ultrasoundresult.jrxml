@@ -123,7 +123,7 @@
 					<expression><![CDATA[$P{clinicName}]]></expression>
 				</element>
 				<element kind="textField" uuid="9af67304-0420-4f1a-b77e-b905c0a515af" x="2" y="29" width="287" height="11" textAdjust="ScaleFont" fontName="Times New Roman" fontSize="9.0" hTextAlign="Center">
-					<expression><![CDATA[($P{clinicAddress} == null || $P{clinicAddress}.trim().isEmpty() ? "" : "Địa chỉ: " + $P{clinicAddress}.trim()) + ($P{clinicAddress} == null || $P{clinicAddress}.trim().isEmpty() || $P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : " - ") + ($P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : "SĐT: " + $P{clinicPhone}.trim())]]></expression>
+					<expression><![CDATA[$P{clinicPhone} == null || $P{clinicPhone}.trim().isEmpty() ? "" : "SĐT: " + $P{clinicPhone}.trim()]]></expression>
 				</element>
 				<element kind="staticText" uuid="e10c2027-47c3-414a-8253-3c32a029cc47" x="283" y="74" width="59" height="15" fontName="Times New Roman" fontSize="12.0" bold="true" hTextAlign="Left">
 					<text><![CDATA[Mã BN:]]></text>
