@@ -12,15 +12,21 @@
     Clinic PCs read https://github.com/<Repo>/releases/latest/download/bsk-manifest.json, so the
     release must be published as the latest release (not a draft or pre-release).
 
+    Without -Version it asks for the version and the notes: that is what make_release.bat does.
+
+.PARAMETER Open
+    Afterwards, open the folder with the files and the page of the release on GitHub.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 -Version 1.6.0 -Notes "Mã hoá kết nối"
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [string]$Notes = '',
     [string]$Repo = 'lds217/BSK-All-in-One-Clinic-Management-System',
     [switch]$SkipBuild,
-    [switch]$SkipUrlCheck
+    [switch]$SkipUrlCheck,
+    [switch]$Open
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,8 +37,42 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
 $ReleaseDir = Join-Path $ProjectRoot 'target\release'
 $ManifestName = 'bsk-manifest.json'
+$ReleasesUrl = "https://github.com/$Repo/releases"
+
+if (-not $Version) {
+    $latest = $null
+    try {
+        $response = Invoke-WebRequest -Uri "$ReleasesUrl/latest/download/$ManifestName" -UseBasicParsing -TimeoutSec 20
+        $text = if ($response.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($response.Content) } else { [string]$response.Content }
+        $latest = ($text.TrimStart([char]0xFEFF) | ConvertFrom-Json).version
+        Write-Host "The clinic now gets version $latest." -ForegroundColor Cyan
+    } catch {
+        Write-Host 'Could not read the latest version on GitHub.' -ForegroundColor Yellow
+    }
+    while ($true) {
+        $entered = "$(Read-Host 'New version, for example 2.0.1')".Trim()
+        if ($entered -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Host 'Three numbers with dots are needed, like 2.0.1.' -ForegroundColor Yellow
+        } elseif ($latest -and [version]$entered -le [version]$latest) {
+            Write-Host "It must be higher than $latest, or the PCs do not see it as new." -ForegroundColor Yellow
+        } else { break }
+    }
+    $Version = $entered
+    $Notes = "$(Read-Host 'What changed')".Trim()
+}
+
+# Maven from the PATH, otherwise the one that comes with IntelliJ IDEA.
+if (-not (Get-Command mvn -ErrorAction SilentlyContinue)) {
+    $bundled = Get-ChildItem -Path "$env:ProgramFiles\JetBrains\*\plugins\maven\lib\maven3\bin\mvn.cmd" -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if (-not $bundled) { throw 'Maven was not found. Install Maven or IntelliJ IDEA.' }
+    $env:Path = "$($bundled.DirectoryName);$env:Path"
+}
 
 if (-not $SkipBuild) {
+    # The build replaces target\, which a program started from VS Code or IntelliJ is using.
+    $running = @(Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'BsK\.(server\.Server|client\.Client)' })
+    if ($running.Count -gt 0) { throw 'BSK is running from VS Code or IntelliJ. Close it, then try again.' }
     Write-Host 'Building (mvn clean package)...' -ForegroundColor Cyan
     & mvn -q clean package
     if ($LASTEXITCODE -ne 0) { throw 'Maven build failed.' }
@@ -98,17 +138,28 @@ $manifest = [ordered]@{
 $manifestPath = Join-Path $ReleaseDir $ManifestName
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4))   # UTF-8 without BOM
 
-$upload = @($files | Where-Object { $_.path -notlike 'lib/*' } | ForEach-Object { $_.path }) + $ManifestName
+$upload = @($files | Where-Object { $_.path -notlike 'lib/*' } | ForEach-Object { $_.path }) + $ManifestName + @('start_client.bat', 'start_server.bat')
 $libMb = [math]::Round((($files | Where-Object { $_.path -like 'lib/*' } | Measure-Object -Property size -Sum).Sum) / 1MB, 1)
+
+# A release with this tag can already exist, for example with the wrong files.
+$exists = $false
+try { $exists = (Invoke-WebRequest -Uri "$ReleasesUrl/tag/v$Version" -Method Head -UseBasicParsing -TimeoutSec 20).StatusCode -eq 200 } catch { }
+$page = if ($exists) { "$ReleasesUrl/edit/v$Version" } else { "$ReleasesUrl/new?tag=v$Version&target=main&title=v$Version" }
+
 Write-Host ''
 Write-Host "Release $Version is ready in target\release" -ForegroundColor Green
 Write-Host "  $($files.Count) files; $libMb MB of dependencies come from Maven Central."
 Write-Host ''
-Write-Host "Create the GitHub release with tag v$Version (published as Latest, not a pre-release) and upload:" -ForegroundColor Yellow
-$upload | ForEach-Object { Write-Host "  target\release\$_" }
+if ($exists) {
+    Write-Host "v$Version is already on GitHub. Open it, delete its old files and upload these instead:" -ForegroundColor Yellow
+} else {
+    Write-Host "Upload these files to the new release v$Version on GitHub:" -ForegroundColor Yellow
+}
+$upload | ForEach-Object { Write-Host "  $_" }
 Write-Host ''
-Write-Host 'Optional, only to move PCs from the old updater: also upload' -ForegroundColor Yellow
-Write-Host '  target\release\start_client.bat, start_server.bat'
-Write-Host ''
-Write-Host 'With the GitHub CLI:' -ForegroundColor Yellow
-Write-Host ("  gh release create v{0} --title v{0} --notes `"{1}`" {2}" -f $Version, $Notes, (($upload | ForEach-Object { "target/release/$_" }) -join ' '))
+Write-Host 'Then tick "Set as the latest release" and publish. The clinic gets it the next time BSK is opened.' -ForegroundColor Yellow
+Write-Host "  $page"
+if ($Open) {
+    Start-Process explorer.exe -ArgumentList "`"$ReleaseDir`""
+    Start-Process $page
+}

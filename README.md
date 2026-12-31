@@ -203,11 +203,13 @@ The program always starts, even if updating is not possible: with no internet, a
 
 ### Publishing a release
 
+Double-click `make_release.bat`. It asks for the version and what changed, builds, and opens the files and the GitHub page. The same from a terminal:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 -Version 1.6.0 -Notes "What changed"
 ```
 
-This builds `target/release`, writes `bsk-manifest.json` and checks that every dependency can be downloaded from Maven Central. Then create a GitHub release with tag `v1.6.0`, published as **Latest** (not a draft or pre-release), and upload the five files the script lists: `bsk.jar`, `client.jar`, `server.jar`, `bsk_update.ps1` and `bsk-manifest.json`. PCs pick it up the next time the program is started. The script also runs on macOS with PowerShell 7 (`pwsh`).
+This builds `target/release`, writes `bsk-manifest.json` and checks that every dependency can be downloaded from Maven Central. Then create a GitHub release with tag `v1.6.0`, published as **Latest** (not a draft or pre-release), and upload the seven files the script lists: `bsk.jar`, `client.jar`, `server.jar`, `bsk_update.ps1`, `bsk-manifest.json`, `start_client.bat` and `start_server.bat`. The version comes from `bsk-manifest.json`, not from the tag, so build again for every new version. PCs pick it up the next time the program is started. The script also runs on macOS with PowerShell 7 (`pwsh`).
 
 Update the server PC first, then the clients. When a packet change would break a client or server that does not have it, raise `Protocol.VERSION` (`src/main/java/BsK/common/Protocol.java`): mismatched clients are then told to update instead of failing in the middle of a visit.
 
