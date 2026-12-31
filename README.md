@@ -27,7 +27,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 - Rich-text exam notes with **report templates** (*mẫu*): general, gynecology, pregnancy trimesters, NT, 4D, thyroid, breast, and more. You can add your own templates from the app.
 - **Imaging:** take photos or record video from a webcam or capture card (JavaCV/OpenCV/FFmpeg). The app also scans the ultrasound machine's export folder (`ANH SIEU AM`) and picks up new images automatically.
 - Prescriptions (*Đơn thuốc*) with morning/noon/evening dosing, plus billable services (*Dịch vụ*). Totals are calculated as you go.
-- *Gọi bệnh nhân* calls a patient into a room and updates the TV screen.
+- *Gọi BN* calls the open patient into the room of this PC and updates the TV screen. The arrow beside it chooses the room.
 - Follow-up dates (*Tái khám*), with a recheck list on the dashboard.
 
 **Printing**

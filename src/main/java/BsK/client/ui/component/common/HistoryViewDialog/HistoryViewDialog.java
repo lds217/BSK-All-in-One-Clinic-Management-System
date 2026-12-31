@@ -59,7 +59,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class HistoryViewDialog extends JDialog {
 
-    private static final Color HIGHLIGHT = new Color(239, 246, 255);
+    private static final Color HIGHLIGHT = new Color(219, 234, 254);
     private static final Color SCREEN = new Color(17, 24, 39); // behind an ultrasound image
     private static final double IMAGE_SHARE = 0.38; // of the width; the findings need more
     private static final int ANSWER_MILLIS = 15_000;
@@ -379,15 +379,15 @@ public class HistoryViewDialog extends JDialog {
 
     private JPanel createFindingsPanel(String conclusion, String notes, String diagnosis, String suggestion) {
         JTextArea conclusionText = textArea(conclusion.isEmpty() ? "Không có kết luận" : conclusion);
-        conclusionText.setFont(Theme.font(Font.BOLD, 16));
+        conclusionText.setFont(Theme.font(Font.BOLD, 18));
         conclusionText.setForeground(conclusion.isEmpty() ? Theme.MUTED : Theme.INK);
         conclusionText.setBorder(null);
         conclusionText.setOpaque(false);
         JPanel strip = new JPanel(new BorderLayout(0, 2)); // nearly every visit has one, so it is always visible
         strip.setBackground(HIGHLIGHT);
-        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 4, 0, 0, Theme.ACCENT),
+        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 6, 0, 0, Theme.ACCENT),
                 BorderFactory.createEmptyBorder(8, 12, 8, 12)));
-        strip.add(Theme.label("Kết luận", Font.PLAIN, 14, Theme.MUTED), BorderLayout.NORTH);
+        strip.add(Theme.label("KẾT LUẬN", Font.BOLD, 18, Theme.ACCENT), BorderLayout.NORTH);
         strip.add(conclusionText, BorderLayout.CENTER);
 
         JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT); // always in one row

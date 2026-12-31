@@ -41,8 +41,6 @@ import org.jdatepicker.impl.JDatePickerImpl;
 import org.jdatepicker.impl.UtilDateModel;
 
 import javax.swing.*;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
@@ -222,13 +220,11 @@ public class CheckUpPage extends JPanel {
     private static final int NAME_SIZE = Theme.isNarrowScreen() ? 16 : 18;
     private static final Font FIELD_FONT = Theme.font(Font.BOLD, Theme.isNarrowScreen() ? 16 : 17);
     private static final Dimension FIELD_SIZE = Theme.fieldSize(150); // the least; most fields get more
-    private static final int ROW_SPACE = Theme.isLowScreen() ? 3 : 5; // above and below each row of fields
+    private static final int ROW_SPACE = Theme.isLowScreen() ? 4 : 7; // above and below each row of fields
     private static final int SPACE = Theme.isLowScreen() ? 8 : 12; // between the parts of the page
     private static final Color WARNING = new Color(180, 83, 9);
     private static final String[] HISTORY_COLUMNS = {"Ngày khám", "Loại khám", "Kết luận", "Cao (cm)", "Nặng (kg)", "Nhịp tim", "Huyết áp"};
 
-    private final JPanel[] roomStatusPanels = new JPanel[TvQueue.ROOMS];
-    private final JLabel[] roomStatusLabels = new JLabel[TvQueue.ROOMS];
 
     private MainFrame mainFrame;
     private List<Patient> patientQueue = new ArrayList<>();
@@ -239,7 +235,6 @@ public class CheckUpPage extends JPanel {
     private final ResponseListener<GetCheckUpQueueResponse> checkUpQueueListener = this::handleGetCheckUpQueueResponse;
     private final ResponseListener<GetPatientHistoryResponse> patientHistoryListener = this::handleGetPatientHistoryResponse;
     private final ResponseListener<GetWardResponse> wardResponseListener = this::handleGetWardResponse;
-    private final ResponseListener<CallPatientResponse> callPatientResponseListener = this::handleCallPatientResponse;
     private final ResponseListener<GetOrderInfoByCheckupRes> orderInfoByCheckupListener = this::handleGetOrderInfoByCheckupResponse;
     private final ResponseListener<GetAllTemplatesRes> getAllTemplatesListener = this::handleGetAllTemplatesResponse;
     private final ResponseListener<UploadCheckupImageResponse> uploadImageResponseListener = this::handleUploadImageResponse;
@@ -293,9 +288,8 @@ public class CheckUpPage extends JPanel {
     
     // Variables to store target ward and ward when loading patient address
     private String targetWard = null;
-    private JComboBox<String> callRoomComboBox;
     private JButton callPatientButton;
-    private final JLabel callingStatusLabel = Theme.label("", Font.BOLD, 16, Theme.INK);
+    private final JLabel callingStatusLabel = Theme.label("", Font.BOLD, Theme.isNarrowScreen() ? 14 : 16, Theme.INK);
     private final JPanel statusPanel = new RoundedPanel(10, Theme.PAGE);
     private List<Template> allTemplates;
     private JButton openQueueButton;
@@ -571,16 +565,18 @@ public class CheckUpPage extends JPanel {
         row.add(part, cell);
     }
 
-    /** The two halves of the visit. Whose visit it is can be seen on both. */
+    /** The two halves of the visit. */
     private JPanel buildVisitTabs(MainFrame mainFrame) {
         JPanel patientPanel = new JPanel(new BorderLayout(0, SPACE));
         patientPanel.add(buildPatientForm(), BorderLayout.NORTH);
         patientPanel.add(buildHistoryPanel(), BorderLayout.CENTER);
 
         JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.addTab("Thông tin bệnh nhân", Icons.of("user", 22, Theme.ACCENT), createTabContent(patientPanel));
-        tabbedPane.addTab("Thông tin khám bệnh", Icons.of("health-check", 22, Theme.ACCENT), createTabContent(buildCheckupPanel(mainFrame)));
-        tabbedPane.putClientProperty("JTabbedPane.trailingComponent", createPatientLabel());
+        tabbedPane.setFont(Theme.font(Font.BOLD, 14));
+        tabbedPane.putClientProperty("JTabbedPane.tabHeight", 32);
+        tabbedPane.putClientProperty("JTabbedPane.tabInsets", new Insets(2, 12, 2, 12));
+        tabbedPane.addTab("Thông tin bệnh nhân", Icons.of("user", 16, Theme.ACCENT), createTabContent(patientPanel));
+        tabbedPane.addTab("Thông tin khám bệnh", Icons.of("health-check", 16, Theme.ACCENT), createTabContent(buildCheckupPanel(mainFrame)));
 
         JPanel card = Theme.card(new JPanel(new BorderLayout()), null);
         card.add(tabbedPane, BorderLayout.CENTER);
@@ -595,40 +591,8 @@ public class CheckUpPage extends JPanel {
         return scrollPane;
     }
 
-    /** Number, name and year of birth as they are on the form, for the half that does not have these fields. */
-    private JLabel createPatientLabel() {
-        JLabel label = Theme.label("", Font.BOLD, NAME_SIZE, Theme.INK);
-        label.setHorizontalAlignment(SwingConstants.RIGHT);
-        label.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 6));
-        label.setPreferredSize(new Dimension(60, 0)); // it gets what the tabs leave
-        JTextField birthday = dobPicker.getJFormattedTextField();
-        DocumentListener update = new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                String date = birthday.getText();
-                label.setText(Stream.of(queueNumberField.getText().isEmpty() ? "" : "STT " + queueNumberField.getText(),
-                                (customerLastNameField.getText() + " " + customerFirstNameField.getText()).trim(),
-                                date.length() == 10 ? date.substring(6) : "")
-                        .filter(part -> !part.isEmpty()).collect(Collectors.joining("  ·  ")));
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                insertUpdate(e);
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-            }
-        };
-        for (JTextField field : new JTextField[] {queueNumberField, customerLastNameField, customerFirstNameField, birthday}) {
-            field.getDocument().addDocumentListener(update);
-        }
-        return label;
-    }
-
     private static JButton createDriveButton(String text, String toolTip) {
-        JButton button = Theme.icon(Theme.button(text, Theme.ACCENT), "google-drive", 20);
+        JButton button = Theme.icon(Theme.plainButton(text), "google-drive", 20);
         button.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         button.setToolTipText(toolTip);
         button.setEnabled(false); // until a patient is open
@@ -665,7 +629,7 @@ public class CheckUpPage extends JPanel {
         }));
     }
 
-    /** Builds the form with the patient's data and the control of the rooms. */
+    /** Builds the form with the patient's data. */
     private JPanel buildPatientForm() {
         JPanel form = Theme.transparent(new GridBagLayout());
 
@@ -751,13 +715,6 @@ public class CheckUpPage extends JPanel {
         wardComboBox.setEnabled(false);
         addField(form, 7, 0, 1, "Tỉnh/Thành phố", provinceComboBox);
         addField(form, 7, 2, 1, "Xã/Phường", wardComboBox);
-
-        cell.gridx = 0;
-        cell.gridy = 8;
-        cell.gridwidth = 4;
-        cell.weightx = 0;
-        cell.insets = new Insets(ROW_SPACE + 4, 0, 0, 0);
-        form.add(buildRoomControlPanel(), cell);
 
         provinceComboBox.addActionListener(e -> {
             String selectedProvince = (String) provinceComboBox.getSelectedItem();
@@ -972,64 +929,6 @@ public class CheckUpPage extends JPanel {
         return button;
     }
 
-    /** Builds the control of the rooms: choose one, call the patient into it or free it, and the state of each room. */
-    private JPanel buildRoomControlPanel() {
-        callRoomComboBox = new JComboBox<>();
-        for (int room = 1; room <= TvQueue.ROOMS; room++) {
-            callRoomComboBox.addItem("Phòng " + room);
-        }
-        callRoomComboBox.setFont(FIELD_FONT);
-        callRoomComboBox.setSelectedIndex(TvQueue.ownRoom() - 1);
-        callRoomComboBox.addActionListener(e -> TvQueue.setOwnRoom(callRoomComboBox.getSelectedIndex() + 1));
-
-        callPatientButton = createRoomButton("Gọi bệnh nhân", "volume-2", Theme.ACCENT);
-        callPatientButton.addActionListener(e -> handleCallPatient()); // Ensure this method updates the panels
-        JButton freeRoomButton = createRoomButton("Đánh dấu phòng trống", "check-circle", Theme.GREEN);
-        freeRoomButton.addActionListener(e -> handleFreeRoom()); // Ensure this method updates the panels
-
-        JPanel roomControlPanel = new RoundedPanel(12, Theme.FIELD_OFF);
-        roomControlPanel.setLayout(new GridBagLayout());
-        roomControlPanel.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 6));
-        GridBagConstraints cell = new GridBagConstraints();
-        cell.fill = GridBagConstraints.BOTH;
-        cell.insets = new Insets(4, 4, 4, 4);
-        cell.gridy = 0;
-        roomControlPanel.add(createFieldName("Phòng khám"), cell);
-        roomControlPanel.add(callRoomComboBox, cell);
-        cell.weightx = 1;
-        roomControlPanel.add(callPatientButton, cell);
-
-        cell.gridy = 1;
-        cell.gridwidth = 3; // as wide as the three above it
-        roomControlPanel.add(freeRoomButton, cell);
-
-        cell.gridy = 0;
-        cell.gridwidth = 1;
-        cell.gridheight = 2;
-        cell.weightx = 0.7;
-        for (int i = 0; i < TvQueue.ROOMS; i++) {
-            roomStatusLabels[i] = Theme.label("", Font.BOLD, 17, Theme.INK);
-            roomStatusLabels[i].setHorizontalAlignment(SwingConstants.CENTER);
-            roomStatusLabels[i].putClientProperty("baseText", "PHÒNG " + (i + 1)); // Store base text for reuse
-            roomStatusPanels[i] = new RoundedPanel(10, Theme.GREEN);
-            roomStatusPanels[i].setLayout(new BorderLayout());
-            roomStatusPanels[i].setPreferredSize(new Dimension(92, 0));
-            roomStatusPanels[i].add(roomStatusLabels[i], BorderLayout.CENTER);
-            cell.gridx = 3 + i;
-            roomControlPanel.add(roomStatusPanels[i], cell);
-        }
-        showRoomStatus();
-        return roomControlPanel;
-    }
-
-    private static JButton createRoomButton(String text, String icon, Color color) {
-        JButton button = Theme.icon(Theme.button(text, color), icon, 20);
-        button.setFont(FIELD_FONT);
-        button.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14));
-        button.setPreferredSize(Theme.fieldSize(button.getPreferredSize().width));
-        return button;
-    }
-
     /** Builds the top row: the waiting list, a new patient, and beside them what has just happened. */
     private JPanel buildTopPanel(MainFrame mainFrame) {
         openQueueButton = createTopButton("Danh sách chờ", "list", Theme.ORANGE, "F1");
@@ -1076,10 +975,11 @@ public class CheckUpPage extends JPanel {
         JPanel buttons = Theme.transparent(new BorderLayout(SPACE, 0));
         buttons.add(openQueueButton, BorderLayout.WEST);
         buttons.add(addPatientButton, BorderLayout.CENTER);
+        buttons.add(createCallButtons(), BorderLayout.EAST);
 
         callingStatusLabel.setHorizontalAlignment(SwingConstants.CENTER);
         statusPanel.setLayout(new BorderLayout());
-        statusPanel.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14));
+        statusPanel.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         statusPanel.add(callingStatusLabel, BorderLayout.CENTER);
         statusPanel.setVisible(false); // until there is something to tell
 
@@ -1087,6 +987,40 @@ public class CheckUpPage extends JPanel {
         topPanel.add(buttons, BorderLayout.WEST);
         topPanel.add(statusPanel, BorderLayout.CENTER);
         return topPanel;
+    }
+
+    /** Calls the open patient into the room of this station; the arrow beside it chooses the room. */
+    private JPanel createCallButtons() {
+        callPatientButton = createTopButton("Gọi BN", "volume-2", Theme.ACCENT, "");
+        callPatientButton.addActionListener(e -> handleCallPatient());
+        showOwnRoom();
+        JButton roomButton = createTopButton("", "chevron-down", Theme.ACCENT, null);
+        roomButton.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+        roomButton.setToolTipText("Chọn phòng của máy này");
+        roomButton.addActionListener(e -> {
+            JPopupMenu menu = new JPopupMenu();
+            for (int i = 1; i <= TvQueue.ROOMS; i++) {
+                int room = i;
+                JMenuItem item = new JCheckBoxMenuItem("Phòng " + room, room == TvQueue.ownRoom());
+                item.setFont(FIELD_FONT);
+                item.addActionListener(chosen -> {
+                    TvQueue.setOwnRoom(room);
+                    showOwnRoom();
+                });
+                menu.add(item);
+            }
+            menu.show(roomButton, 0, roomButton.getHeight() + 2);
+        });
+        JPanel buttons = Theme.transparent(new BorderLayout(3, 0));
+        buttons.add(callPatientButton, BorderLayout.CENTER);
+        buttons.add(roomButton, BorderLayout.EAST);
+        return buttons;
+    }
+
+    private void showOwnRoom() {
+        Theme.shortcut(callPatientButton, "P" + TvQueue.ownRoom());
+        callPatientButton.setToolTipText("Gọi bệnh nhân đang mở vào Phòng " + TvQueue.ownRoom());
+        callPatientButton.repaint();
     }
 
     private static JButton createTopButton(String text, String icon, Color color, String key) {
@@ -1100,6 +1034,7 @@ public class CheckUpPage extends JPanel {
     /** Tells in the top row what has just happened. */
     private void showStatus(String text, Color color) {
         callingStatusLabel.setText(text);
+        callingStatusLabel.setToolTipText(text); // a long one can be cut off
         callingStatusLabel.setForeground(RoundedButtonUI.shade(color, 0.25f));
         statusPanel.setBackground(Theme.tint(color));
         statusPanel.setVisible(true);
@@ -1112,7 +1047,6 @@ public class CheckUpPage extends JPanel {
         ClientHandler.addResponseListener(GetPatientHistoryResponse.class, patientHistoryListener);
         ClientHandler.addResponseListener(GetOrderInfoByCheckupRes.class, orderInfoByCheckupListener);
         ClientHandler.addResponseListener(GetWardResponse.class, wardResponseListener);
-        ClientHandler.addResponseListener(CallPatientResponse.class, callPatientResponseListener);
         ClientHandler.addResponseListener(GetAllTemplatesRes.class, getAllTemplatesListener);
         ClientHandler.addResponseListener(UploadCheckupImageResponse.class, uploadImageResponseListener);
         ClientHandler.addResponseListener(UploadCheckupPdfResponse.class, uploadPdfResponseListener);
@@ -2491,44 +2425,9 @@ public class CheckUpPage extends JPanel {
         });
     }
 
-    private void handleCallPatientResponse(CallPatientResponse response) {
-        log.info("Received call patient response: Room {}, Patient ID {}, Queue Number {}, Status {}",
-                response.getRoomId(), response.getPatientId(), response.getQueueNumber(), response.getStatus());
-        SwingUtilities.invokeLater(this::showRoomStatus);
-    }
-
     /** As the rooms show it. The data window sends "5" where the queue sends "05". */
     private static String twoDigits(String queueNumber) {
         return queueNumber != null && queueNumber.length() == 1 ? "0" + queueNumber : queueNumber;
-    }
-
-    private void showRoomStatus() {
-        for (int i = 0; i < TvQueue.ROOMS; i++) {
-            showRoomStatus(i + 1, roomStatusPanels[i], roomStatusLabels[i]);
-        }
-    }
-
-    private void showRoomStatus(int room, JPanel panel, JLabel label) {
-        CallPatientResponse call = TvQueue.inRoom(room);
-        if (call == null) {
-            styleRoomStatusPanel(panel, label, Theme.tint(Theme.GREEN), RoundedButtonUI.shade(Theme.GREEN, 0.25f), "TRỐNG");
-        } else {
-            styleRoomStatusPanel(panel, label, Theme.RED, Color.WHITE, "STT: " + call.getQueueNumber());
-        }
-    }
-
-    private void handleFreeRoom() {
-        int selectedRoomIndex = callRoomComboBox.getSelectedIndex();
-        if (selectedRoomIndex == -1) {
-            JOptionPane.showMessageDialog(this, "Vui lòng chọn một phòng để đánh dấu là trống.", "Chưa chọn phòng", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        String selectedRoomName = callRoomComboBox.getSelectedItem().toString();
-        int roomId = selectedRoomIndex + 1; 
-        showStatus(selectedRoomName + " hiện đang trống", Theme.GREEN);
-        JOptionPane.showMessageDialog(this, selectedRoomName + " đã được đánh dấu là trống.", "Cập nhật trạng thái phòng", JOptionPane.INFORMATION_MESSAGE);
-        log.info("Room {} marked as free", selectedRoomName);
-        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new CallPatientRequest(roomId, -1, "", Status.EMPTY));
     }
 
     private void handleCallPatient() {
@@ -2550,7 +2449,7 @@ public class CheckUpPage extends JPanel {
             return;
         }
 
-        int roomId = callRoomComboBox.getSelectedIndex() + 1;
+        int roomId = TvQueue.ownRoom();
         int patientId = Integer.parseInt(selectedCheckupId);
         
         // Get queue number from patient DTO and format it to 2 digits with leading zero
@@ -2561,7 +2460,7 @@ public class CheckUpPage extends JPanel {
         markAsSaved("status"); // set by the call, not a change the doctor could lose
         Status status = Status.PROCESSING;
 
-        showStatus("Đang gọi bệnh nhân " + selectedPatient.getCustomerFirstName() + " (STT: " + queueNumber + ") vào phòng " + roomId, Theme.ACCENT);
+        showStatus("Đang gọi STT " + twoDigits(queueNumber) + " vào Phòng " + roomId, Theme.ACCENT);
         
         CallPatientRequest request = new CallPatientRequest(roomId, patientId, queueNumber, status);
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
@@ -5535,24 +5434,4 @@ public class CheckUpPage extends JPanel {
     public void loadPatientByCheckupId(Patient patient) {
         handleRowSelection(-1, patient);
     }
-
-    /**
-     * Styles the room status panels with appropriate background color and text.
-     * @param panel The JPanel to style.
-     * @param label The JLabel inside the panel.
-     * @param bgColor The background color (e.g., red for busy, pale green for free).
-     * @param textColor The color of the text on it.
-     * @param statusText The text to display below the room name (e.g., "TRỐNG" or "STT: 123").
-     */
-    private void styleRoomStatusPanel(JPanel panel, JLabel label, Color bgColor, Color textColor, String statusText) {
-        // Retrieves the base room name (e.g., "PHÒNG 1") stored in the label's properties
-        String baseRoomText = (String) label.getClientProperty("baseText");
-
-        // Uses HTML to center text and create a line break
-        label.setText("<html><div style='text-align: center;'>" + baseRoomText + "<br>" + statusText + "</div></html>");
-        label.setForeground(textColor);
-        panel.setBackground(bgColor);
-    }
 }
-
-
