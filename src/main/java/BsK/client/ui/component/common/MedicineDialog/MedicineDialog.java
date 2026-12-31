@@ -37,6 +37,7 @@ public class MedicineDialog extends JDialog {
     private JSpinner quantitySpinner;
     private JComboBox<String> UnitComboBox;
     private JTextField priceField;
+    private String price = ""; // the plain number, because the field shows it with commas
     private JTextField totalField;
     private JSpinner morningSpinner, noonSpinner, eveningSpinner;
     private JTextArea noteField;
@@ -198,7 +199,8 @@ public class MedicineDialog extends JDialog {
                 return column == 2 || column == 4 || column == 5 || column == 6 || column == 9;
             }
         };
-        chosenMedicineTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 26, 34, 36, 35, 41, 64, 77, 150, 59, 90}, 1, 9);
+        chosenMedicineTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 26, 34, 36, 35, 41, 72, 82, 150, 59, 90}, 1, 9);
+        PrescriptionLayout.showAmounts(chosenMedicineTable, 7, 8);
         chosenMedicineTable.getColumnModel().getColumn(10).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
             protected void setValue(Object value) {
@@ -444,6 +446,7 @@ public class MedicineDialog extends JDialog {
         columnModel.getColumn(1).setPreferredWidth(56);  // ĐVT
         columnModel.getColumn(2).setPreferredWidth(86);  // Giá
         columnModel.getColumn(3).setPreferredWidth(82);  // Bổ sung
+        PrescriptionLayout.showAmounts(suggestionTable, 2);
     }
     
     private void handleMedicineTableRowSelection(int viewRow) {
@@ -492,7 +495,7 @@ public class MedicineDialog extends JDialog {
         medicineDescriptionField.setText(medicine.getDescription());
         routeField.setText(medicine.getRoute()); // --- ADDED ---
         UnitComboBox.setSelectedItem(medicine.getUnit());
-        priceField.setText(medicine.getSellingPrice());
+        showPrice(medicine.getSellingPrice());
 
         // Update the new checkbox
         chkIsSupplement.setSelected("1".equals(medicine.getSupplement()));
@@ -533,7 +536,7 @@ public class MedicineDialog extends JDialog {
         medicineDescriptionField.setText("");
         routeField.setText(""); // --- ADDED ---
         UnitComboBox.setSelectedIndex(0);
-        priceField.setText("");
+        showPrice("");
         totalField.setText("");
         chkIsSupplement.setSelected(false); // Reset the checkbox
         PrescriptionInput.set(quantitySpinner, 1);
@@ -543,6 +546,11 @@ public class MedicineDialog extends JDialog {
         noteField.setText("");
     }
 
+    private void showPrice(String newPrice) {
+        price = newPrice == null ? "" : newPrice;
+        priceField.setText(PrescriptionInput.amount(price));
+    }
+
     private void updateTotalField() {
         try {
             int quantity = (Integer) quantitySpinner.getValue();
@@ -550,14 +558,11 @@ public class MedicineDialog extends JDialog {
                 quantitySpinner.setValue(0);
                 quantity = 0;
             }
-            double price = priceField.getText().isEmpty() ? 0 : Double.parseDouble(priceField.getText());
-            double totalValue = quantity * price;
-
-            totalField.setText(String.format("%.0f", totalValue));
+            totalField.setText(PrescriptionInput.amount(PrescriptionInput.total(quantity, price)));
 
         } catch (NumberFormatException e) {
             totalField.setText("Giá trị không hợp lệ");
-            logger.error("Error parsing price for total calculation: " + priceField.getText(), e);
+            logger.error("Error parsing price for total calculation: " + price, e);
         }
     }
 

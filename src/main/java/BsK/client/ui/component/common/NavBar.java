@@ -42,7 +42,6 @@ public class NavBar extends JPanel {
     private static final Color STATISTICS = new Color(30, 107, 180);
     private static final Color CHECKUP = new Color(52, 125, 20);
     private static final Color SETTINGS = new Color(91, 37, 167);
-    private static final Color INFO = new Color(196, 27, 36);
     private static final int TILE_HEIGHT = 58;
 
     private final MainFrame mainFrame;
@@ -136,7 +135,7 @@ public class NavBar extends JPanel {
         }
         addPageTile(tiles, "Dữ liệu", "database", Theme.GOLD, activePageTitle, e -> showData());
         addPageTile(tiles, "Cài đặt", "settings", SETTINGS, activePageTitle, e -> new SettingsDialog(mainFrame).setVisible(true));
-        addPageTile(tiles, "Thông tin", "info", INFO, activePageTitle, e -> new InfoDialog().setVisible(true));
+        addPageTile(tiles, "Thông tin", "info", Theme.SLATE, activePageTitle, e -> new InfoDialog().setVisible(true));
         return tiles;
     }
 

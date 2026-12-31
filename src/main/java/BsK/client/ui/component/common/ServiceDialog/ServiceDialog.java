@@ -38,6 +38,7 @@ public class ServiceDialog extends JDialog {
     private JTextField serviceNameField;
     private JSpinner quantitySpinner;
     private JTextField priceField;
+    private String price = ""; // the plain number, because the field shows it with commas
     private JTextField totalField;
     private JTextArea noteField;
     private DefaultTableModel selectedTableModel;
@@ -170,7 +171,8 @@ public class ServiceDialog extends JDialog {
                 return column == 2 || column == 5;
             }
         };
-        chosenServiceTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 64, 64, 77, 150}, 1, 5);
+        chosenServiceTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 64, 72, 82, 150}, 1, 5);
+        PrescriptionLayout.showAmounts(chosenServiceTable, 3, 4);
         PrescriptionInput.setUpQuantity(chosenServiceTable, 2, 3, 4);
 
         JButton removeServiceButton = Theme.icon(Theme.button("Xóa dịch vụ đã chọn", Theme.RED), "trash-2", 20);
@@ -395,6 +397,7 @@ public class ServiceDialog extends JDialog {
         columnModel.getColumn(0).setPreferredWidth(44);
         columnModel.getColumn(1).setPreferredWidth(510);
         columnModel.getColumn(2).setPreferredWidth(110);
+        PrescriptionLayout.showAmounts(suggestionTable, 2);
     }
 
     private void handleServiceTableRowSelection(int viewRow) {
@@ -439,7 +442,7 @@ public class ServiceDialog extends JDialog {
         serviceNameField.setText(service.getName());
         isProgrammaticallySettingNameField = false;
 
-        priceField.setText(service.getCost());
+        showPrice(service.getCost());
         PrescriptionInput.set(quantitySpinner, 1);
         noteField.setText("");
         updateTotalField();
@@ -447,10 +450,15 @@ public class ServiceDialog extends JDialog {
     }
 
     private void clearInputFields(){
-        priceField.setText("");
+        showPrice("");
         totalField.setText("");
         PrescriptionInput.set(quantitySpinner, 1);
         noteField.setText("");
+    }
+
+    private void showPrice(String newPrice) {
+        price = newPrice == null ? "" : newPrice;
+        priceField.setText(PrescriptionInput.amount(price));
     }
 
     private void updateTotalField() {
@@ -460,14 +468,10 @@ public class ServiceDialog extends JDialog {
                 quantitySpinner.setValue(0);
                 quantity = 0;
             }
-            double price = 0;
-            if (!priceField.getText().isEmpty()) {
-                price = Double.parseDouble(priceField.getText());
-            }
-            totalField.setText(String.format("%.0f", quantity * price));
+            totalField.setText(PrescriptionInput.amount(PrescriptionInput.total(quantity, price)));
         } catch (NumberFormatException e) {
             totalField.setText("Giá không hợp lệ");
-            logger.error("Error parsing price for total: " + priceField.getText(), e);
+            logger.error("Error parsing price for total: " + price, e);
         }
     }
 

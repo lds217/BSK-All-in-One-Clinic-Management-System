@@ -25,11 +25,14 @@ import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import javax.swing.event.TableModelEvent;
 import javax.swing.plaf.basic.BasicHTML;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellEditor;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableModel;
 import javax.swing.text.View;
@@ -108,6 +111,17 @@ public final class PrescriptionLayout {
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         return area;
+    }
+
+    /** Shows the amounts of these columns below each other, so that they are easy to compare. */
+    public static void showAmounts(JTable table, int... columns) {
+        for (int i : columns) {
+            TableColumn column = table.getColumnModel().getColumn(i);
+            column.setCellRenderer(new Amount());
+            TableCellRenderer heading = new JTableHeader().getDefaultRenderer(); // its own, because the other headings stay on the left
+            ((JLabel) heading).setHorizontalAlignment(SwingConstants.RIGHT);
+            column.setHeaderRenderer(heading);
+        }
     }
 
     /** A field for an amount that the program fills in. */
@@ -206,6 +220,18 @@ public final class PrescriptionLayout {
             JComponent field = (JComponent) super.prepareEditor(editor, row, column);
             field.setBorder(PrescriptionInput.cellBorder(Theme.ACCENT));
             return field;
+        }
+    }
+
+    private static final class Amount extends DefaultTableCellRenderer {
+
+        Amount() {
+            setHorizontalAlignment(SwingConstants.RIGHT);
+        }
+
+        @Override
+        protected void setValue(Object value) {
+            setText(PrescriptionInput.amount(value));
         }
     }
 

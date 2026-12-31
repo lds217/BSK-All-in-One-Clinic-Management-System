@@ -68,6 +68,18 @@ class PrescriptionInputTest {
   }
 
   @Test
+  @DisplayName("amounts are shown in groups of three digits, and anything that is no number as it is")
+  void shownAmounts() {
+    char comma = java.text.DecimalFormatSymbols.getInstance().getGroupingSeparator();
+    assertEquals("320" + comma + "000", PrescriptionInput.amount("320000"));
+    assertEquals("1" + comma + "250" + comma + "000", PrescriptionInput.amount("1250000.0"));
+    assertEquals("0", PrescriptionInput.amount("0"));
+    assertEquals("", PrescriptionInput.amount(""));
+    assertEquals("", PrescriptionInput.amount(null));
+    assertEquals("abc", PrescriptionInput.amount("abc"));
+  }
+
+  @Test
   @DisplayName("a number typed in a spinner is taken over, or refused with a message if it is out of range")
   void typedInSpinner() throws Exception {
     SwingUtilities.invokeAndWait(() -> {

@@ -49,7 +49,11 @@ import javax.swing.table.TableRowSorter;
 import java.util.Comparator;
 import java.text.SimpleDateFormat;
 import java.text.ParseException;
+import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.plaf.basic.BasicTreeUI;
+import javax.swing.text.View;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriter;
@@ -59,6 +63,8 @@ import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.KeyEvent;
@@ -308,8 +314,6 @@ public class CheckUpPage extends JPanel {
     private JTree prescriptionTree;
     private DefaultTreeModel prescriptionTreeModel;
     private DefaultMutableTreeNode rootPrescriptionNode;
-    private JLabel totalMedCostLabel;
-    private JLabel totalSerCostLabel;
     private JLabel overallTotalCostLabel;
     private static final DecimalFormat df = new DecimalFormat("#,##0");
 
@@ -806,25 +810,56 @@ public class CheckUpPage extends JPanel {
         prescriptionTree = new JTree(prescriptionTreeModel);
         prescriptionTree.setRootVisible(false);
         prescriptionTree.setShowsRootHandles(true);
-        prescriptionTree.setRowHeight(26);
-        JScrollPane treeScrollPane = new JScrollPane(prescriptionTree);
+        prescriptionTree.setRowHeight(0); // as high as the text needs
+        prescriptionTree.setToggleClickCount(1); // a click on the line is enough, the arrow is small
+        prescriptionTree.setCellRenderer(new PrescriptionLine());
+        JScrollPane treeScrollPane = new JScrollPane(prescriptionTree, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        treeScrollPane.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                BasicTreeUI ui = (BasicTreeUI) prescriptionTree.getUI();
+                ui.setLeftChildIndent(ui.getLeftChildIndent()); // makes the tree measure its lines again
+            }
+        });
         treeScrollPane.setBorder(BorderFactory.createEmptyBorder());
 
-        totalMedCostLabel = Theme.label("", Font.BOLD, 14, Theme.MUTED);
-        totalSerCostLabel = Theme.label("", Font.BOLD, 14, Theme.MUTED);
         overallTotalCostLabel = Theme.label("", Font.BOLD, 20, Theme.RED);
-        JPanel totalCostPanel = Theme.transparent(new BorderLayout(12, 0));
+        JPanel totalCostPanel = Theme.transparent(new BorderLayout());
         totalCostPanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.LINE),
                 BorderFactory.createEmptyBorder(4, 2, 0, 2)));
-        totalCostPanel.add(totalMedCostLabel, BorderLayout.WEST);
-        totalCostPanel.add(totalSerCostLabel, BorderLayout.EAST);
-        totalCostPanel.add(overallTotalCostLabel, BorderLayout.SOUTH);
+        totalCostPanel.add(overallTotalCostLabel, BorderLayout.CENTER);
         updatePrescriptionTree(); // Initialize tree display
 
         JPanel card = createToolCard(new BorderLayout(0, 4), "Đơn thuốc và Dịch vụ (tham khảo)", 216, 136);
         card.add(treeScrollPane, BorderLayout.CENTER);
         card.add(totalCostPanel, BorderLayout.SOUTH);
         return card;
+    }
+
+    /** A line in the list of medicines and services. A long one goes on in the next line, so that the dose is never cut off. */
+    private static final class PrescriptionLine extends DefaultTreeCellRenderer {
+        private static final int HEIGHT = 26;
+
+        @Override
+        public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
+            int level = ((DefaultMutableTreeNode) value).getLevel();
+            setFont(tree.getFont().deriveFont(level == 1 ? Font.BOLD : Font.PLAIN));
+            super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
+            BasicTreeUI ui = (BasicTreeUI) tree.getUI();
+            int width = tree.getParent().getWidth() - level * (ui.getLeftChildIndent() + ui.getRightChildIndent()) - 12;
+            String text = value.toString();
+            if (width > 0 && getFontMetrics(getFont()).stringWidth(text) > width) {
+                setText("<html>" + text.replace("&", "&amp;").replace("<", "&lt;"));
+                ((View) getClientProperty(BasicHTML.propertyKey)).setSize(width, 0); // sets its height too
+            }
+            return this;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension size = super.getPreferredSize();
+            return new Dimension(size.width, Math.max(HEIGHT, size.height));
+        }
     }
 
     /** Builds the big buttons below the medicines. */
@@ -1890,6 +1925,7 @@ public class CheckUpPage extends JPanel {
         updateUpdateQueue();
     }
 
+    /** One line for each medicine and service. Its prices and its note open below it. */
     private void updatePrescriptionTree() {
         rootPrescriptionNode.removeAllChildren();
         double totalMedicineCost = 0;
@@ -1899,7 +1935,8 @@ public class CheckUpPage extends JPanel {
             DefaultMutableTreeNode medicinesNode = new DefaultMutableTreeNode("Thuốc (" + medicinePrescription.length + ")");
             for (String[] med : medicinePrescription) {
                 if (med == null || med.length < 10) continue; 
-                String medDisplay = String.format("%s - SL: %s %s", med[1], med[2], med[3]);
+                // The \u00A0 keep a quantity and a dose together on one line.
+                String medDisplay = String.format("%s · %s\u00A0%s · S%s\u00A0T%s\u00A0C%s", med[1], med[2], med[3], med[4], med[5], med[6]);
                 DefaultMutableTreeNode medNode = new DefaultMutableTreeNode(medDisplay);
                 medNode.add(new DefaultMutableTreeNode("Liều dùng: Sáng " + med[4] + " / Trưa " + med[5] + " / Chiều " + med[6]));
                 try {
@@ -1916,6 +1953,7 @@ public class CheckUpPage extends JPanel {
                 }
                 medicinesNode.add(medNode);
             }
+            medicinesNode.setUserObject(medicinesNode.getUserObject() + ": " + df.format(totalMedicineCost) + " VNĐ");
             rootPrescriptionNode.add(medicinesNode);
         }
 
@@ -1923,7 +1961,7 @@ public class CheckUpPage extends JPanel {
             DefaultMutableTreeNode servicesNode = new DefaultMutableTreeNode("Dịch vụ (" + servicePrescription.length + ")");
             for (String[] ser : servicePrescription) {
                  if (ser == null || ser.length < 6) continue; 
-                String serDisplay = String.format("%s - SL: %s", ser[1], ser[2]);
+                String serDisplay = String.format("%s · SL: %s", ser[1], ser[2]);
                 DefaultMutableTreeNode serNode = new DefaultMutableTreeNode(serDisplay);
                 try {
                     serNode.add(new DefaultMutableTreeNode("Đơn giá: " + df.format(Double.parseDouble(ser[3])) + " VNĐ"));
@@ -1939,16 +1977,15 @@ public class CheckUpPage extends JPanel {
                 }
                 servicesNode.add(serNode);
             }
+            servicesNode.setUserObject(servicesNode.getUserObject() + ": " + df.format(totalServiceCost) + " VNĐ");
             rootPrescriptionNode.add(servicesNode);
         }
         
-        totalMedCostLabel.setText("Tiền thuốc: " + df.format(totalMedicineCost) + " VNĐ");
-        totalSerCostLabel.setText("Tiền dịch vụ: " + df.format(totalServiceCost) + " VNĐ");
         overallTotalCostLabel.setText("TỔNG CỘNG: " + df.format(totalMedicineCost + totalServiceCost) + " VNĐ");
 
         prescriptionTreeModel.reload();
-        for (int i = 0; i < prescriptionTree.getRowCount(); i++) {
-            prescriptionTree.expandRow(i);
+        for (int i = prescriptionTree.getRowCount() - 1; i >= 0; i--) {
+            prescriptionTree.expandRow(i); // only the headings
         }
     }
 

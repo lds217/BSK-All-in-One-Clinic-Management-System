@@ -2,6 +2,7 @@ package BsK.client.ui.component.common;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.text.DecimalFormat;
 import java.text.ParseException;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
@@ -24,6 +25,16 @@ public final class PrescriptionInput {
     public static String total(int quantity, Object price) {
         String text = price == null ? "" : price.toString().trim();
         return String.format("%.0f", quantity * (text.isEmpty() ? 0 : Double.parseDouble(text)));
+    }
+
+    /** The amount as it is shown, like 320,000. Only for the screen: what is calculated with and saved is the plain number. */
+    public static String amount(Object value) {
+        String text = value == null ? "" : value.toString();
+        try {
+            return text.isBlank() ? "" : new DecimalFormat("#,##0.##").format(Double.parseDouble(text));
+        } catch (NumberFormatException e) {
+            return text;
+        }
     }
 
     /**
