@@ -3,6 +3,7 @@ package BsK.client.ui.component.DataDialog;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
+import BsK.client.ui.component.common.DoctorColumn;
 import BsK.client.ui.component.common.AddDialog.AddDialog;
 import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.Theme;
@@ -336,7 +337,7 @@ public class DataDialog extends JDialog {
         dataTable.setRowHeight(42); // space for the buttons
 
         TableColumn column;
-        int[] columnWidths = {52, 82, 66, 232, 82, 76, 96, 180, 158, 163, 116};
+        int[] columnWidths = {52, 82, 66, 232, 82, 76, 96, 215, 158, 163, 116};
         for (int i = 0; i < columnWidths.length; i++) {
             column = dataTable.getColumnModel().getColumn(i);
             column.setPreferredWidth(columnWidths[i]);
@@ -452,6 +453,7 @@ public class DataDialog extends JDialog {
                 }
             }
 
+            DoctorColumn.fit(dataTable, 7);
             updateResultCountLabel();
             updatePaginationControls();
         });

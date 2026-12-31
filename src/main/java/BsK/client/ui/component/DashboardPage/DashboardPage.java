@@ -2,6 +2,7 @@ package BsK.client.ui.component.DashboardPage;
 
 import BsK.client.LocalStorage;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.common.DoctorColumn;
 import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.NavBar;
 import BsK.client.ui.component.common.RoundedPanel;
@@ -197,7 +198,7 @@ public class DashboardPage extends JPanel {
         GridBagConstraints part = new GridBagConstraints();
         part.fill = GridBagConstraints.BOTH;
         part.weighty = 1;
-        double share = Theme.isNarrowScreen() ? 0.6 : 0.57; // seven columns need more space than two buttons
+        double share = Theme.isNarrowScreen() ? 0.67 : 0.6; // seven columns need more space than two buttons
         part.weightx = share;
         centerSection.add(withoutOwnWidth(createCurrentQueuePanel()), part);
         part.weightx = 1 - share;
@@ -228,17 +229,20 @@ public class DashboardPage extends JPanel {
     }
 
     private void setQueueTableColumnWidths() {
-        int[] widths = {48, 90, 170, 92, 160, 108, 132};
-        int[] smallest = {40, 78, 142, 82, 60, 94, 120}; // on a narrow screen only the doctor is cut off
+        int[] widths = {44, 84, 260, 86, 250, 96, 112}; // the names get most of the space
+        int[] smallest = {38, 79, 142, 79, 60, 91, 122};
         for (int i = 0; i < widths.length; i++) {
             currentQueueTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
             currentQueueTable.getColumnModel().getColumn(i).setMinWidth(smallest[i]);
         }
+        DoctorColumn.fit(currentQueueTable, 4);
     }
 
     private JPanel createActionButtonsPanel() {
         JPanel actionsGrid = Theme.transparent(new GridLayout(2, 2, 16, 16));
-        String[] actionTitles = {"Thêm bệnh nhân", "Gọi bệnh nhân tái khám", "Báo cáo ngày", "Quản lý dịch vụ (thuốc)"};
+        String[] actionTitles = Theme.isNarrowScreen()
+                ? new String[] {"Thêm bệnh nhân", "<html><center>Gọi bệnh nhân<br>tái khám", "Báo cáo ngày", "<html><center>Quản lý dịch vụ<br>(thuốc)"}
+                : new String[] {"Thêm bệnh nhân", "Gọi bệnh nhân tái khám", "Báo cáo ngày", "Quản lý dịch vụ (thuốc)"};
         String[] actionIcons = {"user-plus", "phone", "bar-chart-2", "medicine"};
         Color[] actionColors = {Theme.GREEN, Theme.ACCENT, Theme.PURPLE, new Color(17, 94, 89)};
         for (int i = 0; i < actionTitles.length; i++) {

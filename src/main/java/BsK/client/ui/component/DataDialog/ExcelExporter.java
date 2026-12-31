@@ -81,7 +81,8 @@ public class ExcelExporter {
                 row.createCell(18).setCellValue(patient.getConclusion());
                 row.createCell(19).setCellValue(patient.getSuggestion());
                 row.createCell(20).setCellValue(patient.getNotes());
-                row.createCell(21).setCellValue(DateUtils.convertToDisplayFormat(patient.getReCheckupDate()));
+                String reCheckupDate = patient.getReCheckupDate(); // "0" if there is none
+                row.createCell(21).setCellValue("0".equals(reCheckupDate) ? "" : DateUtils.convertToDisplayFormat(reCheckupDate));
             }
 
             // Write the output to a file

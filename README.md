@@ -42,7 +42,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Server**
 - A live dashboard: connected clients, RAM/CPU, DB size, logs, and quick access to the data folders. **Sao lưu dữ liệu** backs up the database when wanted to Google Drive.
-- Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
+- Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. To send an image that is not on the result as well, right-click it in the gallery and choose **Gửi kèm lên Drive** before printing. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
 - SQLite in WAL mode with `synchronous=EXTRA` and a periodic checkpoint, so a power cut at the clinic doesn't lose data.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes. Any old plain-text passwords are converted automatically the first time the server starts.
 

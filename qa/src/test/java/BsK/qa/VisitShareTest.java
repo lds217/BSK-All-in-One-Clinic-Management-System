@@ -442,4 +442,35 @@ class VisitShareTest extends ServerTestBase {
     set(Server.class, "googleDriveEnabled", false);
     assertFalse(send(stations.get(0), Action.LINK, checkup).isSuccess(), "Drive is switched off");
   }
+
+  @Test
+  @DisplayName("looking for the folder of a visit creates nothing, asks Drive nothing and does not stop a print")
+  void find() throws Exception {
+    TestClient station = users(1).get(0);
+    int without = visit(null);
+    VisitShareResponse none = send(station, Action.FIND, without);
+    assertTrue(none.isSuccess());
+    assertEquals("", none.getUrl());
+    assertFalse(none.getMessage().isEmpty(), "the doctor is told");
+    assertEquals("", TestServer.query("SELECT drive_url FROM Checkup WHERE checkup_id=?", without), "nothing is saved");
+
+    int with = visit("F");
+    drive.offline = true;
+    set(Server.class, "googleDriveEnabled", false);
+    assertEquals("https://drive/F", send(station, Action.FIND, with).getUrl(), "known without Drive");
+    assertEquals(0, drive.calls.get());
+    assertEquals(0, drive.ids.get());
+
+    drive.offline = false;
+    set(Server.class, "googleDriveEnabled", true);
+    drive.uploadStarted = new CountDownLatch(1);
+    drive.finishUpload = new CountDownLatch(1);
+    VisitShareRequest print = request(Action.SHARE, with);
+    station.send(print);
+    assertTrue(drive.uploadStarted.await(10, TimeUnit.SECONDS));
+    assertEquals("https://drive/F", send(station, Action.FIND, with).getUrl(), "answered during the upload");
+    drive.finishUpload.countDown();
+    assertTrue(station.require(VisitShareResponse.class).isSuccess());
+    assertEquals(Set.of(PDF), drive.names("F"));
+  }
 }

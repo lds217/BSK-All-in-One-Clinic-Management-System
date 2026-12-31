@@ -72,11 +72,12 @@ public final class VisitShares {
     if (known != null) {
       return known;
     }
-    if (request.getAction() != Action.LINK) {
+    boolean isQuestion = request.getAction() == Action.LINK || request.getAction() == Action.FIND;
+    if (!isQuestion) {
       lastPrints.merge(request.getCheckupId(), new Print(request.getStation(), request.getSeq()), (last, print) ->
           last.station().equals(print.station()) && last.seq() > print.seq() ? last : print);
     }
-    CompletableFuture<VisitShareResponse> result = request.getAction() == Action.LINK
+    CompletableFuture<VisitShareResponse> result = isQuestion
         ? CompletableFuture.supplyAsync(() -> link(request), LINKS)
         : CompletableFuture.supplyAsync(() -> share(request), UPLOADS);
     answers.put(key, result);
@@ -89,6 +90,9 @@ public final class VisitShares {
   }
 
   private static VisitShareResponse link(VisitShareRequest request) {
+    if (request.getAction() == Action.FIND) {
+      return find(request);
+    }
     if (!Server.isGoogleDriveEnabled()) {
       return answer(request, false, "", "Google Drive đang tắt trên máy chủ.");
     }
@@ -105,6 +109,17 @@ public final class VisitShares {
     } catch (Exception e) {
       log.error("No Google Drive link for checkup {}", request.getCheckupId(), e);
       return answer(request, false, "", "Không tạo được thư mục trên Google Drive.");
+    }
+  }
+
+  private static VisitShareResponse find(VisitShareRequest request) {
+    try {
+      DriveFolders.Folder folder = DriveFolders.findVisit(Integer.parseInt(request.getCheckupId()));
+      return folder == null ? answer(request, true, "", "Lượt khám này chưa có thư mục trên Google Drive.")
+          : answer(request, true, folder.url(), "");
+    } catch (SQLException e) {
+      log.error("Could not look up the Google Drive folder of checkup {}", request.getCheckupId(), e);
+      return answer(request, false, "", "Máy chủ không đọc được dữ liệu.");
     }
   }
 

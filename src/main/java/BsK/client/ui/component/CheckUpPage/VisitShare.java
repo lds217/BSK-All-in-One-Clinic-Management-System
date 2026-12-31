@@ -109,6 +109,11 @@ public final class VisitShare {
     }
   }
 
+  /** The link of the visit's folder if it has one; creates nothing. */
+  static CompletableFuture<VisitShareResponse> find(String checkupId) {
+    return send(Action.FIND, checkupId, List.of(), null, LINK_RETRIES);
+  }
+
   static CompletableFuture<VisitShareResponse> share(String checkupId, List<String> imageNames, byte[] report) {
     return send(Action.SHARE, checkupId, imageNames, report, SHARE_RETRIES);
   }

@@ -11,7 +11,6 @@ import BsK.common.packet.res.GetOrderInfoByCheckupRes;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
 import java.awt.BorderLayout;
-import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
@@ -46,6 +45,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextPane;
 import javax.swing.KeyStroke;
@@ -61,6 +61,7 @@ public class HistoryViewDialog extends JDialog {
 
     private static final Color HIGHLIGHT = new Color(239, 246, 255);
     private static final Color SCREEN = new Color(17, 24, 39); // behind an ultrasound image
+    private static final double IMAGE_SHARE = 0.38; // of the width; the findings need more
     private static final int ANSWER_MILLIS = 15_000;
 
     private final String checkupId;
@@ -101,7 +102,7 @@ public class HistoryViewDialog extends JDialog {
         JSplitPane left = Ui.split(JSplitPane.VERTICAL_SPLIT, createImagePanel(), createImageListPanel(), 1);
         JSplitPane right = Ui.split(JSplitPane.VERTICAL_SPLIT,
                 createFindingsPanel(text(conclusion), notes, text(diagnosis), text(suggestion)), createOrdersPanel(), 0.52);
-        JSplitPane both = Ui.split(JSplitPane.HORIZONTAL_SPLIT, left, right, 0.6);
+        JSplitPane both = Ui.split(JSplitPane.HORIZONTAL_SPLIT, left, right, IMAGE_SHARE);
         JPanel content = Theme.page(new BorderLayout(0, 12));
         content.add(createHeader(patientName, facts), BorderLayout.NORTH);
         content.add(both, BorderLayout.CENTER);
@@ -109,11 +110,11 @@ public class HistoryViewDialog extends JDialog {
         addKeys();
 
         pack(); // the dividers can only be placed once the window is laid out
-        Theme.size(this, 1360, 900);
+        Theme.size(this, 1860, 960);
         setMinimumSize(new Dimension(Math.min(1000, getWidth()), Math.min(640, getHeight())));
         setLocationRelativeTo(parent);
         validate();
-        both.setDividerLocation(0.6);
+        both.setDividerLocation(IMAGE_SHARE);
         validate();
         left.setDividerLocation(Math.max(150, left.getHeight() - 180)); // room for one row of small images
         right.setDividerLocation(0.52);
@@ -389,10 +390,10 @@ public class HistoryViewDialog extends JDialog {
         strip.add(Theme.label("Kết luận", Font.PLAIN, 14, Theme.MUTED), BorderLayout.NORTH);
         strip.add(conclusionText, BorderLayout.CENTER);
 
-        CardLayout cards = new CardLayout();
-        JPanel pages = Theme.transparent(cards);
-        JPanel buttons = Theme.transparent(new GridLayout(1, 3, 8, 0));
-        List<JButton> tabs = new ArrayList<>();
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT); // always in one row
+        tabs.putClientProperty("JTabbedPane.tabInsets", new Insets(4, 12, 4, 12));
+        tabs.putClientProperty("JTabbedPane.tabHeight", 40);
+        tabs.setFocusable(false); // the arrow keys belong to the images
         String[] names = {"Nội dung", "Chẩn đoán", "Đề nghị"};
         JComponent[] contents = {notesPane(notes), textArea(diagnosis), textArea(suggestion)};
         boolean[] filled = {true, !diagnosis.isEmpty(), !suggestion.isEmpty()};
@@ -401,31 +402,11 @@ public class HistoryViewDialog extends JDialog {
                     JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
             scroll.setBorder(BorderFactory.createEmptyBorder());
             scroll.getVerticalScrollBar().setUnitIncrement(20);
-            pages.add(scroll, names[i]);
-            JButton tab = Ui.choice(names[i]);
-            tabs.add(tab);
-            buttons.add(tab);
-            String name = names[i];
-            if (filled[i]) {
-                tab.addActionListener(e -> {
-                    cards.show(pages, name);
-                    for (int t = 0; t < tabs.size(); t++) {
-                        if (filled[t]) {
-                            Ui.setSelected(tabs.get(t), tabs.get(t) == tab);
-                        }
-                    }
-                });
-            } else {
-                tab.setEnabled(false);
-                tab.setToolTipText("Không có thông tin");
-            }
+            scroll.getHorizontalScrollBar().setUnitIncrement(20);
+            tabs.addTab(names[i], null, scroll, filled[i] ? null : "Không có thông tin");
+            tabs.setEnabledAt(i, filled[i]);
         }
-        Ui.setSelected(tabs.get(0), true);
-
-        JPanel top = Theme.transparent(new BorderLayout(0, 10));
-        top.add(strip, BorderLayout.NORTH);
-        top.add(buttons, BorderLayout.SOUTH);
-        return Ui.whitePanel(top, pages);
+        return Ui.whitePanel(strip, tabs);
     }
 
     private static JTextArea textArea(String text) {
@@ -443,7 +424,12 @@ public class HistoryViewDialog extends JDialog {
         if (text(rtf).isEmpty() || rtf.contains("\\cf0 null\\par")) {
             return textArea("Không có nội dung khám");
         }
-        JTextPane pane = new JTextPane();
+        JTextPane pane = new JTextPane() {
+            @Override
+            public boolean getScrollableTracksViewportWidth() { // long lines are not broken, one can scroll to their end
+                return getParent() == null || getUI().getPreferredSize(this).width <= getParent().getWidth();
+            }
+        };
         pane.setEditable(false);
         pane.setBackground(Theme.CARD);
         pane.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));

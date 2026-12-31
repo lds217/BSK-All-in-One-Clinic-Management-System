@@ -89,6 +89,18 @@ public final class Ui {
         return panel;
     }
 
+    /** A bar in this colour with an icon and a title, for the top of a white panel. */
+    static JPanel colorBar(JLabel title, String icon, Color color) {
+        title.setForeground(Theme.textOn(color));
+        title.setIcon(Icons.of(icon, 22, Theme.textOn(color)));
+        title.setIconTextGap(8);
+        JPanel bar = new RoundedPanel(8, color);
+        bar.setLayout(new BorderLayout());
+        bar.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        bar.add(title);
+        return bar;
+    }
+
     /** Two parts with a divider between them that can be dragged. The weight is the first part's share of the space. */
     public static JSplitPane split(int orientation, JComponent first, JComponent second, double weight) {
         JSplitPane split = new JSplitPane(orientation, true, first, second);
@@ -124,18 +136,21 @@ public final class Ui {
         private final Color color;
         private final JLabel value = Theme.label("--", Font.BOLD, 30, Theme.INK);
         private final JLabel note = Theme.label(" ", Font.PLAIN, 14, Theme.MUTED);
+        private final JLabel title;
+        private final RoundedPanel iconSquare;
 
         Card(String title, String icon, Color color) {
             super(14, Theme.CARD);
             this.color = color;
-            RoundedPanel iconSquare = new RoundedPanel(10, color);
+            iconSquare = new RoundedPanel(10, color);
+            this.title = Theme.label(title, Font.BOLD, 15, Theme.MUTED);
             iconSquare.setLayout(new BorderLayout());
             iconSquare.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
             iconSquare.add(new JLabel(Icons.of(icon, 26, Theme.textOn(color))));
             JPanel corner = Theme.transparent(new BorderLayout());
             corner.add(iconSquare, BorderLayout.NORTH);
             JPanel texts = Theme.transparent(new BorderLayout());
-            texts.add(Theme.label(title, Font.BOLD, 15, Theme.MUTED), BorderLayout.NORTH);
+            texts.add(this.title, BorderLayout.NORTH);
             texts.add(value, BorderLayout.CENTER);
 
             setLayout(new BorderLayout());
@@ -143,6 +158,17 @@ public final class Ui {
             add(texts, BorderLayout.CENTER);
             add(corner, BorderLayout.EAST);
             add(note, BorderLayout.SOUTH);
+        }
+
+        /** The whole card in its colour, with the title as large as the titles of the panels. */
+        Card filled() {
+            setBackground(color);
+            iconSquare.setBackground(RoundedButtonUI.shade(color, 0.12f));
+            title.setFont(Theme.font(Font.BOLD, 17));
+            for (JLabel label : new JLabel[] {title, value, note}) {
+                label.setForeground(Theme.textOn(color));
+            }
+            return this;
         }
 
         void set(String value, String note) {

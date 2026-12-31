@@ -1,5 +1,6 @@
 package BsK.client.ui.component.CheckUpPage;
 
+import BsK.client.ui.component.common.DoctorColumn;
 import BsK.client.ui.component.common.Assets;
 import java.awt.Desktop;
 
@@ -81,6 +82,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.awt.image.BufferedImage;
@@ -300,6 +302,7 @@ public class CheckUpPage extends JPanel {
     private JButton addPatientButton;
     private JButton[] actionButtons;
     private JButton driveButton;
+    private JButton visitDriveButton;
     private JButton clearDriveButton; // removes what was sent for this visit
     private final Set<String> clearingVisits = new HashSet<>();
     private JButton qrButton; // for this visit: share the images on Drive, with a QR code on the result
@@ -318,6 +321,7 @@ public class CheckUpPage extends JPanel {
     private static final DecimalFormat df = new DecimalFormat("#,##0");
 
     private List<File> selectedImagesForPrint = new ArrayList<>();
+    private final Set<File> driveOnlyImages = new LinkedHashSet<>(); // not on the result, but sent to Drive with it; never ticked as well
 
     // New member variables for Supersonic View
     private JPanel imageGalleryPanel; // Displays thumbnails
@@ -623,36 +627,73 @@ public class CheckUpPage extends JPanel {
         return label;
     }
 
+    private static JButton createDriveButton(String text, String toolTip) {
+        JButton button = Theme.icon(Theme.button(text, Theme.ACCENT), "google-drive", 20);
+        button.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        button.setToolTipText(toolTip);
+        button.setEnabled(false); // until a patient is open
+        return button;
+    }
+
+    private void openDrive(String url) {
+        try {
+            Desktop.getDesktop().browse(new java.net.URI(url));
+        } catch (Exception e) {
+            log.error("Could not open drive URL: {}", url, e);
+            JOptionPane.showMessageDialog(this, "Không thể mở liên kết Drive:\n" + e.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Asks the server, as the folder is only created by the first print with the QR code. */
+    private void openVisitDrive() {
+        String checkupId = selectedCheckupId;
+        if (checkupId == null) {
+            return;
+        }
+        visitDriveButton.setEnabled(false); // until the answer
+        VisitShare.find(checkupId).whenComplete((answer, error) -> SwingUtilities.invokeLater(() -> {
+            if (!checkupId.equals(selectedCheckupId)) {
+                return; // another patient is open now
+            }
+            visitDriveButton.setEnabled(true);
+            if (error == null && answer.isSuccess() && !answer.getUrl().isBlank()) {
+                openDrive(answer.getUrl());
+            } else {
+                JOptionPane.showMessageDialog(this, error != null ? "Máy chủ chưa trả lời." : answer.getMessage(),
+                        "Google Drive", JOptionPane.INFORMATION_MESSAGE);
+            }
+        }));
+    }
+
     /** Builds the form with the patient's data and the control of the rooms. */
     private JPanel buildPatientForm() {
         JPanel form = Theme.transparent(new GridBagLayout());
 
         customerCccdDdcnField = createTextField();
-        addField(form, 0, 0, 2, "CCCD/DDCN", customerCccdDdcnField);
+        addField(form, 0, 0, 1, "CCCD/DDCN", customerCccdDdcnField);
 
-        driveButton = Theme.icon(Theme.button("Drive Bệnh nhân", Theme.ACCENT), "google-drive", 20);
-        driveButton.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
-        driveButton.setPreferredSize(FIELD_SIZE);
+        driveButton = createDriveButton("Drive Bệnh nhân", "Mở thư mục Google Drive của bệnh nhân (tất cả các lượt khám)");
         driveButton.addActionListener(e -> {
             Patient currentPatient = getCurrentSelectedPatient();
             if (currentPatient != null && currentPatient.getDriveUrl() != null && !currentPatient.getDriveUrl().isEmpty()) {
-                try {
-                    Desktop.getDesktop().browse(new java.net.URI(currentPatient.getDriveUrl()));
-                } catch (Exception ex) {
-                    log.error("Could not open patient drive URL: {}", currentPatient.getDriveUrl(), ex);
-                    JOptionPane.showMessageDialog(this, "Không thể mở liên kết Drive:\n" + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
-                }
+                openDrive(currentPatient.getDriveUrl());
             } else {
                 JOptionPane.showMessageDialog(this, "Bệnh nhân này không có liên kết Google Drive.", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
             }
         });
+        visitDriveButton = createDriveButton("Drive Lượt khám", "Mở thư mục Google Drive của lượt khám đang mở");
+        visitDriveButton.addActionListener(e -> openVisitDrive());
+        JPanel driveButtons = Theme.transparent(new GridLayout(1, 2, 8, 0));
+        driveButtons.setPreferredSize(FIELD_SIZE); // they share what the columns leave
+        driveButtons.add(driveButton);
+        driveButtons.add(visitDriveButton);
         GridBagConstraints cell = new GridBagConstraints();
-        cell.gridx = 3;
+        cell.gridx = 2;
         cell.gridy = 0;
-        cell.weightx = 1;
+        cell.gridwidth = 2;
         cell.fill = GridBagConstraints.HORIZONTAL;
-        cell.insets = new Insets(ROW_SPACE, 12, ROW_SPACE, 0);
-        form.add(driveButton, cell);
+        cell.insets = new Insets(ROW_SPACE, 20, ROW_SPACE, 0);
+        form.add(driveButtons, cell);
 
         customerLastNameField = createTextField();
         customerFirstNameField = createTextField();
@@ -889,10 +930,13 @@ public class CheckUpPage extends JPanel {
         clearDriveButton.setToolTipText("Xóa phiếu và ảnh của lượt khám này trên Google Drive. Ảnh trong phần mềm vẫn còn.");
         clearDriveButton.addActionListener(e -> clearDrive());
         qrButton = createUtilityButton("Drive + QR: TẮT", "upload-cloud", Theme.GRAY);
-        qrButton.setToolTipText("BẬT: phiếu KQ có mã QR, và khi in, phiếu cùng ảnh đã chọn được gửi lên Google Drive, thay cho lần in trước. TẮT: không có mã QR, không gửi gì.");
+        qrButton.setToolTipText("BẬT: phiếu KQ có mã QR, và khi in, phiếu cùng ảnh đã chọn và ảnh có dấu Drive được gửi lên Google Drive, thay cho lần in trước. TẮT: không có mã QR, không gửi gì.");
         qrButton.addActionListener(e -> {
             LocalStorage.ultrasoundQrChoices.put(selectedCheckupId, !isQrWanted());
             updateQrButton();
+            if (currentCheckupMediaPath != null) {
+                loadAndDisplayImages(currentCheckupMediaPath); // the Drive marks show whether it is on
+            }
         });
         updateQrButton();
         JButton prenatalFormButton = createUtilityButton("Phiếu khám thai", "clipboard", Theme.SLATE);
@@ -1177,21 +1221,25 @@ public class CheckUpPage extends JPanel {
 
         JToolBar notesToolbar = new JToolBar(JToolBar.HORIZONTAL);
         notesToolbar.setFloatable(false);
-        notesToolbar.setBorder(BorderFactory.createEmptyBorder());
+        notesToolbar.setOpaque(true);
+        notesToolbar.setBackground(Theme.HEADER);
+        notesToolbar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 1, 0, 1, Theme.FIELD_LINE),
+                BorderFactory.createEmptyBorder(4, 6, 4, 6)));
         for (JComponent tool : new JComponent[] {fontFamilyComboBox, sizeSpinner, boldButton, italicButton, underlineButton, colorButton}) {
             tool.setMaximumSize(tool.getPreferredSize());
             notesToolbar.add(tool);
-            notesToolbar.add(Box.createHorizontalStrut(6));
+            notesToolbar.add(Box.createHorizontalStrut(tool == sizeSpinner || tool == underlineButton ? 12 : 4));
         }
 
-        JPanel header = Theme.transparent(new BorderLayout(0, 4));
-        header.add(createFieldName("Nội dung (chú thích)"), BorderLayout.NORTH);
-        header.add(notesToolbar, BorderLayout.CENTER);
+        // The toolbar lies directly on the text, so that both look like one part
         JScrollPane notesScrollPane = new JScrollPane(notesField);
         notesScrollPane.setPreferredSize(new Dimension(0, 240)); // or more, if there is room
-        JPanel leftPanel = new JPanel(new BorderLayout(0, 6));
-        leftPanel.add(header, BorderLayout.NORTH);
-        leftPanel.add(notesScrollPane, BorderLayout.CENTER);
+        JPanel editor = Theme.transparent(new BorderLayout());
+        editor.add(notesToolbar, BorderLayout.NORTH);
+        editor.add(notesScrollPane, BorderLayout.CENTER);
+        JPanel leftPanel = new JPanel(new BorderLayout(0, 4));
+        leftPanel.add(createFieldName("Nội dung (chú thích)"), BorderLayout.NORTH);
+        leftPanel.add(editor, BorderLayout.CENTER);
         return leftPanel;
     }
 
@@ -1477,10 +1525,11 @@ public class CheckUpPage extends JPanel {
         return choice == JOptionPane.YES_OPTION ? "" : null;
     }
 
-    /** Sends the printed result of the open visit and its ticked images to Google Drive; to be run once it is printed. */
+    /** Sends the printed result of the open visit with its ticked and marked images to Google Drive; to be run once it is printed. */
     private Runnable shareOf(String qrUrl, JasperPrint result) {
         String checkupId = selectedCheckupId;
-        List<String> images = selectedImagesForPrint.stream().map(File::getName).toList();
+        List<String> images = Stream.concat(selectedImagesForPrint.stream(), driveOnlyImages.stream().filter(this::isOfOpenVisit))
+                .map(File::getName).distinct().toList();
         return () -> {
             if (!qrUrl.isEmpty()) {
                 Object print = new Object();
@@ -2029,6 +2078,7 @@ public class CheckUpPage extends JPanel {
             button.setEnabled(true);
         }
         driveButton.setEnabled(true);
+        visitDriveButton.setEnabled(true);
         updateQrButton();
 
         savedForm = null; // until the new visit is on the form
@@ -2044,6 +2094,7 @@ public class CheckUpPage extends JPanel {
         }
         
         selectedImagesForPrint.clear();
+        driveOnlyImages.clear();
         
         // Only stop recording if it's active, don't cleanup webcam
         if (isRecording) {
@@ -2160,11 +2211,6 @@ public class CheckUpPage extends JPanel {
         suggestionField.setText(selectedPatient.getSuggestion()); // De nghi
         diagnosisField.setText(selectedPatient.getDiagnosis()); // Chuan doan
         conclusionField.setText(selectedPatient.getConclusion()); // Ket luan
-        if (selectedPatient.getReCheckupDate() != null) {
-            recheckupDatePicker.getJFormattedTextField().setText(DateUtils.convertToDisplayFormat(selectedPatient.getReCheckupDate()));
-        } else {
-            recheckupDatePicker.getJFormattedTextField().setText("");
-        }
 
         // Handle RTF notes content
         String savedTemplate = selectedPatient.getTemplateId();
@@ -2639,7 +2685,7 @@ public class CheckUpPage extends JPanel {
         return card;
     }
 
-    /** Builds the card with the picture of the webcam and, beside it, everything one can do with it. */
+    /** Builds the card with the picture of the webcam and, below it, everything one can do with it. */
     private JPanel createWebcamControlPanel() {
         // Initialize with placeholder - no automatic device search
         String[] initialWebcamNames = {"Chọn thiết bị..."};
@@ -2702,23 +2748,44 @@ public class CheckUpPage extends JPanel {
         JPanel previewPanel = Theme.transparent(new BorderLayout());
         previewPanel.add(webcamContainer, BorderLayout.CENTER);
         previewPanel.add(recordingTimeLabel, BorderLayout.SOUTH);
-        JPanel controlPanel = Theme.transparent(new GridLayout(4, 1, 0, SPACE / 2 + 1));
-        controlPanel.setPreferredSize(new Dimension(212, 0));
-        controlPanel.add(devicePanel);
-        controlPanel.add(takePictureButton);
-        controlPanel.add(recordVideoButton);
-        controlPanel.add(openFolderButton);
+        JPanel buttonPanel = Theme.transparent(new GridLayout(1, 3, 6, 0));
+        buttonPanel.add(takePictureButton);
+        buttonPanel.add(recordVideoButton);
+        buttonPanel.add(openFolderButton);
 
-        JPanel card = createToolCard(new BorderLayout(10, 0), "Webcam", 220, 154);
+        JPanel card = createToolCard(new BorderLayout(8, 6), null, 256, 154);
+        if (Theme.isLowScreen()) { // the picture needs the height more than the width
+            devicePanel.setPreferredSize(Theme.fieldSize(200));
+            JPanel devices = Theme.transparent(new BorderLayout());
+            devices.add(devicePanel, BorderLayout.NORTH);
+            card.add(devices, BorderLayout.EAST);
+        } else {
+            JPanel mark = new RoundedPanel(3, Theme.ACCENT); // the same as in the titles of the other cards
+            mark.setPreferredSize(new Dimension(5, 0));
+            JPanel markPanel = Theme.transparent(new BorderLayout());
+            markPanel.setBorder(BorderFactory.createEmptyBorder(9, 0, 9, 0));
+            markPanel.add(mark);
+            JPanel header = Theme.transparent(new BorderLayout(8, 0));
+            header.add(markPanel, BorderLayout.WEST);
+            header.add(Theme.label("Webcam", Font.BOLD, 17, Theme.INK), BorderLayout.CENTER);
+            devicePanel.setPreferredSize(Theme.fieldSize(300));
+            header.add(devicePanel, BorderLayout.EAST);
+            card.add(header, BorderLayout.NORTH);
+        }
         card.add(previewPanel, BorderLayout.CENTER);
-        card.add(controlPanel, BorderLayout.EAST);
+        card.add(buttonPanel, BorderLayout.SOUTH);
         return card;
     }
 
     private static JButton createWebcamButton(String text, String icon, String key) {
-        JButton button = Theme.shortcut(Theme.icon(Theme.plainButton(text), icon, 20), key);
-        button.setBorder(BorderFactory.createEmptyBorder(2, 10, 2, 10));
-        button.setHorizontalAlignment(SwingConstants.LEFT);
+        JButton button = Theme.shortcut(Theme.plainButton(text), key);
+        if (Theme.isNarrowScreen()) { // three of them fit in a row only without icons
+            button.setFont(Theme.font(Font.BOLD, 13));
+        } else {
+            Theme.icon(button, icon, 20);
+        }
+        button.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
+        button.setPreferredSize(Theme.fieldSize(0));
         button.setEnabled(false); // until a visit is open
         return button;
     }
@@ -2727,7 +2794,7 @@ public class CheckUpPage extends JPanel {
     private void showRecording(boolean recording) {
         Color textColor = recording ? Color.WHITE : Theme.INK;
         recordVideoButton.setText(recording ? "Dừng" : "Quay video");
-        recordVideoButton.setIcon(Icons.of(recording ? "square" : "video", 20, textColor));
+        recordVideoButton.setIcon(Theme.isNarrowScreen() ? null : Icons.of(recording ? "square" : "video", 20, textColor));
         recordVideoButton.setForeground(textColor);
         recordVideoButton.setBackground(recording ? Theme.RED : Theme.CARD);
         recordingTimeLabel.setVisible(recording);
@@ -3777,6 +3844,7 @@ public class CheckUpPage extends JPanel {
 
         imageGalleryPanel.removeAll(); // Clear existing images
         selectedImagesForPrint.removeIf(file -> !file.exists()); // deleted here or on another station
+        driveOnlyImages.removeIf(file -> !file.exists());
 
         File mediaFolder = mediaPath.toFile();
         if (mediaFolder.exists() && mediaFolder.isDirectory()) {
@@ -3839,6 +3907,9 @@ public class CheckUpPage extends JPanel {
                                 if (!selectedImagesForPrint.contains(imageFile)) {
                                     selectedImagesForPrint.add(imageFile);
                                 }
+                                if (driveOnlyImages.remove(imageFile)) { // it goes to Drive with the result now
+                                    loadAndDisplayImages(currentCheckupMediaPath);
+                                }
                             } else {
                                 selectedImagesForPrint.remove(imageFile);
                             }
@@ -3869,6 +3940,9 @@ public class CheckUpPage extends JPanel {
                                 deleteImage(imageFile);
                             }
                         });
+                        JMenuItem driveMenuItem = new JMenuItem();
+                        driveMenuItem.addActionListener(ev -> toggleDriveOnly(imageFile));
+                        imagePopupMenu.add(driveMenuItem);
                         imagePopupMenu.add(deleteMenuItem);
 
                         // Add the click listener directly to the image label
@@ -3876,6 +3950,7 @@ public class CheckUpPage extends JPanel {
                             @Override
                             public void mouseClicked(MouseEvent e) {
                                 if (SwingUtilities.isRightMouseButton(e)) {
+                                    showDriveChoice(driveMenuItem, imageFile);
                                     imagePopupMenu.show(e.getComponent(), e.getX(), e.getY());
                                 } else if (SwingUtilities.isLeftMouseButton(e)) {
                                     showFullImageDialog(imageFile);
@@ -3893,7 +3968,12 @@ public class CheckUpPage extends JPanel {
 
                         layeredPane.add(imageLabel, JLayeredPane.DEFAULT_LAYER);
                         layeredPane.add(selectCheckBox, JLayeredPane.PALETTE_LAYER); // PALETTE_LAYER is on top of DEFAULT_LAYER
-                        
+                        if (driveOnlyImages.contains(file)) {
+                            JPanel mark = createDriveMark(isQrWanted());
+                            mark.setBounds(5, 5, 26, 26);
+                            layeredPane.add(mark, JLayeredPane.PALETTE_LAYER);
+                        }
+
                         imageGalleryPanel.add(layeredPane);
                     } catch (Exception ex) {
                         log.error("Error loading image thumbnail: {}", file.getAbsolutePath(), ex);
@@ -3922,6 +4002,44 @@ public class CheckUpPage extends JPanel {
         }
         imageGalleryPanel.revalidate();
         imageGalleryPanel.repaint();
+    }
+
+    // ----- Images that go to Google Drive without being on the result -----
+
+    private void showDriveChoice(JMenuItem item, File image) {
+        boolean ticked = selectedImagesForPrint.contains(image);
+        boolean marked = driveOnlyImages.contains(image);
+        item.setText(ticked ? "Ảnh trên phiếu luôn được gửi kèm" : marked ? "Bỏ gửi lên Drive" : "Gửi kèm lên Drive");
+        item.setIcon(Icons.of(marked ? "x" : "upload-cloud", 20, ticked ? Theme.GRAY : Theme.INK));
+        item.setEnabled(!ticked);
+    }
+
+    private void toggleDriveOnly(File image) {
+        if (!isOfOpenVisit(image) || !image.exists() || selectedImagesForPrint.contains(image)) {
+            return; // the visit was closed or the image deleted while the menu was open
+        }
+        if (!driveOnlyImages.remove(image)) {
+            driveOnlyImages.add(image);
+            if (!isQrWanted()) {
+                showSaveStatusMessage("Ảnh chỉ được gửi lên Drive khi in với Drive + QR: BẬT.");
+            }
+        }
+        log.info("Images only for Google Drive: {}", driveOnlyImages.stream().map(File::getName).toList());
+        loadAndDisplayImages(currentCheckupMediaPath);
+    }
+
+    /** So that an image can never be sent with the result of another patient. */
+    private boolean isOfOpenVisit(File image) {
+        Path folder = currentCheckupMediaPath;
+        return folder != null && folder.toFile().equals(image.getParentFile());
+    }
+
+    /** Green while the next print sends to Drive, else gray. Clicks go through it to the image. */
+    private static JPanel createDriveMark(boolean on) {
+        JPanel mark = new RoundedPanel(6, on ? Theme.GREEN : Theme.GRAY);
+        mark.setLayout(new BorderLayout());
+        mark.add(new JLabel(Icons.of("upload-cloud", 18, Color.WHITE), SwingConstants.CENTER));
+        return mark;
     }
 
     /** The images that will be printed have a thick blue frame. */
@@ -4026,7 +4144,7 @@ public class CheckUpPage extends JPanel {
             super(mainFrame, "Danh sách chờ khám", true); // Set as modal dialog
             
             setIconImage(Assets.icon("database.png").getImage());
-            Theme.size(this, 1200, 700);
+            Theme.size(this, 1400, 700);
             setContentPane(Theme.page(new BorderLayout(0, 12)));
             
             // Add window listener to handle minimize/restore events with parent
@@ -4075,7 +4193,7 @@ public class CheckUpPage extends JPanel {
             queueTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             
 
-            int[] widths = {84, 110, 280, 110, 235, 140, 170};
+            int[] widths = {68, 104, 330, 104, 330, 124, 136}; // the names get most of the space
             for (int i = 0; i < widths.length; i++) {
                 queueTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
             }
@@ -4268,6 +4386,7 @@ public class CheckUpPage extends JPanel {
             for (Object[] rowData : filteredData) {
                 queueTableModel.addRow(rowData);
             }
+            DoctorColumn.fit(queueTable, 4);
             
             // NOTE: You don't need to call `setRowSorter` again if you're just updating rows.
             // The existing sorter will work correctly.
@@ -5111,6 +5230,7 @@ public class CheckUpPage extends JPanel {
                 imageRefreshTimer.stop();
             }
             selectedImagesForPrint.clear();
+            driveOnlyImages.clear();
 
             // SAFETY: Clear patient IDs FIRST to prevent ultrasound image mix-ups
             String previousPatientId = currentCheckupIdForMedia;
@@ -5179,6 +5299,7 @@ public class CheckUpPage extends JPanel {
                 button.setEnabled(false);
             }
         driveButton.setEnabled(false);
+        visitDriveButton.setEnabled(false);
         if (takePictureButton != null) takePictureButton.setEnabled(false);
         if (recordVideoButton != null) recordVideoButton.setEnabled(false);
         if (openFolderButton != null) openFolderButton.setEnabled(false);

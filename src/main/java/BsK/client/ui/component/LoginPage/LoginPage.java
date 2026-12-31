@@ -20,8 +20,7 @@ import java.awt.*;
 
 @Slf4j
 public class LoginPage extends JPanel {
-    private final JToggleButton morningButton = createShiftButton("Ca sáng", "sun");
-    private final JToggleButton afternoonButton = createShiftButton("Ca chiều", "moon");
+    private final JComboBox<String> shiftComboBox = new JComboBox<>(new String[] {"Chọn ca", "Ca sáng", "Ca chiều"});
 
     public LoginPage(MainFrame mainFrame) {
         setLayout(new BorderLayout());
@@ -32,12 +31,7 @@ public class LoginPage extends JPanel {
         passwordField.setFont(Theme.font(Font.PLAIN, 18));
         passwordField.putClientProperty("FlatLaf.style", "showRevealButton: true");
 
-        ButtonGroup shifts = new ButtonGroup();
-        shifts.add(morningButton);
-        shifts.add(afternoonButton);
-        JPanel shiftPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
-        shiftPanel.add(morningButton);
-        shiftPanel.add(afternoonButton);
+        shiftComboBox.setFont(Theme.font(Font.PLAIN, 18));
 
         JButton backButton = Theme.icon(Theme.plainButton("Trở về"), "arrow-left", 22);
         backButton.setFont(Theme.font(Font.BOLD, 18));
@@ -56,7 +50,7 @@ public class LoginPage extends JPanel {
         row.fill = GridBagConstraints.HORIZONTAL;
         addField(form, "Tên đăng nhập", loginField, row);
         addField(form, "Mật khẩu", passwordField, row);
-        addField(form, "Chọn ca", shiftPanel, row);
+        addField(form, "Chọn ca", shiftComboBox, row);
         row.insets = new Insets(12, 0, 0, 0);
         buttonPanel.setPreferredSize(new Dimension(420, 54));
         form.add(buttonPanel, row);
@@ -109,20 +103,8 @@ public class LoginPage extends JPanel {
         form.add(field, row);
     }
 
-    /** White until it is chosen, then blue. */
-    private static JToggleButton createShiftButton(String text, String icon) {
-        JToggleButton button = Theme.icon(Theme.paintPlain(new JToggleButton(text)), icon, 24);
-        button.setFont(Theme.font(Font.BOLD, 18));
-        button.addItemListener(e -> {
-            button.setBackground(button.isSelected() ? Theme.ACCENT : Theme.CARD);
-            button.setForeground(button.isSelected() ? Color.WHITE : Theme.INK);
-            Theme.icon(button, icon, 24);
-        });
-        return button;
-    }
-
     /** 0 for morning, 1 for afternoon, -1 if none is chosen yet. */
     private int selectedShift() {
-        return morningButton.isSelected() ? 0 : afternoonButton.isSelected() ? 1 : -1;
+        return shiftComboBox.getSelectedIndex() - 1;
     }
 }

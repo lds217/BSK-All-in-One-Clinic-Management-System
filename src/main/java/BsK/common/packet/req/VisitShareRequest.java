@@ -14,6 +14,8 @@ public class VisitShareRequest implements Packet {
   public enum Action {
     /** Asks for the link of the visit, for the QR code. Shows nothing to the patient yet. */
     LINK,
+    /** Asks for the link of the visit, to look at its folder. Creates nothing; the link is empty if there is no folder. */
+    FIND,
     /** The result was printed with the QR code: it and its images replace those of the last print. Answered when done. */
     SHARE,
     /** Moves everything the program has sent for the visit to the trash of Drive. The folder and its link stay. */

@@ -5,6 +5,10 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -16,6 +20,7 @@ import javax.swing.JTable;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
 import javax.swing.SwingConstants;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
@@ -25,7 +30,16 @@ import javax.swing.table.TableCellRenderer;
 class ReportTable extends JScrollPane {
 
     /** The type decides the format: String, Integer (12.345), Long (12.345 đ), LocalDate or PlainNumber. */
-    record Column(String title, Class<?> type, int width) {}
+    record Column(String title, Class<?> type, int width, Group group) {
+        Column(String title, Class<?> type, int width) {
+            this(title, type, width, null);
+        }
+    }
+
+    /** Neighbouring columns that belong together. Their name stands in a bar above them, and all have its colour. */
+    record Group(String name, Color color) {}
+
+    private static final int GROUP_BAR = 30;
 
     /** An ID or a year, shown without thousands separators. */
     record PlainNumber(int value) implements Comparable<PlainNumber> {
@@ -48,6 +62,7 @@ class ReportTable extends JScrollPane {
 
     /** A wide table scrolls sideways if its columns do not fit; otherwise they get narrower. */
     ReportTable(int sortedColumn, boolean wide, Column... columns) {
+        boolean grouped = Arrays.stream(columns).anyMatch(c -> c.group() != null);
         model = new DefaultTableModel(Arrays.stream(columns).map(Column::title).toArray(), 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -79,12 +94,21 @@ class ReportTable extends JScrollPane {
                     }
 
                     @Override
+                    protected void paintComponent(Graphics g) {
+                        super.paintComponent(g);
+                        paintGroups((Graphics2D) g, this, columns);
+                    }
+
+                    @Override
                     protected TableCellRenderer createDefaultRenderer() { // numbers are to the right, so are their titles
                         TableCellRenderer renderer = super.createDefaultRenderer();
                         return (table, title, selected, focused, row, column) -> {
                             JLabel label = (JLabel) renderer.getTableCellRendererComponent(table, title, selected, focused, row, column);
                             boolean text = columns[table.convertColumnIndexToModel(column)].type() == String.class;
                             label.setHorizontalAlignment(text ? SwingConstants.LEFT : SwingConstants.RIGHT);
+                            if (grouped) {
+                                label.setBorder(BorderFactory.createEmptyBorder(GROUP_BAR + 4, 6, 4, 8));
+                            }
                             return label;
                         };
                     }
@@ -98,7 +122,7 @@ class ReportTable extends JScrollPane {
         table.setAutoCreateRowSorter(true);
         table.getRowSorter().setSortKeys(List.of(new RowSorter.SortKey(sortedColumn, SortOrder.DESCENDING)));
         for (Class<?> type : new Class<?>[] {Integer.class, Long.class, PlainNumber.class, LocalDate.class}) {
-            table.setDefaultRenderer(type, new ValueRenderer());
+            table.setDefaultRenderer(type, new ValueRenderer(columns));
         }
         for (int i = 0; i < columns.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(columns[i].width());
@@ -106,6 +130,34 @@ class ReportTable extends JScrollPane {
         setViewportView(table);
         setBorder(BorderFactory.createEmptyBorder());
         getViewport().setBackground(Color.WHITE);
+        if (grouped) { // the names of the groups stay in sight
+            getHorizontalScrollBar().addAdjustmentListener(e -> table.getTableHeader().repaint());
+        }
+    }
+
+    private static void paintGroups(Graphics2D g, JTableHeader header, Column[] columns) {
+        for (int first = 0; first < columns.length; first++) {
+            Group group = columns[first].group();
+            if (group == null || first > 0 && group.equals(columns[first - 1].group())) {
+                continue;
+            }
+            int last = first;
+            while (last + 1 < columns.length && group.equals(columns[last + 1].group())) {
+                last++;
+            }
+            Rectangle bar = header.getHeaderRect(first).union(header.getHeaderRect(last));
+            g.setColor(group.color());
+            g.fillRect(bar.x + 1, 0, bar.width - 2, GROUP_BAR);
+            Rectangle seen = bar.intersection(header.getVisibleRect());
+            Graphics2D text = (Graphics2D) g.create();
+            text.clip(new Rectangle(bar.x, 0, bar.width, GROUP_BAR));
+            text.setColor(Theme.textOn(group.color()));
+            text.setFont(Theme.font(Font.BOLD, 15));
+            FontMetrics metrics = text.getFontMetrics();
+            BasicGraphicsUtils.drawString(header, text, group.name(), seen.x + 10,
+                    (GROUP_BAR - metrics.getHeight()) / 2f + metrics.getAscent());
+            text.dispose();
+        }
     }
 
     void show(List<Object[]> rows) {
@@ -114,11 +166,19 @@ class ReportTable extends JScrollPane {
     }
 
     private static final class ValueRenderer extends DefaultTableCellRenderer {
+        private final Column[] columns;
+
+        ValueRenderer(Column[] columns) {
+            this.columns = columns;
+        }
+
         private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused,
                                                        int row, int column) {
+            Group group = columns[table.convertColumnIndexToModel(column)].group();
+            setBackground(group == null ? null : Theme.tint(group.color()));
             super.getTableCellRendererComponent(table, value, selected, false, row, column);
             setText(switch (value) {
                 case null -> "";

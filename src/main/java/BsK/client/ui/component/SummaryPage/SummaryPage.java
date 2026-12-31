@@ -114,7 +114,11 @@ public class SummaryPage extends JPanel {
     private final BarList topServices = list(false);
     private final BarList topMedicines = list(false);
 
-    // Doctors
+    // Doctors. A visit has two of them, as in the exam form: each has its own colour everywhere.
+    private static final String REFERRING = "Bác sĩ chỉ định";
+    private static final String SONOGRAPHER = "Bác sĩ siêu âm";
+    private static final Color REFERRING_COLOR = Theme.ACCENT;
+    private static final Color SONOGRAPHER_COLOR = Theme.ORANGE;
     private final BarList exams = list(false);
     private final BarList ultrasounds = list(false);
     private final JPanel doctorTable = transparent(new BorderLayout());
@@ -132,10 +136,10 @@ public class SummaryPage extends JPanel {
 
     // Ultrasound types (templates) of everybody and of one doctor
     private final BarList allTypes = list(false);
-    private final Card doctorExams = card("Lượt khám", "clipboard", Theme.ACCENT);
-    private final Card doctorUltrasounds = card("Lượt siêu âm", "ultrasound", Theme.PURPLE);
-    private final Card doctorDays = card("Ngày làm việc", "calendar", Theme.ORANGE);
-    private final JLabel doctorTypesTitle = label("Loại siêu âm", Font.BOLD, 17, Theme.INK);
+    private final Card doctorExams = card(REFERRING, "clipboard", REFERRING_COLOR);
+    private final Card doctorUltrasounds = card(SONOGRAPHER, "ultrasound", SONOGRAPHER_COLOR);
+    private final Card doctorDays = card("Ngày làm việc", "calendar", Theme.GREEN);
+    private final JLabel doctorTypesTitle = label("Loại siêu âm", Font.BOLD, 17, SONOGRAPHER_COLOR);
     private final BarList doctorTypes = list(false);
 
     // The same doctor day by day
@@ -275,12 +279,12 @@ public class SummaryPage extends JPanel {
 
     private void showDoctors(List<DoctorSummary> doctors) {
         this.doctors = doctors;
-        List<Row> examRows = rows(doctors, d -> d.getExams().total());
+        List<Row> examRows = rows(doctors, d -> d.getExams().total(), REFERRING_COLOR);
         topDoctors.show(examRows, 0, NO_DATA);
         exams.show(examRows, 0, NO_DATA);
-        ultrasounds.show(rows(doctors, d -> d.getUltrasounds().total()), 0, NO_DATA);
+        ultrasounds.show(rows(doctors, d -> d.getUltrasounds().total(), SONOGRAPHER_COLOR), 0, NO_DATA);
         allTypes.show(typeRows(perTemplate(templateUses)), 0, NO_DATA);
-        fill(doctorTable, typeTable(3, List.of(text("Bác sĩ", 210), narrow("Ngày làm")), doctors.stream()
+        fill(doctorTable, typeTable(true, List.of(text("Bác sĩ", 250), narrow("Ngày làm")), doctors.stream()
                 .map(d -> new Work(List.of(doctorName(d), d.getDays().size()), d.getExams(), d.getUltrasounds(),
                         perTemplate(usesOf(d.getDoctorId())))).toList()));
         showDoctorList();
@@ -330,10 +334,10 @@ public class SummaryPage extends JPanel {
             return;
         }
         Map<Integer, Integer> types = perTemplate(usesOf(doctorId));
-        doctorExams.set(number(doctor.getExams().total()), describe(doctor.getExams()));
-        doctorUltrasounds.set(number(doctor.getUltrasounds().total()), describe(doctor.getUltrasounds()));
+        doctorExams.set(number(doctor.getExams().total()) + " lượt", describe(doctor.getExams()));
+        doctorUltrasounds.set(number(doctor.getUltrasounds().total()) + " lượt", describe(doctor.getUltrasounds()));
         doctorDays.set(number(doctor.getDays().size()), "");
-        doctorTypesTitle.setText("Loại siêu âm: " + doctorName(doctor));
+        doctorTypesTitle.setText(SONOGRAPHER + " " + doctorName(doctor) + ": loại siêu âm");
         doctorTypesTitle.setToolTipText(doctorName(doctor));
         List<Row> typeRows = new ArrayList<>(typeRows(types));
         int unknown = doctor.getUltrasounds().total() - sum(types);
@@ -344,7 +348,7 @@ public class SummaryPage extends JPanel {
 
         doctorDaysTitle.setText("Theo ngày: " + doctorName(doctor));
         doctorDaysTitle.setToolTipText(doctorName(doctor));
-        fill(doctorDayTable, typeTable(0, List.of(new ReportTable.Column("Ngày", LocalDate.class, 95)),
+        fill(doctorDayTable, typeTable(false, List.of(new ReportTable.Column("Ngày", LocalDate.class, 120)),
                 doctor.getDays().entrySet().stream().map(e -> new Work(List.of(LocalDate.parse(e.getKey())),
                         e.getValue().getExams(), e.getValue().getUltrasounds(), e.getValue().getTemplates())).toList()));
     }
@@ -356,8 +360,11 @@ public class SummaryPage extends JPanel {
         }
     }
 
-    /** One column per ultrasound type that occurs, the most frequent type first. */
-    private ReportTable typeTable(int sortedColumn, List<ReportTable.Column> first, List<Work> rows) {
+    /**
+     * First what was done as the referring doctor, then what was done as the ultrasound doctor, with one column per
+     * ultrasound type that occurs, the most frequent type first. Sorted by the first column or by the ultrasounds.
+     */
+    private ReportTable typeTable(boolean byUltrasounds, List<ReportTable.Column> first, List<Work> rows) {
         Map<Integer, Integer> perType = new HashMap<>();
         rows.forEach(row -> row.types().forEach((id, count) -> perType.merge(id, count, Integer::sum)));
         List<Integer> types = byFrequency(perType).map(Map.Entry::getKey).toList();
@@ -366,27 +373,33 @@ public class SummaryPage extends JPanel {
         boolean exams = rows.stream().anyMatch(row -> row.exams().total() > 0);
 
         List<ReportTable.Column> columns = new ArrayList<>(first);
-        columns.addAll(List.of(narrow("Lượt khám"), narrow("Siêu âm")));
-        types.forEach(id -> columns.add(narrow(names.get(id).replaceFirst("(?iu)^siêu âm (?=.)", ""))));
-        if (unknown) {
-            columns.add(narrow(UNKNOWN_TYPE));
-        }
+        ReportTable.Group referring = new ReportTable.Group(REFERRING, REFERRING_COLOR);
+        ReportTable.Group sonographer = new ReportTable.Group(SONOGRAPHER, SONOGRAPHER_COLOR);
+        columns.add(new ReportTable.Column("Tổng", Integer.class, exams ? 85 : 140, referring)); // the name must fit above it
         if (exams) {
-            columns.addAll(List.of(narrow("Khám thai"), narrow("Khám PK"), narrow("Khám khác")));
+            for (String type : List.of("Thai", "Phụ khoa", "Khác")) {
+                columns.add(new ReportTable.Column(type, Integer.class, 85, referring));
+            }
         }
-        ReportTable table = new ReportTable(sortedColumn, true, columns.toArray(ReportTable.Column[]::new));
+        int ultrasoundColumn = columns.size();
+        columns.add(new ReportTable.Column("Tổng", Integer.class, types.isEmpty() && !unknown ? 140 : 85, sonographer));
+        types.forEach(id -> columns.add(narrow(names.get(id).replaceFirst("(?iu)^siêu âm (?=.)", ""), sonographer)));
+        if (unknown) {
+            columns.add(narrow(UNKNOWN_TYPE, sonographer));
+        }
+        ReportTable table = new ReportTable(byUltrasounds ? ultrasoundColumn : 0, true, columns.toArray(ReportTable.Column[]::new));
         table.show(rows.stream().map(row -> {
             List<Object> cells = new ArrayList<>(row.first());
             cells.add(orBlank(row.exams().total()));
-            cells.add(orBlank(row.ultrasounds().total()));
-            types.forEach(id -> cells.add(orBlank(row.types().getOrDefault(id, 0))));
-            if (unknown) {
-                cells.add(orBlank(row.unknownTypes()));
-            }
             if (exams) {
                 cells.add(orBlank(row.exams().getPregnancy()));
                 cells.add(orBlank(row.exams().getGynecology()));
                 cells.add(orBlank(row.exams().getOther()));
+            }
+            cells.add(orBlank(row.ultrasounds().total()));
+            types.forEach(id -> cells.add(orBlank(row.types().getOrDefault(id, 0))));
+            if (unknown) {
+                cells.add(orBlank(row.unknownTypes()));
             }
             return cells.toArray();
         }).toList());
@@ -400,10 +413,14 @@ public class SummaryPage extends JPanel {
         panel.repaint();
     }
 
-    /** A column whose title may take several lines. */
     private static ReportTable.Column narrow(String title) {
+        return narrow(title, null);
+    }
+
+    /** A column whose title may take several lines. */
+    private static ReportTable.Column narrow(String title, ReportTable.Group group) {
         String text = (title.substring(0, 1).toUpperCase() + title.substring(1)).replace("&", "&amp;").replace("<", "&lt;");
-        return new ReportTable.Column("<html><div style='width:62px;text-align:right'>" + text + "</div></html>", Integer.class, 95);
+        return new ReportTable.Column("<html><div style='width:62px;text-align:right'>" + text + "</div></html>", Integer.class, 95, group);
     }
 
     /** Leaves a zero out, so that what was done stands out. */
@@ -426,7 +443,7 @@ public class SummaryPage extends JPanel {
 
     private List<Row> typeRows(Map<Integer, Integer> perTemplate) {
         Map<Integer, String> names = templateNames();
-        return byFrequency(perTemplate).map(e -> new Row(names.get(e.getKey()), e.getValue(), Theme.ACCENT)).toList();
+        return byFrequency(perTemplate).map(e -> new Row(names.get(e.getKey()), e.getValue(), SONOGRAPHER_COLOR)).toList();
     }
 
     private Map<Integer, String> templateNames() {
@@ -449,10 +466,10 @@ public class SummaryPage extends JPanel {
         return doctor.getName() + (doctor.isDeleted() ? " (đã xóa)" : "");
     }
 
-    private static List<Row> rows(List<DoctorSummary> doctors, ToIntFunction<DoctorSummary> value) {
+    private static List<Row> rows(List<DoctorSummary> doctors, ToIntFunction<DoctorSummary> value, Color color) {
         return doctors.stream().filter(d -> value.applyAsInt(d) > 0)
                 .sorted(Comparator.comparingInt(value).reversed())
-                .map(d -> new Row(doctorName(d), value.applyAsInt(d), Theme.ACCENT)).toList();
+                .map(d -> new Row(doctorName(d), value.applyAsInt(d), color)).toList();
     }
 
     private void showPatients(PatientSummary p, Totals now, Totals before, GetSummaryResponse s) {
@@ -661,7 +678,7 @@ public class SummaryPage extends JPanel {
 
     private JPanel createOverview() {
         JPanel bottom = transparent(new GridLayout(1, 3, 20, 0));
-        bottom.add(whitePanel("Bác sĩ khám nhiều nhất", topDoctors));
+        bottom.add(whitePanel("Bác sĩ chỉ định nhiều nhất", topDoctors));
         bottom.add(whitePanel("Dịch vụ dùng nhiều nhất", topServices));
         bottom.add(whitePanel("Thuốc kê nhiều nhất", topMedicines));
         return tab(new Card[] {visits, patients, average, newPatients}, chartPanel("Lượt khám", visitChart),
@@ -670,19 +687,21 @@ public class SummaryPage extends JPanel {
 
     private JPanel createDoctorTab() {
         // Everybody
-        JSplitPane right = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt siêu âm", Theme.scroll(ultrasounds)),
-                whitePanel("Loại siêu âm", Theme.scroll(allTypes)), 0.45);
-        JSplitPane bars = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt khám", Theme.scroll(exams)), right, 0.3);
+        JSplitPane right = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel(roleBar(SONOGRAPHER, "ultrasound", SONOGRAPHER_COLOR), Theme.scroll(ultrasounds)),
+                whitePanel(roleBar("Loại siêu âm", "ultrasound", SONOGRAPHER_COLOR), Theme.scroll(allTypes)), 0.45);
+        JSplitPane bars = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel(roleBar(REFERRING, "clipboard", REFERRING_COLOR), Theme.scroll(exams)), right, 0.3);
         doctorView.add(Ui.split(JSplitPane.VERTICAL_SPLIT, bars, whitePanel("Đóng góp của từng bác sĩ", doctorTable), 0.45), "all");
 
         // One doctor
         JPanel cardRow = transparent(new GridLayout(1, 3, 16, 0));
+        doctorExams.filled();
+        doctorUltrasounds.filled();
         for (Card card : new Card[] {doctorExams, doctorUltrasounds, doctorDays}) {
             cardRow.add(card);
         }
         JPanel one = transparent(new BorderLayout(0, 14));
         one.add(cardRow, BorderLayout.NORTH);
-        doctorDetails.add(whitePanel(doctorTypesTitle, Theme.scroll(doctorTypes)), "types");
+        doctorDetails.add(whitePanel(Ui.colorBar(doctorTypesTitle, "ultrasound", SONOGRAPHER_COLOR), Theme.scroll(doctorTypes)), "types");
         doctorDetails.add(whitePanel(doctorDaysTitle, doctorDayTable), "days");
 
         JButton byType = Ui.choice("Theo loại");
@@ -725,6 +744,10 @@ public class SummaryPage extends JPanel {
         JPanel tab = transparent(new BorderLayout());
         tab.add(doctorSplit, BorderLayout.CENTER);
         return tab;
+    }
+
+    private static JPanel roleBar(String title, String icon, Color color) {
+        return Ui.colorBar(label(title, Font.BOLD, 17, Theme.INK), icon, color);
     }
 
     private JPanel createPatientTab() {
