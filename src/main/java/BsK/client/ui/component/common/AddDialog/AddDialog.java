@@ -4,7 +4,10 @@ import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
+import BsK.client.ui.component.common.DateFields;
 import BsK.client.ui.component.common.DateLabelFormatter;
+import BsK.client.ui.component.common.Icons;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.entity.DoctorItem;
 import BsK.common.packet.req.*;
 import BsK.common.packet.res.*;
@@ -21,6 +24,7 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableColumn;
 import java.awt.*;
 import java.awt.event.*;
 import java.text.ParseException;
@@ -33,6 +37,11 @@ import BsK.common.util.date.DateUtils;
 
 @Slf4j
 public class AddDialog extends JDialog {
+    private static final Font LETTERS = Theme.font(Font.PLAIN, 16);
+    private static final Font STRONG_LETTERS = Theme.font(Font.BOLD, 16);
+    // The names of the doctors are longer than anything in the right fields
+    private static final double LEFT_SHARE = 0.6;
+
     // --- Left Panel (Input Form) ---
     private JTextField patientNameField;
 
@@ -98,22 +107,12 @@ public class AddDialog extends JDialog {
                 LocalStorage.currentMaxQueueNumber = newQueueNumber;
             }
             
-            JPanel panel = new JPanel();
-            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+            JPanel panel = Theme.transparent(new BorderLayout(0, 4));
+            panel.add(Theme.label("Thêm bệnh nhân vào khám thành công", Font.PLAIN, 18, Theme.INK), BorderLayout.NORTH);
+            panel.add(Theme.label("Số thứ tự: " + response.getQueueNumber(), Font.BOLD, 44, Theme.ACCENT), BorderLayout.CENTER);
 
-            JLabel messageLabel = new JLabel("Thêm bệnh nhân vào khám thành công");
-            messageLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-            messageLabel.setFont(new Font("Arial", Font.PLAIN, 16));
-
-            JLabel queueLabel = new JLabel("Số thứ tự: " + response.getQueueNumber());
-            queueLabel.setFont(new Font("Arial", Font.BOLD, 28));
-            queueLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-            panel.add(messageLabel);
-            panel.add(Box.createVerticalStrut(10));
-            panel.add(queueLabel);
-
-            JOptionPane.showMessageDialog(this, panel, "Thành công", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, panel, "Thành công", JOptionPane.INFORMATION_MESSAGE,
+                    Icons.of("check-circle", 72, Theme.GREEN));
             
             // Now that the dialog is closed, clear the form. 
             // The spinner will be correctly updated because LocalStorage is fresh.
@@ -160,15 +159,8 @@ public class AddDialog extends JDialog {
             // Update table data safely on the EDT
             patientTableModel.setDataVector(patientData, patientColumns);
 
-            // Set column widths after the model has been safely updated.
-            // This loop is also made safer by checking the actual number of columns.
-            int[] columnWidths = {60, 180, 70, 120, 300};
-            int columnCountInTable = patientTable.getColumnModel().getColumnCount();
-            int columnsToConfigure = Math.min(columnCountInTable, columnWidths.length);
-
-            for (int i = 0; i < columnsToConfigure; i++) {
-                patientTable.getColumnModel().getColumn(i).setPreferredWidth(columnWidths[i]);
-            }
+            // The new data has also made new columns
+            setColumnWidths();
 
             // Update pagination controls
             if (pageSpinner != null) {
@@ -229,6 +221,18 @@ public class AddDialog extends JDialog {
         });
     }
 
+    /** If there is too little space, only the address is cut off. */
+    private void setColumnWidths() {
+        int[] widths = Theme.isNarrowScreen() ? new int[]{62, 200, 82, 118, 202} : new int[]{70, 234, 90, 114, 340};
+        for (int i = 0; i < widths.length; i++) {
+            TableColumn column = patientTable.getColumnModel().getColumn(i);
+            column.setPreferredWidth(widths[i]);
+            if (i < widths.length - 1) {
+                column.setMinWidth(widths[i]);
+            }
+        }
+    }
+
     private int findProvinceIndex(String province) {
         for (int i = 0; i < LocalStorage.provinces.length; i++) {
             if (TextUtils.removeAccents(LocalStorage.provinces[i]).equals(TextUtils.removeAccents(province))) {
@@ -277,18 +281,10 @@ public class AddDialog extends JDialog {
         super(parent, "Thêm Bệnh Nhân", true);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
-        // Set size of the dialog
-        setSize(1450, 820);
+        Theme.size(this, 1640, 880);
         // Put in the middle of parent window
         setLocationRelativeTo(parent);
         setResizable(true);
-        
-        // UI Fonts and Dimensions (labels bigger, fields smaller)
-        Font labelFont = new Font("Arial", Font.BOLD, 18);
-        Font textFont = new Font("Arial", Font.PLAIN, 14);
-        Font titleFont = new Font("Arial", Font.BOLD, 18);
-        Dimension textFieldSize = new Dimension(100, 26);
-        Dimension comboBoxSize = new Dimension(100, 26);
         
         // Ensure modal behavior and proper parent relationship
         setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
@@ -317,8 +313,6 @@ public class AddDialog extends JDialog {
         ClientHandler.addResponseListener(AddCheckupResponse.class, addCheckupResponseListener);
         ClientHandler.addResponseListener(GetRecentPatientResponse.class, getRecentPatientResponseListener);
 
-    
-
         sendGetRecentPatientRequest();
         // Add patent table on the right side
         // Add a scroll pane to the table
@@ -330,14 +324,8 @@ public class AddDialog extends JDialog {
         };
 
         patientTable = new JTable(patientTableModel);
-        patientTable.setFont(textFont);
-        patientTable.setRowHeight(35);
         patientTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        // Set column widths: id, name, birthyear, sdt, address
-        int[] columnWidths = {60, 180, 70, 120, 300};
-        for (int i = 0; i < columnWidths.length; i++) {
-            patientTable.getColumnModel().getColumn(i).setPreferredWidth(columnWidths[i]);
-        }
+        setColumnWidths();
         JScrollPane scrollPane = new JScrollPane(patientTable);
 
         patientTable.addMouseListener(new MouseAdapter() {
@@ -352,156 +340,34 @@ public class AddDialog extends JDialog {
             }
         });
 
-        // Set layout of the dialog
-        // left side is the text fields, right side is the patient list
-
-        setLayout(new BorderLayout());
-
-        JPanel inputPanel = new JPanel();
-        inputPanel.setLayout(new GridBagLayout());
-        GridBagConstraints mainGbc = new GridBagConstraints();
-        mainGbc.fill = GridBagConstraints.HORIZONTAL;
-        mainGbc.anchor = GridBagConstraints.NORTHWEST;
-        mainGbc.insets = new Insets(5, 5, 5, 5);
-        mainGbc.weightx = 1.0;
-
         // --- Patient Info Panel ---
-        JPanel patientInfoPanel = new JPanel(new GridBagLayout());
-        patientInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin bệnh nhân",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridx = 0;
-        mainGbc.gridy = 0;
-        mainGbc.gridwidth = 1;
-        inputPanel.add(patientInfoPanel, mainGbc);
+        JPanel patientInfoPanel = createCard("Thông tin bệnh nhân");
 
-        // --- Address Info Panel ---
-        JPanel addressInfoPanel = new JPanel(new GridBagLayout());
-        addressInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Địa chỉ",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 1;
-        inputPanel.add(addressInfoPanel, mainGbc);
+        patientPhoneField = new JTextField();
+        addField(patientInfoPanel, 0, 0, 3, "Số điện thoại", patientPhoneField);
 
-        // --- Patient Action Panel (NEW) ---
-        JPanel patientActionPanel = new JPanel(new GridBagLayout());
-        patientActionPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thao tác bệnh nhân",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 2; // This goes after address panel
-        inputPanel.add(patientActionPanel, mainGbc);
+        patientNameField = new JTextField();
+        addField(patientInfoPanel, 1, 0, 3, "Họ và tên", patientNameField);
 
-        // --- Checkup Info Panel (MOVED DOWN) ---
-        JPanel checkupInfoPanel = new JPanel(new GridBagLayout());
-        checkupInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin đăng ký khám",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 3; // This goes after patient action panel
-        inputPanel.add(checkupInfoPanel, mainGbc);
-        
-        // Placeholder for other components if any, or adjust weighting
-        mainGbc.gridy = 4;
-        mainGbc.weighty = 1.0; // Allow inputPanel to take remaining vertical space if needed
-        inputPanel.add(new JPanel(), mainGbc); // Empty panel to push others up
-
-
-        GridBagConstraints gbc = new GridBagConstraints(); // Re-use gbc for internal panel layouts
-        gbc.fill = GridBagConstraints.HORIZONTAL; // Changed from BOTH to HORIZONTAL for most fields
-        gbc.anchor = GridBagConstraints.WEST; // Align components to the left
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weighty = 0.0;
-
-        // Phone (Row 2, Col 0-2) & Patient ID (Row 3, Col 0-1)
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel phoneLabel = new JLabel("Số điện thoại:");
-        phoneLabel.setFont(labelFont);
-        patientInfoPanel.add(phoneLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3; // Span more columns since we removed the search button
-        patientPhoneField = new JTextField(10);
-        patientPhoneField.setFont(textFont);
-        patientPhoneField.setPreferredSize(textFieldSize);
-        patientInfoPanel.add(patientPhoneField, gbc);
-        gbc.gridwidth = 1; // Reset
-        // Populate Patient Info Panel
-        // Patient Name (Row 0, Col 0-1) - now spans more columns since we removed the plus button
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 1;
-        JLabel nameLabel = new JLabel("Họ và tên:");
-        nameLabel.setFont(labelFont);
-        patientInfoPanel.add(nameLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3; // Span more columns since we removed the search button
-        gbc.weightx = 1.0; // Allow patient name field to expand
-        patientNameField = new JTextField(15);
-        patientNameField.setFont(textFont);
-        patientNameField.setPreferredSize(textFieldSize);
-        patientInfoPanel.add(patientNameField, gbc);
-        gbc.weightx = 0.0; // Reset
-        gbc.gridwidth = 1; // Reset
-
-        // DOB (Row 1, Col 0-1) & Gender (Row 1, Col 2-3)
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 1;
-        JLabel dobLabel = new JLabel("Ngày sinh:");
-        dobLabel.setFont(labelFont);
-        patientInfoPanel.add(dobLabel, gbc);
-
-        gbc.gridx = 1;
         UtilDateModel model = new UtilDateModel();
         Properties p = new Properties();
         p.put("text.month", "Tháng");
         p.put("text.year", "Năm");
         // Remove "text.today" since DOB shouldn't default to today
         JDatePanelImpl datePanel = new JDatePanelImpl(model, p);
-        dobPicker = new JDatePickerImpl(datePanel, new DateLabelFormatter());
-        dobPicker.getJFormattedTextField().setFont(textFont);
+        dobPicker = DateFields.style(new JDatePickerImpl(datePanel, new DateLabelFormatter()));
+        dobPicker.getJFormattedTextField().setFont(LETTERS);
+        dobPicker.getJFormattedTextField().putClientProperty("JTextField.placeholderText", "dd/mm/yyyy");
         dobPicker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
         setupDateFieldForDirectInput(dobPicker);
-        dobPicker.setPreferredSize(new Dimension(140, 26));
-        patientInfoPanel.add(dobPicker, gbc);
+        addField(patientInfoPanel, 2, 0, 1, "Ngày sinh", dobPicker);
 
-        gbc.gridx = 2;
-        JLabel genderLabel = new JLabel("Giới tính:");
-        genderLabel.setFont(labelFont);
-        patientInfoPanel.add(genderLabel, gbc);
-
-        gbc.gridx = 3;
         patientGenderField = new JComboBox<>(new String[]{"Nữ", "Nam"});
-        patientGenderField.setFont(textFont);
-        patientGenderField.setPreferredSize(comboBoxSize);
-        patientInfoPanel.add(patientGenderField, gbc);
+        addField(patientInfoPanel, 2, 2, 1, "Giới tính", patientGenderField);
 
-        
-
-        // Patient ID (Row 3, Col 0-1)
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel patientIdLabel = new JLabel("Mã BN:");
-        patientIdLabel.setFont(labelFont);
-        patientInfoPanel.add(patientIdLabel, gbc);
-
-       
-
-        gbc.gridx = 1;
-        patientIdField = new JTextField(5);
-        patientIdField.setFont(textFont);
-        patientIdField.setPreferredSize(textFieldSize);
+        patientIdField = new JTextField();
         patientIdField.setEditable(false);
-        patientInfoPanel.add(patientIdField, gbc);
+        addField(patientInfoPanel, 3, 0, 1, "Mã BN", patientIdField);
 
         patientIdField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -520,115 +386,43 @@ public class AddDialog extends JDialog {
             }
         });
 
-        // CCCD (Row 4, Col 0-3)
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 1;
-        JLabel cccdLabel = new JLabel("CCCD/DDCN:");
-        cccdLabel.setFont(labelFont);
-        patientInfoPanel.add(cccdLabel, gbc);
+        cccdField = new JTextField();
+        addField(patientInfoPanel, 3, 2, 1, "CCCD/DDCN", cccdField);
 
-        gbc.gridx = 1;
-        gbc.gridwidth = 3; // Span across remaining columns
-        cccdField = new JTextField(15);
-        cccdField.setFont(textFont);
-        cccdField.setPreferredSize(textFieldSize);
-        patientInfoPanel.add(cccdField, gbc);
-        gbc.gridwidth = 1; // Reset
+        // --- Patient Action Panel ---
+        JPanel patientActionPanel = createCard("Thao tác bệnh nhân");
 
-        // Populate Patient Action Panel
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        gbc.gridwidth = 4;
-        gbc.weightx = 1.0;
-        addPatientButton = new JButton("Thêm bệnh nhân mới");
-        addPatientButton.setFont(textFont);
-        addPatientButton.setEnabled(true);
-        patientActionPanel.add(addPatientButton, gbc);
+        addPatientButton = Theme.icon(Theme.button("Thêm bệnh nhân mới", Theme.GREEN), "user-plus", 22);
+        addPatientButton.setFont(STRONG_LETTERS);
+        addButton(patientActionPanel, 0, 0, 2, addPatientButton, 42);
 
-        // Add note label
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 4;
-        gbc.weightx = 1.0;
-        JLabel noteLabel = new JLabel("<html><i>Lưu ý: Thêm bệnh nhân chưa thêm vào hàng đợi khám. Cần thực hiện thêm vào hàng đợi ở bước tiếp theo.</i></html>");
-        noteLabel.setFont(new Font("Arial", Font.ITALIC, 12));
-        noteLabel.setForeground(new Color(100, 100, 100));
-        patientActionPanel.add(noteLabel, gbc);
+        clearButton = Theme.icon(Theme.plainButton("Làm mới"), "refresh-cw", 20);
+        clearButton.setFont(STRONG_LETTERS);
+        addButton(patientActionPanel, 0, 2, 2, clearButton, 42);
 
-        // Add clear button
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 4;
-        gbc.weightx = 1.0;
-        clearButton = new JButton("Làm mới");
-        clearButton.setFont(textFont);
-        patientActionPanel.add(clearButton, gbc);
+        JLabel noteLabel = Theme.label("<html>Lưu ý: Thêm bệnh nhân chưa thêm vào hàng đợi khám.<br>"
+                + "Cần thực hiện thêm vào hàng đợi ở bước tiếp theo.</html>", Font.PLAIN, 14, Theme.MUTED);
+        patientActionPanel.add(noteLabel, cell(1, 0, 4));
 
-        // Reset for checkup panel
-        gbc.weightx = 0.0;
-        gbc.gridwidth = 1;
+        // --- Checkup Info Panel ---
+        JPanel checkupInfoPanel = createCard("Thông tin đăng ký khám");
 
-        // Populate Checkup Info Panel (UPDATED)
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-        JLabel doctorLabel = new JLabel("Bác sĩ khám:");
-        doctorLabel.setFont(labelFont);
-        checkupInfoPanel.add(doctorLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.5;
         doctorComboBox = new JComboBox<>(LocalStorage.doctorsName.toArray(new DoctorItem[0]));
-        doctorComboBox.setFont(textFont);
-        doctorComboBox.setPreferredSize(comboBoxSize);
-        checkupInfoPanel.add(doctorComboBox, gbc);
+        addField(checkupInfoPanel, 0, 0, 1, "Bác sĩ khám", doctorComboBox);
 
-        // Checkup Type on the same row
-        gbc.gridx = 2;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-        JLabel checkupTypeLabel = new JLabel("Loại khám:");
-        checkupTypeLabel.setFont(labelFont);
-        checkupInfoPanel.add(checkupTypeLabel, gbc);
+        checkupTypeComboBox = new JComboBox<>(new String[]{"PHỤ KHOA", "THAI", "KHÁC"});
+        addField(checkupInfoPanel, 0, 2, 1, "Loại khám", checkupTypeComboBox);
 
-        gbc.gridx = 3;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.5;
-        String[] checkupTypeOptions = {"PHỤ KHOA", "THAI", "KHÁC"};
-        checkupTypeComboBox = new JComboBox<>(checkupTypeOptions);
-        checkupTypeComboBox.setFont(textFont);
-        checkupTypeComboBox.setPreferredSize(comboBoxSize);
-        checkupInfoPanel.add(checkupTypeComboBox, gbc);
-        gbc.weightx = 0.0;
-
-        gbc.gridy++; // Move to a new row for STT controls
-
-        // Label for STT
-        JLabel sttLabel = new JLabel("STT cho BN:");
-        sttLabel.setFont(labelFont);
-        gbc.gridx = 0;
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.gridwidth = 1;
-        checkupInfoPanel.add(sttLabel, gbc);
-
-        // Spinner for STT
-        gbc.gridx = 1;
         SpinnerNumberModel queueSpinnerModel = new SpinnerNumberModel(LocalStorage.currentMaxQueueNumber + 1, 1, 999, 1); // (defaultValue, min, max, step)
         queueNumberSpinner = new JSpinner(queueSpinnerModel);
-        queueNumberSpinner.setFont(textFont);
         queueNumberSpinner.setEnabled(false); // Disabled by default
-        checkupInfoPanel.add(queueNumberSpinner, gbc);
+        addField(checkupInfoPanel, 1, 0, 1, "STT cho BN", queueNumberSpinner);
 
         // Checkbox to enable/disable STT spinner
-        gbc.gridx = 2;
-        gbc.gridwidth = 2; // Span 2 columns
-        gbc.anchor = GridBagConstraints.EAST;
         specifyQueueNumberCheckBox = new JCheckBox("Chỉ định STT");
-        specifyQueueNumberCheckBox.setFont(labelFont);
-        checkupInfoPanel.add(specifyQueueNumberCheckBox, gbc);
+        specifyQueueNumberCheckBox.setFont(STRONG_LETTERS);
+        specifyQueueNumberCheckBox.setOpaque(false);
+        checkupInfoPanel.add(specifyQueueNumberCheckBox, cell(1, 2, 2));
 
         // Add listener to enable/disable spinner when checkbox is toggled
         specifyQueueNumberCheckBox.addActionListener(e -> {
@@ -638,21 +432,8 @@ public class AddDialog extends JDialog {
         });
         suggestQueueNumber();
 
-
-        // Add the main action button - spans full width and is more prominent
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 4;
-        gbc.weightx = 1.0;
-        gbc.insets = new Insets(15, 5, 5, 5); // Extra top margin for separation
-
-        // Option 1: Single combined button
-        saveButton = new JButton("Thêm vào hàng đợi khám");
-        // Option 2: More explicit button
-        // saveButton = new JButton("Thêm bệnh nhân vào hàng đợi khám");
-
-        saveButton.setFont(new Font("Arial", Font.BOLD, 16)); // Make it more prominent
-        saveButton.setPreferredSize(new Dimension(0, 35)); // Taller button
+        saveButton = Theme.icon(Theme.button("Thêm vào hàng đợi khám", Theme.ACCENT), "health-check", 26);
+        saveButton.setFont(Theme.font(Font.BOLD, 18));
         saveButton.setEnabled(false);
         saveButton.addActionListener(e -> {
             int patientId = Integer.parseInt(patientIdField.getText());
@@ -673,73 +454,24 @@ public class AddDialog extends JDialog {
             log.info("Sending AddCheckupRequest with queue number: {} for shift {}", queueNumber, LocalStorage.currentShift);
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new AddCheckupRequest(patientId, doctorId, LocalStorage.userId, selectedCheckupType, "CHỜ KHÁM", queueNumber, LocalStorage.currentShift));
         });
-        checkupInfoPanel.add(saveButton, gbc);
+        addButton(checkupInfoPanel, 2, 0, 4, saveButton, 48);
 
         // Initially disable checkup controls until a patient is selected
         setCheckupControlsEnabled(false);
 
-        // Reset insets and weights
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weightx = 0.0;
-        gbc.gridwidth = 1;
+        // --- Address Info Panel ---
+        JPanel addressInfoPanel = createCard("Địa chỉ");
 
+        customerAddressField = new JTextField();
+        addField(addressInfoPanel, 0, 0, 3, "Địa chỉ cụ thể", customerAddressField);
 
-        // Populate Address Info Panel
-        // Address (Street) (Row 0)
-        gbc.gridy = 0; 
-        gbc.gridx = 0;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-        JLabel addressLabel = new JLabel("Địa chỉ cụ thể:");
-        addressLabel.setFont(labelFont);
-        addressInfoPanel.add(addressLabel, gbc); // Changed label slightly for clarity
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3; 
-        gbc.weightx = 1.0; 
-        customerAddressField = new JTextField(20);
-        customerAddressField.setFont(textFont);
-        customerAddressField.setPreferredSize(textFieldSize);
-        addressInfoPanel.add(customerAddressField, gbc);
-        gbc.weightx = 0.0; 
-
-        // Province, Ward, Ward ComboBoxes on a single line (Row 1)
-        gbc.gridy++;
-        gbc.gridx = 0; // Start from the first column for the combo boxes
-        gbc.gridwidth = 1; // Each combo box takes 1 logical column in this setup
-        gbc.weightx = 0.33; // Distribute space among the three combo boxes
-        // Add Tỉnh/Thành phố label before provinceComboBox
-        gbc.gridx = 0;
-        JLabel provinceLabel = new JLabel("Tỉnh/Thành phố", SwingConstants.RIGHT);
-        provinceLabel.setFont(labelFont);
-        addressInfoPanel.add(provinceLabel, gbc);
-
-        gbc.gridx = 1;
         provinceComboBox = new JComboBox<>(LocalStorage.provinces != null ? LocalStorage.provinces : new String[]{"Tỉnh/TP"});
-        provinceComboBox.setFont(textFont);
-        provinceComboBox.setPreferredSize(comboBoxSize);
-        addressInfoPanel.add(provinceComboBox, gbc);
+        addField(addressInfoPanel, 1, 0, 1, "Tỉnh/Thành phố", provinceComboBox);
 
-        gbc.gridx = 2;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.33;
-        JLabel wardLabel = new JLabel("Xã/Phường", SwingConstants.RIGHT);
-        wardLabel.setFont(labelFont);
-        addressInfoPanel.add(wardLabel, gbc);
-
-        gbc.gridx = 3;
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.33;
         wardModel = new DefaultComboBoxModel<>(new String[]{"Xã/Phường"});
         wardComboBox = new JComboBox<>(wardModel);
-        wardComboBox.setFont(textFont);
-        wardComboBox.setPreferredSize(comboBoxSize);
         wardComboBox.setEnabled(false);
-        addressInfoPanel.add(wardComboBox, gbc);
-
-        gbc.gridx = 2;
-        gbc.weightx = 0.0; // Reset weightx for any subsequent components in this panel
-        gbc.gridwidth = 1; // Reset gridwidth
+        addField(addressInfoPanel, 1, 2, 1, "Xã/Phường", wardComboBox);
 
         // Province ComboBox Listener
         provinceComboBox.addActionListener(new ActionListener() {
@@ -756,53 +488,60 @@ public class AddDialog extends JDialog {
             }
         });
 
-        // Make the left panel narrower
-        inputPanel.setMinimumSize(new Dimension(300, 0));
-        
-        // Wrap inputPanel in a JScrollPane
-        JScrollPane inputScrollPane = new JScrollPane(inputPanel);
-        inputScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        inputScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER); // Usually not needed for forms
-        inputScrollPane.setBorder(BorderFactory.createEmptyBorder()); // Remove scroll pane's own border
+        // The weight of a card is the number of its rows, so all rows get the same share of the height that is left over
+        JPanel inputPanel = Theme.transparent(new GridBagLayout());
+        GridBagConstraints card = new GridBagConstraints();
+        card.fill = GridBagConstraints.BOTH;
+        card.gridx = 0;
+        card.weightx = 1;
+        card.weighty = 4;
+        inputPanel.add(patientInfoPanel, card);
+        card.insets = new Insets(Theme.isLowScreen() ? 10 : 14, 0, 0, 0);
+        card.weighty = 2;
+        inputPanel.add(addressInfoPanel, card);
+        inputPanel.add(patientActionPanel, card);
+        card.weighty = 3;
+        inputPanel.add(checkupInfoPanel, card);
+
+        JScrollPane inputScrollPane = Theme.scroll(inputPanel);
         // Enforce a usable width for the form so the split pane can't squeeze it when the
         // right side (search bar) needs more room, and so the bold labels aren't clipped.
         inputScrollPane.setMinimumSize(new Dimension(560, 0));
 
         // Create right panel for table and pagination
-        JPanel rightPanel = new JPanel(new BorderLayout());
-        rightPanel.add(createSearchPanel(), BorderLayout.NORTH); // Add new search panel
+        JPanel rightPanel = Theme.card(new JPanel(new BorderLayout(0, 10)), "Tìm kiếm bệnh nhân");
+        rightPanel.add(createSearchPanel(), BorderLayout.NORTH);
         rightPanel.add(scrollPane, BorderLayout.CENTER);
         
         // Create pagination panel
-        JPanel paginationPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        JLabel prevLabel = new JLabel("Trang:");
-        prevLabel.setFont(labelFont);
-        paginationPanel.add(prevLabel);
+        JPanel paginationPanel = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        paginationPanel.add(Theme.label("Trang", Font.BOLD, 16, Theme.INK));
         
         // Page spinner
         SpinnerNumberModel spinnerModel = new SpinnerNumberModel(1, 1, 1, 1);
         pageSpinner = new JSpinner(spinnerModel);
-        pageSpinner.setPreferredSize(new Dimension(60, 25));
+        pageSpinner.setFont(LETTERS);
+        pageSpinner.setPreferredSize(Theme.fieldSize(90));
         JSpinner.DefaultEditor editor = (JSpinner.DefaultEditor) pageSpinner.getEditor();
         editor.getTextField().setHorizontalAlignment(JTextField.CENTER);
         paginationPanel.add(pageSpinner);
         
         // Pagination info label
-        paginationLabel = new JLabel("/ 1 (0 bệnh nhân)");
-        paginationLabel.setFont(textFont);
+        paginationLabel = Theme.label("/ 1 (0 bệnh nhân)", Font.PLAIN, 16, Theme.INK);
         paginationPanel.add(paginationLabel);
         
         rightPanel.add(paginationPanel, BorderLayout.SOUTH);
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, inputScrollPane, rightPanel);
+        splitPane.setOpaque(false);
+        splitPane.setBorder(null);
         // Keep the form at a fixed, readable width (wide enough for the bold labels)
         // and give all extra space to the table/search side.
-        splitPane.setDividerLocation(680);
+        splitPane.setDividerLocation(Theme.isNarrowScreen() ? 616 : 680);
         splitPane.setResizeWeight(0.0);
-        add(splitPane, BorderLayout.CENTER);
-
-
-
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(splitPane, BorderLayout.CENTER);
+        add(page, BorderLayout.CENTER);
 
         // Add Escape key listener to close dialog
         JRootPane rootPane = this.getRootPane();
@@ -1040,33 +779,92 @@ private void setupDebounceSearch() {
     }
 
     private JPanel createSearchPanel() {
-        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        searchPanel.setBorder(BorderFactory.createTitledBorder("Tìm kiếm bệnh nhân"));
+        JPanel searchPanel = Theme.transparent(new GridBagLayout());
 
-        searchPanel.add(new JLabel("Mã BN:"));
-        searchIdField = new JTextField(5);
+        searchIdField = Theme.search(new JTextField(), null);
         searchIdField.setToolTipText("Tìm kiếm theo mã bệnh nhân");
-        searchPanel.add(searchIdField);
+        addSearchField(searchPanel, 0, 0.14, "Mã BN", searchIdField);
 
-        searchPanel.add(new JLabel("Họ tên:"));
-        searchNameField = new JTextField(12);
+        searchNameField = Theme.search(new JTextField(), "Không cần gõ dấu");
         searchNameField.setToolTipText("Tìm kiếm theo họ tên (không cần dấu)");
-        searchPanel.add(searchNameField);
+        addSearchField(searchPanel, 1, 0.46, "Họ tên", searchNameField);
 
-        searchPanel.add(new JLabel("SĐT:"));
-        searchPhoneField = new JTextField(9);
-        searchPanel.add(searchPhoneField);
+        searchPhoneField = Theme.search(new JTextField(), null);
+        addSearchField(searchPanel, 2, 0.4, "SĐT", searchPhoneField);
 
-        JButton clearSearchButton = new JButton("Xóa tìm kiếm");
+        JButton clearSearchButton = Theme.icon(Theme.plainButton("Xóa tìm kiếm"), "x", 18);
+        clearSearchButton.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 16));
         clearSearchButton.addActionListener(e -> {
             searchIdField.setText("");
             searchNameField.setText("");
             searchPhoneField.setText("");
             sendGetRecentPatientRequest(); // Fetch initial list
         });
-        searchPanel.add(clearSearchButton);
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridy = 1;
+        cell.fill = GridBagConstraints.VERTICAL;
+        searchPanel.add(clearSearchButton, cell);
 
         return searchPanel;
+    }
+
+    /** The name stands above the field, so that three fields and the button fit in one row. */
+    private static void addSearchField(JPanel panel, int column, double weight, String name, JTextField field) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = column;
+        cell.gridy = 0;
+        cell.anchor = GridBagConstraints.WEST;
+        cell.insets = new Insets(0, 0, 3, 0);
+        panel.add(Theme.label(name, Font.BOLD, 16, Theme.INK), cell);
+
+        field.setFont(LETTERS);
+        field.setPreferredSize(Theme.fieldSize(0));
+        cell.gridy = 1;
+        cell.weightx = weight;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(0, 0, 0, 12);
+        panel.add(field, cell);
+    }
+
+    // ----- The cards of the form -----
+
+    /** A card with four columns: name, field, name, field. They are equally wide in every card, so all fields stand in line. */
+    private static JPanel createCard(String title) {
+        GridBagLayout columns = new GridBagLayout();
+        columns.columnWidths = new int[] {132, 100, 120, 100};
+        return Theme.card(new JPanel(columns), title);
+    }
+
+    /** Puts the name into this column and the field into the next one or more. */
+    private static void addField(JPanel card, int row, int column, int width, String name, JComponent field) {
+        card.add(Theme.label(name, Font.BOLD, 16, Theme.INK), cell(row, column, 1));
+        field.setFont(LETTERS);
+        field.setPreferredSize(Theme.fieldSize(100));
+        GridBagConstraints cell = cell(row, column + 1, width);
+        cell.weightx = column == 0 ? LEFT_SHARE : 1 - LEFT_SHARE;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        card.add(field, cell);
+    }
+
+    /** The button fills its columns, and gets higher if there is space. */
+    private static void addButton(JPanel card, int row, int column, int width, JButton button, int height) {
+        button.setPreferredSize(new Dimension(100, height));
+        GridBagConstraints cell = cell(row, column, width);
+        cell.weightx = column == 0 ? LEFT_SHARE : 1 - LEFT_SHARE;
+        cell.fill = GridBagConstraints.BOTH;
+        cell.insets.top = 8;
+        card.add(button, cell);
+    }
+
+    private static GridBagConstraints cell(int row, int column, int width) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = column;
+        cell.gridy = row;
+        cell.gridwidth = width;
+        cell.weighty = 1;
+        cell.anchor = GridBagConstraints.WEST;
+        cell.insets = new Insets(2, column == 2 ? 14 : 0, 2, 0);
+        return cell;
     }
 
     private void handleRowSelection(int selectedRow) {
@@ -1225,19 +1023,7 @@ private void setupDebounceSearch() {
         textField.addFocusListener(new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent e) {
-                SwingUtilities.invokeLater(() -> {
-                    if (textField.getText().isEmpty()) {
-                        textField.setForeground(Color.BLACK);
-                    }
-                    textField.selectAll();
-                });
-            }
-
-            @Override
-            public void focusLost(FocusEvent e) {
-                if (textField.getText().isEmpty()) {
-                    textField.setForeground(Color.GRAY);
-                }
+                SwingUtilities.invokeLater(textField::selectAll);
             }
         });
 

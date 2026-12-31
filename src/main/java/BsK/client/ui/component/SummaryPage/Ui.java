@@ -1,14 +1,15 @@
 package BsK.client.ui.component.SummaryPage;
 
+import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.client.ui.component.common.RoundedPanel;
+import BsK.client.ui.component.common.Theme;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.LayoutManager;
 import java.awt.RenderingHints;
 import java.util.Locale;
 import javax.swing.BorderFactory;
@@ -16,24 +17,14 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
-import javax.swing.SwingConstants;
 import javax.swing.plaf.basic.BasicSplitPaneDivider;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
 
-/** Colours, number formats and small components shared by the report page and the history window. */
+/** Number formats and small components shared by the report page, the history window and the prenatal form. */
 public final class Ui {
 
-    public static final Color INK = new Color(31, 41, 55);
-    public static final Color MUTED = new Color(107, 114, 128);
-    public static final Color LINE = new Color(229, 231, 235);
-    public static final Color ACCENT = new Color(59, 130, 246);
-    public static final Color UNSELECTED = new Color(226, 232, 240);
-    static final Color PURPLE = new Color(139, 92, 246);
-    static final Color GREEN = new Color(16, 185, 129);
-    static final Color ORANGE = new Color(245, 158, 11);
-
+    private static final Color NOT_CHOSEN = new Color(226, 232, 240);
     private static final Color GRIP = new Color(148, 163, 184);
 
     private Ui() {
@@ -59,50 +50,43 @@ public final class Ui {
         return (total == 0 ? 0 : Math.round(100.0 * part / total)) + "%";
     }
 
-    public static Font font(int style, int size) {
-        return new Font("Segoe UI", style, size);
-    }
-
-    public static JLabel label(String text, int style, int size, Color color) {
-        JLabel label = new JLabel(text);
-        label.setFont(font(style, size));
-        label.setForeground(color);
-        return label;
-    }
-
-    public static JButton button(String text, Color background, Color foreground) {
+    /** One of several buttons of which one is chosen: gray until {@link #setSelected} makes it blue. */
+    public static JButton choice(String text) {
         JButton button = new JButton(text);
-        button.setUI(new RoundedButtonUI(background, foreground, 10));
-        button.setFont(font(Font.BOLD, 13));
-        button.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+        button.setUI(new RoundedButtonUI(NOT_CHOSEN, Theme.INK, 9));
+        button.setFont(Theme.font(Font.BOLD, 15));
+        button.setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
+        return button;
+    }
+
+    /** The same with one of the {@link Icons} instead of a text. */
+    public static JButton iconChoice(String icon) {
+        JButton button = Theme.icon(choice(""), icon, 20);
+        button.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         return button;
     }
 
     public static void setSelected(JButton button, boolean selected) {
-        button.setBackground(selected ? ACCENT : UNSELECTED);
-        button.setForeground(selected ? Color.WHITE : INK);
-    }
-
-    public static JPanel transparent(LayoutManager layout) {
-        JPanel panel = new JPanel(layout);
-        panel.setOpaque(false);
-        return panel;
+        button.setBackground(selected ? Theme.ACCENT : NOT_CHOSEN);
+        button.setForeground(selected ? Color.WHITE : Theme.INK);
+        if (button.getIcon() instanceof Icons.Tinted icon) {
+            button.setIcon(icon.in(button.getForeground()));
+        }
     }
 
     public static JPanel whitePanel(JComponent header, JComponent body) {
-        RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
-        panel.setLayout(new BorderLayout(0, 8));
-        panel.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
+        JPanel panel = whitePanel((String) null, body);
         panel.add(header, BorderLayout.NORTH);
+        return panel;
+    }
+
+    public static JPanel whitePanel(String title, JComponent body) {
+        JPanel panel = Theme.card(new JPanel(new BorderLayout(0, 8)), title);
         panel.add(body, BorderLayout.CENTER);
         // The layout weights alone decide the size, whatever the contents would like to have.
         panel.setPreferredSize(new Dimension(0, 0));
         panel.setMinimumSize(new Dimension(0, 0));
         return panel;
-    }
-
-    public static JPanel whitePanel(String title, JComponent body) {
-        return whitePanel(label(title, Font.BOLD, 18, INK), body);
     }
 
     /** Two parts with a divider between them that can be dragged. The weight is the first part's share of the space. */
@@ -133,37 +117,48 @@ public final class Ui {
         return split;
     }
 
-    /** Lets a component scroll without a frame or background of its own. */
-    public static JScrollPane scroll(JComponent content) {
-        JScrollPane scroll = new JScrollPane(content, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setViewportBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6)); // keeps text off the scroll bar
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(20);
-        return scroll;
-    }
-
-    /** Coloured tile with one number and a line of explanation. */
+    /** White tile with one number and a line of explanation. Its colour is seen on the left and behind the icon. */
     static final class Card extends RoundedPanel {
-        private final JLabel value = label("--", Font.BOLD, 30, INK);
-        private final JLabel note = label(" ", Font.PLAIN, 12, INK);
+        private static final int STRIP = 8;
 
-        Card(String title, Color color) {
-            super(15, color, true);
+        private final Color color;
+        private final JLabel value = Theme.label("--", Font.BOLD, 30, Theme.INK);
+        private final JLabel note = Theme.label(" ", Font.PLAIN, 14, Theme.MUTED);
+
+        Card(String title, String icon, Color color) {
+            super(14, Theme.CARD);
+            this.color = color;
+            RoundedPanel iconSquare = new RoundedPanel(10, color);
+            iconSquare.setLayout(new BorderLayout());
+            iconSquare.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            iconSquare.add(new JLabel(Icons.of(icon, 26, Theme.textOn(color))));
+            JPanel corner = Theme.transparent(new BorderLayout());
+            corner.add(iconSquare, BorderLayout.NORTH);
+            JPanel texts = Theme.transparent(new BorderLayout());
+            texts.add(Theme.label(title, Font.BOLD, 15, Theme.MUTED), BorderLayout.NORTH);
+            texts.add(value, BorderLayout.CENTER);
+
             setLayout(new BorderLayout());
-            setBorder(BorderFactory.createEmptyBorder(10, 20, 10, 20));
-            value.setHorizontalAlignment(SwingConstants.CENTER);
-            note.setHorizontalAlignment(SwingConstants.CENTER);
-            add(label(title, Font.BOLD, 14, INK), BorderLayout.NORTH);
-            add(value, BorderLayout.CENTER);
+            setBorder(BorderFactory.createEmptyBorder(10, STRIP + 14, 10, 12));
+            add(texts, BorderLayout.CENTER);
+            add(corner, BorderLayout.EAST);
             add(note, BorderLayout.SOUTH);
         }
 
         void set(String value, String note) {
             this.value.setText(value);
             this.note.setText(note.isEmpty() ? " " : note);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(color);
+            g.clipRect(0, 0, STRIP, getHeight());
+            g.fillRoundRect(0, 0, getWidth(), getHeight(), 28, 28);
+            g.dispose();
         }
     }
 }

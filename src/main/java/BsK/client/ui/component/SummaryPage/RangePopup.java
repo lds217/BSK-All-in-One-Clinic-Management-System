@@ -1,5 +1,6 @@
 package BsK.client.ui.component.SummaryPage;
 
+import BsK.client.ui.component.common.Theme;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -30,7 +31,7 @@ class RangePopup extends JPopupMenu {
 
     private final LocalDate today;
     private final Consumer<DateRange> onPick;
-    private final JLabel hint = Ui.label("Bấm ngày bắt đầu, rồi bấm ngày kết thúc.", Font.PLAIN, 13, Ui.MUTED);
+    private final JLabel hint = Theme.label("Bấm ngày bắt đầu, rồi bấm ngày kết thúc.", Font.PLAIN, 15, Theme.INK);
     private final MonthGrid left = new MonthGrid();
     private final MonthGrid right = new MonthGrid();
     private YearMonth leftMonth;
@@ -44,25 +45,25 @@ class RangePopup extends JPopupMenu {
         this.shown = current;
         leftMonth = current.isAll() ? YearMonth.from(today).minusMonths(1) : YearMonth.from(current.first());
 
-        JPanel presets = Ui.transparent(new GridLayout(0, 1, 0, 4));
+        JPanel presets = Theme.transparent(new GridLayout(0, 1, 0, 4));
         DateRange.Preset selected = current.preset(today);
         for (DateRange.Preset preset : DateRange.Preset.values()) {
-            JButton button = Ui.button(preset.title, Ui.UNSELECTED, Ui.INK);
-            button.setBorder(BorderFactory.createEmptyBorder(5, 14, 5, 14));
+            JButton button = Ui.choice(preset.title);
+            button.setBorder(BorderFactory.createEmptyBorder(7, 16, 7, 16));
             Ui.setSelected(button, preset == selected);
             button.addActionListener(e -> pick(preset.on(today)));
             presets.add(button);
         }
 
-        JPanel months = Ui.transparent(new FlowLayout(FlowLayout.CENTER, 16, 0));
+        JPanel months = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 16, 0));
         months.add(left);
         months.add(right);
-        JPanel navigation = Ui.transparent(new BorderLayout());
+        JPanel navigation = Theme.transparent(new BorderLayout());
         navigation.add(arrows("«", -12, "‹", -1), BorderLayout.WEST);
         navigation.add(arrows("›", 1, "»", 12), BorderLayout.EAST);
-        JPanel hintRow = Ui.transparent(new FlowLayout());
+        JPanel hintRow = Theme.transparent(new FlowLayout());
         hintRow.add(hint);
-        JPanel calendar = Ui.transparent(new BorderLayout(0, 6));
+        JPanel calendar = Theme.transparent(new BorderLayout(0, 6));
         calendar.add(navigation, BorderLayout.NORTH);
         calendar.add(months, BorderLayout.CENTER);
         calendar.add(hintRow, BorderLayout.SOUTH);
@@ -77,10 +78,10 @@ class RangePopup extends JPopupMenu {
     }
 
     private JPanel arrows(String first, int firstStep, String second, int secondStep) {
-        JPanel panel = Ui.transparent(new FlowLayout(FlowLayout.CENTER, 4, 0));
-        JButton a = Ui.button(first, Ui.UNSELECTED, Ui.INK);
+        JPanel panel = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 4, 0));
+        JButton a = Ui.choice(first);
         a.addActionListener(e -> showMonths(firstStep));
-        JButton b = Ui.button(second, Ui.UNSELECTED, Ui.INK);
+        JButton b = Ui.choice(second);
         b.addActionListener(e -> showMonths(secondStep));
         panel.add(a);
         panel.add(b);
@@ -116,9 +117,9 @@ class RangePopup extends JPopupMenu {
 
     /** The days of one month, Monday to Sunday. */
     private final class MonthGrid extends JComponent {
-        private static final int CELL_WIDTH = 36;
-        private static final int CELL_HEIGHT = 30;
-        private static final int HEADER = 52;
+        private static final int CELL_WIDTH = 42;
+        private static final int CELL_HEIGHT = 36;
+        private static final int HEADER = 60;
         private static final String[] WEEKDAYS = {"T2", "T3", "T4", "T5", "T6", "T7", "CN"};
 
         private YearMonth month;
@@ -165,17 +166,17 @@ class RangePopup extends JPopupMenu {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setColor(Ui.INK);
-            g.setFont(Ui.font(Font.BOLD, 14));
-            centered(g, "Tháng " + DateTimeFormatter.ofPattern("MM/yyyy").format(month), 7 * CELL_WIDTH / 2, 16);
-            g.setFont(Ui.font(Font.BOLD, 12));
-            g.setColor(Ui.MUTED);
+            g.setColor(Theme.INK);
+            g.setFont(Theme.font(Font.BOLD, 16));
+            centered(g, "Tháng " + DateTimeFormatter.ofPattern("MM/yyyy").format(month), 7 * CELL_WIDTH / 2, 18);
+            g.setFont(Theme.font(Font.BOLD, 14));
+            g.setColor(Theme.MUTED);
             for (int i = 0; i < 7; i++) {
-                centered(g, WEEKDAYS[i], i * CELL_WIDTH + CELL_WIDTH / 2, 42);
+                centered(g, WEEKDAYS[i], i * CELL_WIDTH + CELL_WIDTH / 2, 48);
             }
 
             DateRange marked = start == null ? shown : between(start, hovered);
-            g.setFont(Ui.font(Font.PLAIN, 13));
+            g.setFont(Theme.font(Font.PLAIN, 15));
             for (int d = 1; d <= month.lengthOfMonth(); d++) {
                 LocalDate day = month.atDay(d);
                 int cell = offset() + d - 1;
@@ -184,14 +185,14 @@ class RangePopup extends JPopupMenu {
                 boolean inside = !marked.isAll() && !day.isBefore(marked.first()) && !day.isAfter(marked.last());
                 boolean end = inside && (day.equals(marked.first()) || day.equals(marked.last()));
                 if (inside) {
-                    g.setColor(end ? Ui.ACCENT : new Color(219, 234, 254));
+                    g.setColor(end ? Theme.ACCENT : Theme.SELECTED);
                     g.fillRoundRect(x + 1, y + 1, CELL_WIDTH - 2, CELL_HEIGHT - 2, 8, 8);
                 }
                 if (day.equals(today)) {
-                    g.setColor(Ui.ACCENT);
+                    g.setColor(Theme.ACCENT);
                     g.drawRoundRect(x + 1, y + 1, CELL_WIDTH - 3, CELL_HEIGHT - 3, 8, 8);
                 }
-                g.setColor(end ? Color.WHITE : Ui.INK);
+                g.setColor(end ? Color.WHITE : Theme.INK);
                 centered(g, String.valueOf(d), x + CELL_WIDTH / 2, y + CELL_HEIGHT / 2 + 5);
             }
             g.dispose();

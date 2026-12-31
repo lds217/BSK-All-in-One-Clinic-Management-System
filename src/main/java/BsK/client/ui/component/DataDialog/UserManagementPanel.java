@@ -1,8 +1,8 @@
 package BsK.client.ui.component.DataDialog;
 
-import BsK.client.ui.component.common.Assets;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.entity.User;
 import BsK.common.packet.req.AddUserRequest;
 import BsK.common.packet.req.EditUserRequest;
@@ -10,11 +10,8 @@ import BsK.common.packet.req.GetAllUserInfoRequest;
 import BsK.common.packet.res.GetAllUserInfoResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
-import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.border.TitledBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -22,7 +19,6 @@ import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
 
-@Slf4j
 public class UserManagementPanel extends JPanel {
 
     // --- UI Components ---
@@ -51,13 +47,12 @@ public class UserManagementPanel extends JPanel {
     private final ResponseListener<GetAllUserInfoResponse> getAllUserInfoListener = this::handleGetAllUserInfoResponse;
 
     public UserManagementPanel() {
-        super(new BorderLayout(10, 10));
+        super(new BorderLayout(12, 12));
         initComponents();
         setupNetworking();
     }
 
     private void initComponents() {
-        this.setBorder(new EmptyBorder(15, 15, 15, 15));
         this.add(createUserInputPanel(), BorderLayout.WEST);
         this.add(createUserListPanel(), BorderLayout.CENTER);
     }
@@ -68,123 +63,33 @@ public class UserManagementPanel extends JPanel {
     }
 
     private JPanel createUserInputPanel() {
-        JPanel mainInputPanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.NORTH;
-        gbc.insets = new Insets(0, 0, 10, 0);
-        gbc.weightx = 1.0;
-
-        // --- User Info Panel ---
-        JPanel userInfoPanel = new JPanel(new GridBagLayout());
-        userInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin người dùng",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 14), new Color(50, 50, 50)
-        ));
-        addFormFields(userInfoPanel);
-        gbc.gridy = 0;
-        mainInputPanel.add(userInfoPanel, gbc);
-
-        // --- Button Panel ---
-        gbc.gridy = 1;
-        mainInputPanel.add(createButtonPanel(), gbc);
-
-        // --- Filler ---
-        gbc.gridy = 2;
-        gbc.weighty = 1.0;
-        mainInputPanel.add(new JPanel(), gbc);
-
-        return mainInputPanel;
-    }
-
-    private void addFormFields(JPanel panel) {
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weightx = 1.0;
-
-        // --- Row 0: Username ---
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Tên đăng nhập:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
         usernameField = new JTextField(15);
-        panel.add(usernameField, gbc);
-
-        // --- Row 1: Password with View Button ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Mật khẩu mới:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
-        panel.add(createPasswordPanel(), gbc); // Use a helper method to create the composite panel
-
-        // --- Stored hash (read-only) ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Mã băm:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
         passwordHashField = new JTextField(15);
         passwordHashField.setEditable(false);
         passwordHashField.setToolTipText("Mật khẩu chỉ được lưu dưới dạng mã băm và không thể xem lại.");
-        panel.add(passwordHashField, gbc);
-
-        // --- Row 2: Last Name ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Họ:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
         lastNameField = new JTextField(15);
-        panel.add(lastNameField, gbc);
-
-        // --- Row 3: First Name ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Tên:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
         firstNameField = new JTextField(15);
-        panel.add(firstNameField, gbc);
-
-        // --- Row 4: Role ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0;
-        panel.add(new JLabel("Vai trò:"), gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 1;
         roleComboBox = new JComboBox<>(new String[]{"ADMIN", "USER"});
-        panel.add(roleComboBox, gbc);
+
+        JPanel inputPanel = FormAndList.form("Thông tin người dùng");
+        FormAndList.addField(inputPanel, "Tên đăng nhập:", usernameField);
+        FormAndList.addField(inputPanel, "Mật khẩu mới:", createPasswordPanel());
+        FormAndList.addField(inputPanel, "Mã băm:", passwordHashField);
+        FormAndList.addField(inputPanel, "Họ:", lastNameField);
+        FormAndList.addField(inputPanel, "Tên:", firstNameField);
+        FormAndList.addField(inputPanel, "Vai trò:", roleComboBox);
+        addUserButtons(inputPanel);
+        return inputPanel;
     }
 
     private JPanel createPasswordPanel() {
-        JPanel passwordPanel = new JPanel(new BorderLayout(5, 0));
         passwordField = new JPasswordField(15);
         passwordField.setToolTipText("Để trống nếu không muốn đổi mật khẩu.");
 
-        JButton viewPasswordButton = new JButton();
-        try {
-            viewPasswordButton.setIcon(Assets.icon("view.png", 20));
-        } catch (Exception e) {
-            log.error("Could not load view icon", e);
-            viewPasswordButton.setText("👁️"); // Fallback emoji
-        }
-
-        viewPasswordButton.setPreferredSize(new Dimension(30, 30));
-        viewPasswordButton.setOpaque(false);
-        viewPasswordButton.setContentAreaFilled(false);
-        viewPasswordButton.setBorderPainted(false);
-        viewPasswordButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        JButton viewPasswordButton = Theme.icon(Theme.plainButton(null), "eye", 22);
+        viewPasswordButton.setBorder(BorderFactory.createEmptyBorder());
+        viewPasswordButton.setPreferredSize(Theme.fieldSize(46));
+        viewPasswordButton.setToolTipText("Hiện hoặc ẩn mật khẩu");
 
         viewPasswordButton.addActionListener(e -> {
             isPasswordVisible = !isPasswordVisible; // Toggle the state
@@ -195,28 +100,18 @@ public class UserManagementPanel extends JPanel {
             }
         });
 
+        JPanel passwordPanel = Theme.transparent(new BorderLayout(6, 0));
         passwordPanel.add(passwordField, BorderLayout.CENTER);
         passwordPanel.add(viewPasswordButton, BorderLayout.EAST);
         return passwordPanel;
     }
 
-    private JPanel createButtonPanel() {
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        btnAdd = new JButton("Thêm mới");
-        btnEdit = new JButton("Chỉnh sửa");
-        btnClear = new JButton("Làm mới");
+    private void addUserButtons(JPanel inputPanel) {
+        btnAdd = FormAndList.addButton();
+        btnEdit = FormAndList.editButton();
+        btnClear = FormAndList.clearButton();
         chkIsDeleted = new JCheckBox("Xoá (Ẩn)");
-        chkIsDeleted.setFont(new Font("Arial", Font.BOLD, 13));
-
-        Dimension btnSize = new Dimension(100, 35);
-        btnAdd.setPreferredSize(btnSize);
-        btnEdit.setPreferredSize(btnSize);
-        btnClear.setPreferredSize(btnSize);
-
-        buttonPanel.add(chkIsDeleted);
-        buttonPanel.add(btnAdd);
-        buttonPanel.add(btnEdit);
-        buttonPanel.add(btnClear);
+        FormAndList.addButtons(inputPanel, btnAdd, btnEdit, btnClear, chkIsDeleted);
 
         // Button Actions
         btnClear.addActionListener(e -> clearUserFields());
@@ -225,17 +120,9 @@ public class UserManagementPanel extends JPanel {
 
         btnEdit.setEnabled(false);
         chkIsDeleted.setEnabled(false);
-
-        return buttonPanel;
     }
 
     private JPanel createUserListPanel() {
-        JPanel listPanel = new JPanel(new BorderLayout(10, 10));
-        listPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(), "Danh Sách Người Dùng",
-            TitledBorder.LEFT, TitledBorder.TOP, new Font("Arial", Font.BOLD, 14))
-        );
-
         String[] userColumns = {"ID", "Tên đăng nhập", "Họ và Tên", "Vai trò", "Trạng thái"};
         userTableModel = new DefaultTableModel(userColumns, 0) {
             @Override
@@ -243,8 +130,7 @@ public class UserManagementPanel extends JPanel {
         };
         userTable = new JTable(userTableModel);
         userTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        userTable.setFont(new Font("Arial", Font.PLAIN, 12));
-        userTable.setRowHeight(28);
+        FormAndList.setColumns(userTable, 60, 190, 230, 100, 130);
         userTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting() && userTable.getSelectedRow() != -1) {
                 int viewRow = userTable.getSelectedRow();
@@ -256,20 +142,14 @@ public class UserManagementPanel extends JPanel {
             }
         });
 
-        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        searchPanel.add(new JLabel("Tìm kiếm người dùng:"));
         userSearchField = new JTextField(25);
-        searchPanel.add(userSearchField);
         userSearchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { filterUserTable(); }
             @Override public void removeUpdate(DocumentEvent e) { filterUserTable(); }
             @Override public void changedUpdate(DocumentEvent e) { filterUserTable(); }
         });
 
-        listPanel.add(searchPanel, BorderLayout.NORTH);
-        listPanel.add(new JScrollPane(userTable), BorderLayout.CENTER);
-
-        return listPanel;
+        return FormAndList.list("Danh Sách Người Dùng", "Tìm kiếm người dùng:", userSearchField, "Nhập tên đăng nhập hoặc họ tên", userTable);
     }
 
     private void handleGetAllUserInfoResponse(GetAllUserInfoResponse response) {

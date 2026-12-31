@@ -1,12 +1,15 @@
 package BsK.client.ui.component.CheckUpPage;
 
 import BsK.client.network.handler.ClientHandler;
+import BsK.client.ui.component.common.Icons;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.VisitShareRequest;
 import BsK.common.packet.req.VisitShareRequest.Action;
 import BsK.common.packet.res.VisitShareResponse;
 import BsK.common.util.network.NetworkUtil;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Font;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -86,10 +89,14 @@ public final class VisitShare {
 
   private static void showWaiting(Component parent, CompletableFuture<VisitShareResponse> request) {
     JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(parent), "Mã QR", JDialog.ModalityType.APPLICATION_MODAL);
-    JPanel content = new JPanel(new BorderLayout(0, 12));
-    content.setBorder(BorderFactory.createEmptyBorder(16, 24, 16, 24));
-    content.add(new JLabel("Đang tạo mã QR..."), BorderLayout.CENTER);
-    JButton cancel = new JButton("Bỏ qua");
+    JPanel content = new JPanel(new BorderLayout(0, 22));
+    content.setBackground(Theme.CARD);
+    content.setBorder(BorderFactory.createEmptyBorder(22, 32, 20, 32)); // as a message box
+    JLabel text = Theme.label("Đang tạo mã QR...", Font.PLAIN, 16, Theme.INK);
+    text.setIcon(Icons.of("clock", 32, Theme.ACCENT));
+    text.setIconTextGap(14);
+    content.add(text, BorderLayout.CENTER);
+    JButton cancel = Theme.plainButton("Bỏ qua");
     cancel.addActionListener(e -> dialog.dispose());
     content.add(cancel, BorderLayout.SOUTH);
     dialog.setContentPane(content);

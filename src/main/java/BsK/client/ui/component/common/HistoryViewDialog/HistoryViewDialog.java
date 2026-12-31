@@ -3,6 +3,7 @@ package BsK.client.ui.component.common.HistoryViewDialog;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.SummaryPage.Ui;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.GetImagesByCheckupIdReq;
 import BsK.common.packet.req.GetOrderInfoByCheckupReq;
 import BsK.common.packet.res.GetImagesByCheckupIdRes;
@@ -20,7 +21,6 @@ import java.awt.Font;
 import java.awt.Frame;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
@@ -59,10 +59,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class HistoryViewDialog extends JDialog {
 
-    private static final Color BACKGROUND = new Color(241, 245, 249);
     private static final Color HIGHLIGHT = new Color(239, 246, 255);
     private static final Color SCREEN = new Color(17, 24, 39); // behind an ultrasound image
-    private static final Color TOTAL = new Color(220, 38, 38);
     private static final int ANSWER_MILLIS = 15_000;
 
     private final String checkupId;
@@ -76,13 +74,13 @@ public class HistoryViewDialog extends JDialog {
     private boolean ordersAnswered;
 
     private final ImageView imageView = new ImageView();
-    private final JPanel thumbnailPanel = Ui.transparent(new FlowLayout(FlowLayout.LEFT, 8, 4));
-    private final JLabel imageListTitle = Ui.label("Danh sách hình ảnh", Font.BOLD, 15, Ui.INK);
-    private final JLabel imageNumber = Ui.label("", Font.PLAIN, 13, Ui.MUTED);
-    private final JButton previousImage = Ui.button("‹", Ui.UNSELECTED, Ui.INK);
-    private final JButton nextImage = Ui.button("›", Ui.UNSELECTED, Ui.INK);
+    private final JPanel thumbnailPanel = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 4));
+    private final JLabel imageListTitle = title("Danh sách hình ảnh");
+    private final JLabel imageNumber = Theme.label("", Font.BOLD, 15, Theme.MUTED);
+    private final JButton previousImage = Ui.iconChoice("chevron-left");
+    private final JButton nextImage = Ui.iconChoice("chevron-right");
     private final JPanel orders = new WidthOfView();
-    private final JLabel totalCost = Ui.label("", Font.BOLD, 17, TOTAL);
+    private final JLabel totalCost = Theme.label("", Font.BOLD, 20, Theme.RED);
 
     private final Timer noAnswer = new Timer(ANSWER_MILLIS, e -> showMissingAnswers());
     private final ResponseListener<GetOrderInfoByCheckupRes> orderInfoListener = this::handleGetOrderInfoResponse;
@@ -104,23 +102,20 @@ public class HistoryViewDialog extends JDialog {
         JSplitPane right = Ui.split(JSplitPane.VERTICAL_SPLIT,
                 createFindingsPanel(text(conclusion), notes, text(diagnosis), text(suggestion)), createOrdersPanel(), 0.52);
         JSplitPane both = Ui.split(JSplitPane.HORIZONTAL_SPLIT, left, right, 0.6);
-        JPanel content = new JPanel(new BorderLayout(0, 12));
-        content.setBackground(BACKGROUND);
-        content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        JPanel content = Theme.page(new BorderLayout(0, 12));
         content.add(createHeader(patientName, facts), BorderLayout.NORTH);
         content.add(both, BorderLayout.CENTER);
         setContentPane(content);
         addKeys();
 
         pack(); // the dividers can only be placed once the window is laid out
-        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        setSize(Math.min(1280, screen.width - 40), Math.min(860, screen.height - 40));
-        setMinimumSize(new Dimension(Math.min(900, getWidth()), Math.min(560, getHeight())));
+        Theme.size(this, 1360, 900);
+        setMinimumSize(new Dimension(Math.min(1000, getWidth()), Math.min(640, getHeight())));
         setLocationRelativeTo(parent);
         validate();
         both.setDividerLocation(0.6);
         validate();
-        left.setDividerLocation(Math.max(150, left.getHeight() - 170)); // room for one row of small images
+        left.setDividerLocation(Math.max(150, left.getHeight() - 180)); // room for one row of small images
         right.setDividerLocation(0.52);
 
         showImage(-1);
@@ -164,13 +159,13 @@ public class HistoryViewDialog extends JDialog {
     // --- Header ---
 
     private JPanel createHeader(String patientName, String[][] facts) {
-        JButton close = Ui.button("Đóng (Esc)", Ui.UNSELECTED, Ui.INK);
+        JButton close = Theme.shortcut(Theme.plainButton("Đóng"), "Esc");
         close.addActionListener(e -> dispose());
-        JPanel title = Ui.transparent(new BorderLayout(12, 0));
-        title.add(Ui.label(patientName, Font.BOLD, 22, Ui.INK), BorderLayout.CENTER);
+        JPanel title = Theme.transparent(new BorderLayout(12, 0));
+        title.add(Theme.label(patientName, Font.BOLD, 24, Theme.INK), BorderLayout.CENTER);
         title.add(close, BorderLayout.EAST);
 
-        JPanel row = Ui.transparent(new GridBagLayout());
+        JPanel row = Theme.transparent(new GridBagLayout());
         GridBagConstraints cell = new GridBagConstraints();
         cell.anchor = GridBagConstraints.WEST;
         cell.fill = GridBagConstraints.HORIZONTAL;
@@ -179,10 +174,10 @@ public class HistoryViewDialog extends JDialog {
             if (fact[1].isEmpty()) {
                 continue; // most visits have no vitals
             }
-            JLabel value = Ui.label(fact[1], Font.BOLD, 14, Ui.INK);
+            JLabel value = Theme.label(fact[1], Font.BOLD, 16, Theme.INK);
             value.setToolTipText(fact[1]);
-            JPanel item = Ui.transparent(new GridLayout(2, 1));
-            item.add(Ui.label(fact[0], Font.PLAIN, 12, Ui.MUTED));
+            JPanel item = Theme.transparent(new GridLayout(2, 1));
+            item.add(Theme.label(fact[0], Font.PLAIN, 14, Theme.MUTED));
             item.add(value);
             if (fact[0].startsWith("Bác sĩ")) {
                 item.setMinimumSize(new Dimension(90, item.getPreferredSize().height)); // the only long one
@@ -197,6 +192,10 @@ public class HistoryViewDialog extends JDialog {
         return header;
     }
 
+    private static JLabel title(String text) {
+        return Theme.label(text, Font.BOLD, 17, Theme.INK);
+    }
+
     // --- Images ---
 
     private JPanel createImagePanel() {
@@ -204,17 +203,12 @@ public class HistoryViewDialog extends JDialog {
         nextImage.addActionListener(e -> showImage(selectedImage + 1));
         previousImage.setToolTipText("Ảnh trước (phím ←)");
         nextImage.setToolTipText("Ảnh sau (phím →)");
-        JPanel buttons = Ui.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        for (JButton button : List.of(previousImage, nextImage)) {
-            button.setFont(Ui.font(Font.BOLD, 18));
-            button.setBorder(BorderFactory.createEmptyBorder());
-            button.setPreferredSize(new Dimension(36, 28));
-        }
+        JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.add(previousImage);
         buttons.add(imageNumber);
         buttons.add(nextImage);
-        JPanel top = Ui.transparent(new BorderLayout());
-        top.add(Ui.label("Hình ảnh", Font.BOLD, 15, Ui.INK), BorderLayout.WEST);
+        JPanel top = Theme.transparent(new BorderLayout());
+        top.add(title("Hình ảnh"), BorderLayout.WEST);
         top.add(buttons, BorderLayout.EAST);
         return Ui.whitePanel(top, imageView);
     }
@@ -282,8 +276,6 @@ public class HistoryViewDialog extends JDialog {
         nextImage.setVisible(images.size() > 1);
         previousImage.setEnabled(number > 0);
         nextImage.setEnabled(number < images.size() - 1);
-        previousImage.setForeground(previousImage.isEnabled() ? Ui.INK : Color.LIGHT_GRAY);
-        nextImage.setForeground(nextImage.isEnabled() ? Ui.INK : Color.LIGHT_GRAY);
         for (int i = 0; i < thumbnails.size(); i++) {
             thumbnails.get(i).mark(i == number);
         }
@@ -331,13 +323,13 @@ public class HistoryViewDialog extends JDialog {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setColor(image == null ? BACKGROUND : SCREEN);
+            g.setColor(image == null ? Theme.FIELD_OFF : SCREEN);
             g.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
             int width = getWidth() - 12;
             int height = getHeight() - 12;
             if (image == null) {
-                g.setFont(Ui.font(Font.PLAIN, 15));
-                g.setColor(Ui.MUTED);
+                g.setFont(Theme.font(Font.PLAIN, 16));
+                g.setColor(Theme.MUTED);
                 g.drawString(message, (getWidth() - g.getFontMetrics().stringWidth(message)) / 2, getHeight() / 2);
             } else if (width > 0 && height > 0) {
                 if (fitted == null || fitted.getWidth() != width && fitted.getHeight() != height
@@ -374,7 +366,7 @@ public class HistoryViewDialog extends JDialog {
 
         @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(marked ? Ui.ACCENT : getModel().isRollover() ? Ui.MUTED : Ui.LINE);
+            g.setColor(marked ? Theme.ACCENT : getModel().isRollover() ? Theme.MUTED : Theme.LINE);
             g.fillRect(0, 0, getWidth(), getHeight());
             g.setColor(SCREEN);
             g.fillRect(3, 3, WIDTH, HEIGHT);
@@ -386,20 +378,20 @@ public class HistoryViewDialog extends JDialog {
 
     private JPanel createFindingsPanel(String conclusion, String notes, String diagnosis, String suggestion) {
         JTextArea conclusionText = textArea(conclusion.isEmpty() ? "Không có kết luận" : conclusion);
-        conclusionText.setFont(Ui.font(Font.BOLD, 15));
-        conclusionText.setForeground(conclusion.isEmpty() ? Ui.MUTED : Ui.INK);
+        conclusionText.setFont(Theme.font(Font.BOLD, 16));
+        conclusionText.setForeground(conclusion.isEmpty() ? Theme.MUTED : Theme.INK);
         conclusionText.setBorder(null);
         conclusionText.setOpaque(false);
         JPanel strip = new JPanel(new BorderLayout(0, 2)); // nearly every visit has one, so it is always visible
         strip.setBackground(HIGHLIGHT);
-        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 4, 0, 0, Ui.ACCENT),
+        strip.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 4, 0, 0, Theme.ACCENT),
                 BorderFactory.createEmptyBorder(8, 12, 8, 12)));
-        strip.add(Ui.label("Kết luận", Font.PLAIN, 12, Ui.MUTED), BorderLayout.NORTH);
+        strip.add(Theme.label("Kết luận", Font.PLAIN, 14, Theme.MUTED), BorderLayout.NORTH);
         strip.add(conclusionText, BorderLayout.CENTER);
 
         CardLayout cards = new CardLayout();
-        JPanel pages = Ui.transparent(cards);
-        JPanel buttons = Ui.transparent(new GridLayout(1, 3, 8, 0));
+        JPanel pages = Theme.transparent(cards);
+        JPanel buttons = Theme.transparent(new GridLayout(1, 3, 8, 0));
         List<JButton> tabs = new ArrayList<>();
         String[] names = {"Nội dung", "Chẩn đoán", "Đề nghị"};
         JComponent[] contents = {notesPane(notes), textArea(diagnosis), textArea(suggestion)};
@@ -407,10 +399,10 @@ public class HistoryViewDialog extends JDialog {
         for (int i = 0; i < names.length; i++) {
             JScrollPane scroll = new JScrollPane(contents[i], JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                     JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-            scroll.setBorder(BorderFactory.createLineBorder(Ui.LINE));
+            scroll.setBorder(BorderFactory.createEmptyBorder());
             scroll.getVerticalScrollBar().setUnitIncrement(20);
             pages.add(scroll, names[i]);
-            JButton tab = Ui.button(names[i], Ui.UNSELECTED, Ui.INK);
+            JButton tab = Ui.choice(names[i]);
             tabs.add(tab);
             buttons.add(tab);
             String name = names[i];
@@ -425,14 +417,12 @@ public class HistoryViewDialog extends JDialog {
                 });
             } else {
                 tab.setEnabled(false);
-                tab.setBackground(BACKGROUND);
-                tab.setForeground(new Color(180, 187, 197));
                 tab.setToolTipText("Không có thông tin");
             }
         }
         Ui.setSelected(tabs.get(0), true);
 
-        JPanel top = Ui.transparent(new BorderLayout(0, 10));
+        JPanel top = Theme.transparent(new BorderLayout(0, 10));
         top.add(strip, BorderLayout.NORTH);
         top.add(buttons, BorderLayout.SOUTH);
         return Ui.whitePanel(top, pages);
@@ -443,8 +433,7 @@ public class HistoryViewDialog extends JDialog {
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
-        area.setFont(Ui.font(Font.PLAIN, 14));
-        area.setForeground(Ui.INK);
+        area.setBackground(Theme.CARD);
         area.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         area.setCaretPosition(0);
         return area;
@@ -456,7 +445,7 @@ public class HistoryViewDialog extends JDialog {
         }
         JTextPane pane = new JTextPane();
         pane.setEditable(false);
-        pane.setBackground(Color.WHITE);
+        pane.setBackground(Theme.CARD);
         pane.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         pane.setContentType("text/rtf");
         try {
@@ -473,15 +462,15 @@ public class HistoryViewDialog extends JDialog {
 
     private JPanel createOrdersPanel() {
         orders.setOpaque(false);
-        JPanel body = Ui.transparent(new BorderLayout(0, 8));
-        body.add(Ui.scroll(orders), BorderLayout.CENTER);
-        JPanel total = Ui.transparent(new BorderLayout());
-        total.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Ui.LINE),
+        JPanel body = Theme.transparent(new BorderLayout(0, 8));
+        body.add(Theme.scroll(orders), BorderLayout.CENTER);
+        JPanel total = Theme.transparent(new BorderLayout());
+        total.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.LINE),
                 BorderFactory.createEmptyBorder(8, 0, 0, 6)));
-        total.add(Ui.label("Tổng cộng", Font.BOLD, 15, Ui.INK), BorderLayout.WEST);
+        total.add(title("Tổng cộng"), BorderLayout.WEST);
         total.add(totalCost, BorderLayout.EAST);
         body.add(total, BorderLayout.SOUTH);
-        return Ui.whitePanel(Ui.label("Đơn thuốc và dịch vụ", Font.BOLD, 15, Ui.INK), body);
+        return Ui.whitePanel(title("Đơn thuốc và dịch vụ"), body);
     }
 
     private void handleGetOrderInfoResponse(GetOrderInfoByCheckupRes response) {
@@ -518,7 +507,7 @@ public class HistoryViewDialog extends JDialog {
         addSection("Thuốc", medicineRows, medicines);
         addSection("Dịch vụ", serviceRows, services);
         if (medicineRows.isEmpty() && serviceRows.isEmpty()) {
-            JLabel none = Ui.label(ordersAnswered ? "Không có thuốc hay dịch vụ" : "Đang tải...", Font.PLAIN, 14, Ui.MUTED);
+            JLabel none = Theme.label(ordersAnswered ? "Không có thuốc hay dịch vụ" : "Đang tải...", Font.PLAIN, 15, Theme.MUTED);
             none.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
             orders.add(none);
         }
@@ -531,26 +520,26 @@ public class HistoryViewDialog extends JDialog {
         if (rows.isEmpty()) {
             return;
         }
-        JPanel heading = line(Ui.label(name + " (" + rows.size() + ")", Font.BOLD, 13, Ui.ACCENT),
-                Ui.label(Ui.money(Math.round(cost)), Font.BOLD, 13, Ui.MUTED));
+        JPanel heading = line(Theme.label(name + " (" + rows.size() + ")", Font.BOLD, 15, Theme.ACCENT),
+                Theme.label(Ui.money(Math.round(cost)), Font.BOLD, 15, Theme.MUTED));
         heading.setBorder(BorderFactory.createEmptyBorder(orders.getComponentCount() == 0 ? 0 : 12, 0, 2, 0));
         orders.add(heading);
         rows.forEach(orders::add);
     }
 
     private static JPanel orderRow(String name, String cost, String amount, String doses, String note) {
-        JLabel title = Ui.label(text(name), Font.BOLD, 14, Ui.INK);
+        JLabel title = Theme.label(text(name), Font.BOLD, 15, Theme.INK);
         title.setToolTipText(text(name));
-        JPanel row = Ui.transparent(null);
+        JPanel row = Theme.transparent(null);
         row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.LINE),
+        row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.LINE),
                 BorderFactory.createEmptyBorder(6, 0, 6, 0)));
-        row.add(line(title, Ui.label(Ui.money(Math.round(number(cost))), Font.PLAIN, 14, Ui.INK)));
+        row.add(line(title, Theme.label(Ui.money(Math.round(number(cost))), Font.PLAIN, 15, Theme.INK)));
         String details = amount.trim() + doses;
         for (String detail : new String[] {details, text(note).isEmpty() ? "" : "Ghi chú: " + text(note)}) {
             if (!detail.isEmpty()) {
-                JLabel label = Ui.label(detail, Font.PLAIN, 13, Ui.MUTED);
+                JLabel label = Theme.label(detail, Font.PLAIN, 14, Theme.MUTED);
                 label.setToolTipText(detail);
                 row.add(line(label, null));
             }
@@ -560,7 +549,7 @@ public class HistoryViewDialog extends JDialog {
 
     /** One text line across the panel; a long text ends with "..." instead of pushing the amount out. */
     private static JPanel line(JLabel left, JLabel right) {
-        JPanel line = Ui.transparent(new BorderLayout(12, 0));
+        JPanel line = Theme.transparent(new BorderLayout(12, 0));
         line.setAlignmentX(Component.LEFT_ALIGNMENT);
         line.add(left, BorderLayout.CENTER);
         if (right != null) {
@@ -584,7 +573,7 @@ public class HistoryViewDialog extends JDialog {
         }
         if (!ordersAnswered) {
             orders.removeAll();
-            orders.add(Ui.label("Máy chủ chưa trả lời. Hãy đóng và mở lại.", Font.PLAIN, 14, Ui.MUTED));
+            orders.add(Theme.label("Máy chủ chưa trả lời. Hãy đóng và mở lại.", Font.PLAIN, 15, Theme.MUTED));
             orders.revalidate();
             orders.repaint();
         }

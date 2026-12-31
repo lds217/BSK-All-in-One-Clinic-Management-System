@@ -1,10 +1,11 @@
 package BsK.client.ui.component.DataDialog;
 
-import BsK.client.ui.component.common.Assets;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.common.AddDialog.AddDialog;
+import BsK.client.ui.component.common.Icons;
+import BsK.client.ui.component.common.Theme;
 import BsK.client.ui.component.SummaryPage.DateRange;
 import BsK.client.ui.component.SummaryPage.RangeBar;
 import BsK.common.entity.DoctorItem;
@@ -25,6 +26,7 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
@@ -62,7 +64,6 @@ public class DataDialog extends JDialog {
     private File fileForExport = null;
     private boolean exportIncludeMedicine = false;
     private boolean exportIncludeService = false;
-    private JPanel mainPanel;
     private JPanel paginationPanel;
     private CheckUpPage checkUpPageInstance;
     private String[][] currentCheckupData;
@@ -87,41 +88,45 @@ public class DataDialog extends JDialog {
 
     private void initializeDialog() {
         setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        setSize(1200, 800);
+        Theme.size(this, 1500, 960);
         setLocationRelativeTo(getParent());
         setLayout(new BorderLayout());
 
         JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.setFont(new Font("Arial", Font.BOLD, 14));
 
         // --- Tab 1: Patient Checkup Data (Existing UI) ---
-        mainPanel = new JPanel(new BorderLayout());
-        mainPanel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        JPanel mainPanel = new JPanel(new BorderLayout(12, 12));
         mainPanel.add(createControlPanel(), BorderLayout.NORTH);
         mainPanel.add(createDataGridPanel(), BorderLayout.CENTER);
-        paginationPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 10));
-        mainPanel.add(paginationPanel, BorderLayout.SOUTH);
-        tabbedPane.addTab("<html><body style='padding: 5px 10px;'>Dữ Liệu Khám Bệnh</body></html>", mainPanel);
+        addTab(tabbedPane, "Dữ Liệu Khám Bệnh", "health-check", mainPanel);
 
         // --- Tab 2: Medicine Management (Instantiate new panel) ---
         medicinePanel = new MedicineManagementPanel();
-        tabbedPane.addTab("<html><body style='padding: 5px 10px;'>Quản Lý Thuốc</body></html>", medicinePanel);
+        addTab(tabbedPane, "Quản Lý Thuốc", "medicine", medicinePanel);
 
         // --- Tab 3: Service Management ---
         servicePanel = new ServiceManagementPanel();
-        tabbedPane.addTab("<html><body style='padding: 5px 10px;'>Quản Lý Dịch Vụ</body></html>", servicePanel);
+        addTab(tabbedPane, "Quản Lý Dịch Vụ", "service", servicePanel);
 
         // --- Tab 4: User Management ---
         userPanel = new UserManagementPanel();
-        tabbedPane.addTab("<html><body style='padding: 5px 10px;'>Quản Lý Người Dùng</body></html>", userPanel);
+        addTab(tabbedPane, "Quản Lý Người Dùng", "user", userPanel);
 
         // --- Tab 5: Doctor Management ---
         doctorPanel = new DoctorManagementPanel();
-        tabbedPane.addTab("<html><body style='padding: 5px 10px;'>Quản Lý Bác Sĩ</body></html>", doctorPanel);
+        addTab(tabbedPane, "Quản Lý Bác Sĩ", "user-check", doctorPanel);
 
         add(tabbedPane, BorderLayout.CENTER);
 
         loadFiltersFromLocalStorage();
+    }
+
+    /** Adds a tab whose cards lie on the gray page. */
+    private static void addTab(JTabbedPane tabbedPane, String title, String icon, JPanel cards) {
+        cards.setOpaque(false);
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(cards, BorderLayout.CENTER);
+        tabbedPane.addTab(title, Icons.of(icon, 22, Theme.INK), page);
     }
 
     private void setupNetworking() {
@@ -174,18 +179,18 @@ public class DataDialog extends JDialog {
      */
     private JTextField createPlaceholderField(String placeholder, int columns) {
         JTextField field = new JTextField(placeholder, columns);
-        field.setForeground(Color.GRAY);
+        field.setForeground(Theme.GRAY);
         field.addFocusListener(new java.awt.event.FocusAdapter() {
             public void focusGained(java.awt.event.FocusEvent evt) {
                 if (field.getText().equals(placeholder)) {
                     field.setText("");
-                    field.setForeground(Color.BLACK);
+                    field.setForeground(Theme.INK);
                 }
             }
             public void focusLost(java.awt.event.FocusEvent evt) {
                 if (field.getText().isEmpty()) {
                     field.setText(placeholder);
-                    field.setForeground(Color.GRAY);
+                    field.setForeground(Theme.GRAY);
                 }
             }
         });
@@ -209,63 +214,37 @@ public class DataDialog extends JDialog {
     private void setFieldValue(JTextField field, String placeholder, String value) {
         if (value == null || value.isEmpty()) {
             field.setText(placeholder);
-            field.setForeground(Color.GRAY);
+            field.setForeground(Theme.GRAY);
         } else {
             field.setText(value);
-            field.setForeground(Color.BLACK);
+            field.setForeground(Theme.INK);
         }
     }
 
     private JPanel createControlPanel() {
-        JPanel controlPanel = new JPanel(new BorderLayout());
-        controlPanel.setBorder(BorderFactory.createTitledBorder("Tìm kiếm và Lọc dữ liệu"));
-
         // --- Row 1: individual search fields (combined together with AND) ---
-        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
-
         nameField = createPlaceholderField(NAME_PLACEHOLDER, 15);
-        nameField.setPreferredSize(new Dimension(170, 25));
         patientIdField = createPlaceholderField(PATIENT_ID_PLACEHOLDER, 8);
-        patientIdField.setPreferredSize(new Dimension(110, 25));
         phoneField = createPlaceholderField(PHONE_PLACEHOLDER, 10);
-        phoneField.setPreferredSize(new Dimension(130, 25));
         checkupIdField = createPlaceholderField(CHECKUP_ID_PLACEHOLDER, 10);
-        checkupIdField.setPreferredSize(new Dimension(130, 25));
+        JButton filterButton = Theme.icon(Theme.button("Lọc", Theme.ACCENT), "filter", 20);
+        JButton clearFilterButton = Theme.icon(Theme.plainButton("Xóa bộ lọc"), "x", 20);
 
-        JButton filterButton = new JButton("Lọc");
-        filterButton.setBackground(new Color(51, 135, 204));
-        filterButton.setForeground(Color.WHITE);
-        filterButton.setPreferredSize(new Dimension(80, 30));
-
-        JButton clearFilterButton = new JButton("Xóa bộ lọc");
-        clearFilterButton.setPreferredSize(new Dimension(100, 30));
-
-        searchRow.add(new JLabel("🔍"));
-        searchRow.add(new JLabel("Họ tên:"));
-        searchRow.add(nameField);
-        searchRow.add(new JLabel("Mã BN:"));
-        searchRow.add(patientIdField);
-        searchRow.add(new JLabel("SĐT:"));
-        searchRow.add(phoneField);
-        searchRow.add(new JLabel("Mã phiếu:"));
-        searchRow.add(checkupIdField);
-        searchRow.add(filterButton);
-        searchRow.add(clearFilterButton);
+        JPanel searchFields = createFilters();
+        searchFields.add(nameField);
+        addFilter(searchFields, "Mã BN:", patientIdField);
+        addFilter(searchFields, "SĐT:", phoneField);
+        addFilter(searchFields, "Mã phiếu:", checkupIdField);
+        searchFields.add(filterButton);
+        searchFields.add(clearFilterButton);
 
         // --- Row 2: period, the same as on the report page. Choosing one searches at once ---
-        JPanel rangeRow = new JPanel(new BorderLayout());
-        rangeRow.setBorder(new EmptyBorder(0, 10, 0, 0));
-        rangeRow.add(new JLabel("Ngày khám:"), BorderLayout.WEST);
         rangeBar = new RangeBar(FlowLayout.LEFT, DateRange.ALL, range -> {
             saveFiltersToLocalStorage();
             fetchData(1);
         });
-        rangeRow.add(rangeBar, BorderLayout.CENTER);
 
         // --- Row 3: doctor and action buttons ---
-        JPanel bottomRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
-        bottomRow.add(new JLabel("Bác sĩ:"));
-
         doctorComboBox = new JComboBox<>();
         doctorComboBox.addItem("Tất cả");
         if (LocalStorage.doctorsName != null) {
@@ -274,31 +253,22 @@ public class DataDialog extends JDialog {
             }
         }
         doctorComboBox.setSelectedIndex(0);
-        doctorComboBox.setPreferredSize(new Dimension(150, 25));
-        bottomRow.add(doctorComboBox);
+        doctorComboBox.setPreferredSize(Theme.fieldSize(217));
+        JButton getAllButton = Theme.icon(Theme.plainButton("Lấy tất cả"), "list", 20);
+        JButton exportExcelButton = Theme.icon(Theme.button("Xuất Excel", Theme.GREEN), "download", 20);
+        JButton addNewButton = Theme.icon(Theme.button("Thêm mới", Theme.ORANGE), "plus", 20);
 
-        bottomRow.add(Box.createHorizontalStrut(20));
+        JPanel doctorAndButtons = createFilters();
+        doctorAndButtons.add(doctorComboBox);
+        doctorAndButtons.add(Box.createHorizontalStrut(12));
+        doctorAndButtons.add(getAllButton);
+        doctorAndButtons.add(exportExcelButton);
+        doctorAndButtons.add(addNewButton);
 
-        JButton getAllButton = new JButton("Lấy tất cả");
-        getAllButton.setPreferredSize(new Dimension(100, 30));
-
-        JButton exportExcelButton = new JButton("Xuất Excel");
-        exportExcelButton.setBackground(new Color(66, 157, 21));
-        exportExcelButton.setForeground(Color.WHITE);
-        exportExcelButton.setPreferredSize(new Dimension(100, 30));
-
-        JButton addNewButton = new JButton("+ Thêm mới");
-        addNewButton.setBackground(new Color(200, 138, 16));
-        addNewButton.setForeground(Color.WHITE);
-        addNewButton.setPreferredSize(new Dimension(120, 30));
-
-        bottomRow.add(getAllButton);
-        bottomRow.add(exportExcelButton);
-        bottomRow.add(addNewButton);
-
-        controlPanel.add(searchRow, BorderLayout.NORTH);
-        controlPanel.add(rangeRow, BorderLayout.CENTER);
-        controlPanel.add(bottomRow, BorderLayout.SOUTH);
+        JPanel controlPanel = Theme.card(new JPanel(new BorderLayout()), "Tìm kiếm và Lọc dữ liệu");
+        controlPanel.add(createRow("Họ tên:", searchFields), BorderLayout.NORTH);
+        controlPanel.add(createRow("Ngày khám:", rangeBar), BorderLayout.CENTER);
+        controlPanel.add(createRow("Bác sĩ:", doctorAndButtons), BorderLayout.SOUTH);
 
         addNewButton.addActionListener(e -> {
             AddDialog addDialog = new AddDialog((Frame) getParent());
@@ -328,11 +298,31 @@ public class DataDialog extends JDialog {
         return controlPanel;
     }
 
+    /** Spaced like the {@link RangeBar}, which stands between two of these. */
+    private static JPanel createFilters() {
+        return Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    }
+
+    private static void addFilter(JPanel filters, String name, JTextField field) {
+        JLabel label = Theme.fieldLabel(name);
+        label.setBorder(new EmptyBorder(0, 8, 0, 0)); // nearer to its own field than to the one before
+        filters.add(label);
+        filters.add(field);
+    }
+
+    /** Filters with a name in front of them. All names are equally wide, so that the rows are in line. */
+    private static JPanel createRow(String name, JPanel filters) {
+        JLabel label = Theme.fieldLabel(name);
+        label.setPreferredSize(new Dimension(88, label.getPreferredSize().height));
+        JPanel row = Theme.transparent(new BorderLayout());
+        row.add(label, BorderLayout.WEST);
+        row.add(filters, BorderLayout.CENTER);
+        return row;
+    }
+
     private JPanel createDataGridPanel() {
-        JPanel gridPanel = new JPanel(new BorderLayout());
-        resultCountLabel = new JLabel("Đang tải dữ liệu...");
-        resultCountLabel.setBorder(new EmptyBorder(10, 0, 10, 0));
-        resultCountLabel.setFont(new Font("Arial", Font.PLAIN, 12));
+        JPanel gridPanel = Theme.card(new JPanel(new BorderLayout(0, 10)), null);
+        resultCountLabel = Theme.fieldLabel("Đang tải dữ liệu...");
         gridPanel.add(resultCountLabel, BorderLayout.NORTH);
 
         String[] columnNames = {"STT", "Mã khám", "Mã BN", "Họ và Tên", "Năm sinh", "Giới tính", "Ngày khám", "Bác sĩ khám", "Chẩn đoán", "Kết luận", "Hành động"};
@@ -343,17 +333,16 @@ public class DataDialog extends JDialog {
             }
         };
         dataTable = new JTable(tableModel);
-        dataTable.setRowHeight(35);
-        dataTable.setFont(new Font("Arial", Font.PLAIN, 12));
-        dataTable.getTableHeader().setFont(new Font("Arial", Font.BOLD, 12));
-        dataTable.getTableHeader().setBackground(new Color(240, 240, 240));
-        dataTable.setSelectionBackground(new Color(230, 240, 255));
+        dataTable.setRowHeight(42); // space for the buttons
 
         TableColumn column;
-        int[] columnWidths = {40, 80, 70, 150, 80, 60, 100, 130, 150, 150, 120}; // Adjusted widths
+        int[] columnWidths = {52, 82, 66, 232, 82, 76, 96, 180, 158, 163, 116};
         for (int i = 0; i < columnWidths.length; i++) {
             column = dataTable.getColumnModel().getColumn(i);
             column.setPreferredWidth(columnWidths[i]);
+            if (i != 3 && (i < 7 || i > 9)) { // if there is too little space, only the long texts are cut off
+                column.setMinWidth(columnWidths[i]);
+            }
         }
 
         dataTable.getColumn("Hành động").setCellRenderer(new ActionButtonRenderer());
@@ -361,6 +350,9 @@ public class DataDialog extends JDialog {
 
         JScrollPane scrollPane = new JScrollPane(dataTable);
         gridPanel.add(scrollPane, BorderLayout.CENTER);
+
+        paginationPanel = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        gridPanel.add(paginationPanel, BorderLayout.SOUTH);
         return gridPanel;
     }
 
@@ -565,11 +557,11 @@ public class DataDialog extends JDialog {
     private void updatePaginationControls() {
         paginationPanel.removeAll();
 
-        JButton firstPageButton = new JButton("<<");
+        JButton firstPageButton = Theme.plainButton("Trang đầu");
         firstPageButton.addActionListener(e -> fetchData(1));
         firstPageButton.setEnabled(currentPage > 1);
 
-        JButton prevPageButton = new JButton("<");
+        JButton prevPageButton = Theme.icon(Theme.plainButton("Trước"), "chevron-left", 20);
         prevPageButton.addActionListener(e -> fetchData(currentPage - 1));
         prevPageButton.setEnabled(currentPage > 1);
 
@@ -584,11 +576,8 @@ public class DataDialog extends JDialog {
         }
 
         for (int i = startPage; i <= endPage; i++) {
-            JButton pageButton = new JButton(String.valueOf(i));
-            if (i == currentPage) {
-                pageButton.setBackground(new Color(51, 135, 204));
-                pageButton.setForeground(Color.WHITE);
-            }
+            String text = String.valueOf(i);
+            JButton pageButton = i == currentPage ? Theme.button(text, Theme.ACCENT) : Theme.plainButton(text);
             final int pageNum = i;
             pageButton.addActionListener(e -> fetchData(pageNum));
             paginationPanel.add(pageButton);
@@ -598,11 +587,12 @@ public class DataDialog extends JDialog {
             paginationPanel.add(new JLabel("..."));
         }
 
-        JButton nextPageButton = new JButton(">");
+        JButton nextPageButton = Theme.icon(Theme.plainButton("Sau"), "chevron-right", 20);
+        nextPageButton.setHorizontalTextPosition(SwingConstants.LEADING);
         nextPageButton.addActionListener(e -> fetchData(currentPage + 1));
         nextPageButton.setEnabled(currentPage < totalPages);
 
-        JButton lastPageButton = new JButton(">>");
+        JButton lastPageButton = Theme.plainButton("Trang cuối");
         lastPageButton.addActionListener(e -> fetchData(totalPages));
         lastPageButton.setEnabled(currentPage < totalPages);
 
@@ -649,33 +639,41 @@ public class DataDialog extends JDialog {
 
     //<editor-fold desc="Action Button Inner Classes">
 
-    /**
-     * --- MODIFIED ---
-     * Renders both an Edit and a Delete button in the "Hành động" column.
-     */
-    class ActionButtonRenderer extends JPanel implements TableCellRenderer {
-        private final JButton editButton;
-        private final JButton deleteButton;
+    /** The buttons of a row. They are drawn and clicked in the same place, because the renderer and the editor both use this. */
+    private static class ActionButtons extends JPanel {
+        final JButton editButton = createButton("edit-3", Theme.ORANGE, "Sửa");
+        final JButton deleteButton = createButton("trash-2", Theme.RED, "Xóa");
 
-        public ActionButtonRenderer() {
-            setLayout(new FlowLayout(FlowLayout.CENTER, 5, 2));
-
-            // Edit Button
-            ImageIcon editIcon = Assets.icon("edit.png", 16);
-            editButton = new JButton(editIcon);
-            editButton.setPreferredSize(new Dimension(30, 25));
-            editButton.setToolTipText("Sửa");
-
-            // Delete Button
-            ImageIcon deleteIcon = Assets.icon("delete.png", 16);
-            deleteButton = new JButton(deleteIcon);
-            deleteButton.setPreferredSize(new Dimension(30, 25));
-            deleteButton.setToolTipText("Xóa");
-
+        ActionButtons() {
+            super(new FlowLayout(FlowLayout.CENTER, 8, 3));
             add(editButton);
             add(deleteButton);
         }
 
+        private static JButton createButton(String icon, Color color, String tooltip) {
+            JButton button = Theme.icon(Theme.button(null, color), icon, 20);
+            button.setBorder(new EmptyBorder(0, 0, 0, 0));
+            button.setPreferredSize(new Dimension(44, 34));
+            button.setToolTipText(tooltip);
+            return button;
+        }
+
+        /** Also finds the button where the panel is only drawn. */
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            for (JButton button : List.of(editButton, deleteButton)) {
+                if (button.getBounds().contains(e.getPoint())) {
+                    return button.getToolTipText();
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Renders both an Edit and a Delete button in the "Hành động" column.
+     */
+    static class ActionButtonRenderer extends ActionButtons implements TableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
@@ -684,32 +682,16 @@ public class DataDialog extends JDialog {
     }
 
     /**
-     * --- MODIFIED ---
      * Cell editor for the "Hành động" column, handling clicks for both Edit and Delete buttons.
      */
     class ActionButtonEditor extends DefaultCellEditor {
-        private final JPanel panel;
-        private final JButton editButton;
-        private final JButton deleteButton;
+        private final ActionButtons panel = new ActionButtons();
 
         public ActionButtonEditor(JDialog parentDialog) {
             super(new JCheckBox());
-            panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 5, 2));
-
-            // Edit Button Setup
-            ImageIcon editIcon = Assets.icon("edit.png", 16);
-            editButton = new JButton(editIcon);
-            editButton.setPreferredSize(new Dimension(30, 25));
-            editButton.setToolTipText("Sửa");
-
-            // Delete Button Setup
-            ImageIcon deleteIcon = Assets.icon("delete.png", 16);
-            deleteButton = new JButton(deleteIcon);
-            deleteButton.setPreferredSize(new Dimension(30, 25));
-            deleteButton.setToolTipText("Xóa");
 
             // Action Listener for Edit Button
-            editButton.addActionListener(e -> {
+            panel.editButton.addActionListener(e -> {
                 fireEditingStopped();
                 int selectedViewRow = dataTable.getSelectedRow();
                 if (selectedViewRow < 0) return;
@@ -733,7 +715,7 @@ public class DataDialog extends JDialog {
             });
 
             // Action Listener for Delete Button
-            deleteButton.addActionListener(e -> {
+            panel.deleteButton.addActionListener(e -> {
                 fireEditingStopped();
                 int selectedViewRow = dataTable.getSelectedRow();
                 if (selectedViewRow < 0) return;
@@ -760,13 +742,11 @@ public class DataDialog extends JDialog {
                     }
                 }
             });
-
-            panel.add(editButton);
-            panel.add(deleteButton);
         }
 
         @Override
         public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
+            panel.setBackground(table.getSelectionBackground()); // the click also selects the row
             return panel;
         }
 

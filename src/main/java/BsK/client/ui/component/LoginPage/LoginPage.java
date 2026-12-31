@@ -1,10 +1,10 @@
 package BsK.client.ui.component.LoginPage;
 
-import BsK.client.ui.component.common.Assets;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.ui.component.MainFrame;
-import BsK.client.ui.component.common.RoundedButtonUI;
+import BsK.client.ui.component.common.PhotoPanel;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.ClinicInfoRequest;
 import BsK.common.packet.req.GetDoctorGeneralInfo;
 import BsK.common.packet.req.GetProvinceRequest;
@@ -20,131 +20,63 @@ import java.awt.*;
 
 @Slf4j
 public class LoginPage extends JPanel {
+    private final JToggleButton morningButton = createShiftButton("Ca sáng", "sun");
+    private final JToggleButton afternoonButton = createShiftButton("Ca chiều", "moon");
+
     public LoginPage(MainFrame mainFrame) {
         setLayout(new BorderLayout());
 
-        // Panel with background image and tint
-        JPanel backgroundPanel = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                Image image = Assets.background();
-                g2d.drawImage(image, 0, 0, getWidth(), getHeight(), this);
-                Color tint = new Color(0, 0, 0, 100); // Black tint with transparency
-                g2d.setColor(tint);
-                g2d.fillRect(0, 0, getWidth(), getHeight());
-            }
-        };
-        backgroundPanel.setLayout(new GridBagLayout());
-        add(backgroundPanel, BorderLayout.CENTER);
+        JTextField loginField = new JTextField();
+        loginField.setFont(Theme.font(Font.PLAIN, 18));
+        JPasswordField passwordField = new JPasswordField();
+        passwordField.setFont(Theme.font(Font.PLAIN, 18));
+        passwordField.putClientProperty("FlatLaf.style", "showRevealButton: true");
 
-        JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setOpaque(false);
+        ButtonGroup shifts = new ButtonGroup();
+        shifts.add(morningButton);
+        shifts.add(afternoonButton);
+        JPanel shiftPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
+        shiftPanel.add(morningButton);
+        shiftPanel.add(afternoonButton);
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 10, 4, 10);
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 2;
-        gbc.anchor = GridBagConstraints.CENTER;
-
-        JLabel promptLabel = new JLabel("Đăng nhập");
-        promptLabel.setForeground(Color.WHITE);
-        promptLabel.setFont(new Font("Arial", Font.BOLD, 32));
-        formPanel.add(promptLabel, gbc);
-
-        gbc.gridwidth = 1;
-        gbc.gridy++;
-        gbc.anchor = GridBagConstraints.EAST;
-        JLabel usernameLabel = new JLabel("Tên đăng nhập:");
-        usernameLabel.setForeground(Color.WHITE);
-        usernameLabel.setFont(new Font("Arial", Font.PLAIN, 14));
-        formPanel.add(usernameLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.anchor = GridBagConstraints.WEST;
-        JTextField loginField = new JTextField(20);
-        formPanel.add(loginField, gbc);
-
-        gbc.gridx = 0;
-        gbc.gridy++;
-        gbc.anchor = GridBagConstraints.EAST;
-        JLabel passwordLabel = new JLabel("Mật khẩu:");
-        passwordLabel.setForeground(Color.WHITE);
-        passwordLabel.setFont(new Font("Arial", Font.PLAIN, 14));
-        formPanel.add(passwordLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.anchor = GridBagConstraints.WEST;
-        JPasswordField passwordField = new JPasswordField(20);
-        formPanel.add(passwordField, gbc);
-        
-        gbc.gridx = 0;
-        gbc.gridy++;
-        gbc.anchor = GridBagConstraints.EAST;
-        JLabel shiftLabel = new JLabel("Chọn ca:");
-        shiftLabel.setForeground(Color.WHITE);
-        shiftLabel.setFont(new Font("Arial", Font.PLAIN, 14));
-        formPanel.add(shiftLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.anchor = GridBagConstraints.WEST;
-        String[] shifts = {"Chọn ca", "Ca sáng", "Ca chiều"};
-        JComboBox<String> shiftComboBox = new JComboBox<>(shifts);
-        formPanel.add(shiftComboBox, gbc);
-
-
-        // --- BUTTON PANEL START ---
-        gbc.gridx = 0;
-        gbc.gridy++;
-        gbc.gridwidth = 2;
-        gbc.anchor = GridBagConstraints.CENTER;
-        gbc.insets = new Insets(20, 10, 10, 10); // Add top margin
-
-        JPanel buttonContainer = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
-        buttonContainer.setOpaque(false);
-
-        // --- Back Button (Secondary Style) ---
-        JButton backButton = new JButton("Trở về");
-        backButton.setForeground(Color.WHITE);
-        // Style: Transparent background with a white border
-        backButton.setUI(new RoundedButtonUI(new Color(0, 0, 0, 0), Color.WHITE, Color.WHITE, 10));
-        backButton.setFont(new Font("Arial", Font.BOLD, 14));
+        JButton backButton = Theme.icon(Theme.plainButton("Trở về"), "arrow-left", 22);
+        backButton.setFont(Theme.font(Font.BOLD, 18));
         backButton.addActionListener(e -> mainFrame.showPage("LandingPage"));
+        JButton loginButton = Theme.icon(Theme.button("Đăng nhập", Theme.ACCENT), "log-in", 22);
+        loginButton.setFont(Theme.font(Font.BOLD, 18));
+        JPanel buttonPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
+        buttonPanel.add(backButton);
+        buttonPanel.add(loginButton);
 
-        // --- Login Button (Primary Style, copied from LandingPage) ---
-        Color primaryBlueText = new Color(13, 110, 253);
-        JButton loginButton = new JButton("Đăng nhập");
-        loginButton.setForeground(primaryBlueText);
-        loginButton.setUI(new RoundedButtonUI(Color.WHITE, primaryBlueText, 10)); // White background
-        loginButton.setFont(new Font("Arial", Font.BOLD, 14));
+        JPanel form = Theme.card(new JPanel(new GridBagLayout()), null, 14, 24, 16, 24);
+        GridBagConstraints row = new GridBagConstraints();
+        row.gridx = 0;
+        row.insets = new Insets(0, 0, 10, 0);
+        form.add(Theme.label("Đăng nhập", Font.BOLD, 30, Theme.INK), row);
+        row.fill = GridBagConstraints.HORIZONTAL;
+        addField(form, "Tên đăng nhập", loginField, row);
+        addField(form, "Mật khẩu", passwordField, row);
+        addField(form, "Chọn ca", shiftPanel, row);
+        row.insets = new Insets(12, 0, 0, 0);
+        buttonPanel.setPreferredSize(new Dimension(420, 54));
+        form.add(buttonPanel, row);
 
-        Dimension buttonSize = new Dimension(120, 40);
-        loginButton.setPreferredSize(buttonSize);
-        backButton.setPreferredSize(buttonSize);
-
-        buttonContainer.add(backButton);
-        buttonContainer.add(loginButton);
-
-        formPanel.add(buttonContainer, gbc);
-        // --- BUTTON PANEL END ---
-
-        backgroundPanel.add(formPanel, new GridBagConstraints());
-
+        PhotoPanel photo = new PhotoPanel();
+        photo.add(form);
+        add(photo, BorderLayout.CENTER);
+        SwingUtilities.invokeLater(loginField::requestFocusInWindow);
 
         passwordField.addActionListener(e -> loginButton.doClick());
 
         loginButton.addActionListener(e -> {
-            if (shiftComboBox.getSelectedIndex() == 0) {
+            if (selectedShift() < 0) {
                 JOptionPane.showMessageDialog(this, "Vui lòng chọn ca làm việc.", "Lỗi", JOptionPane.ERROR_MESSAGE);
                 return;
             }
             char[] passwordChars = passwordField.getPassword();
             String password = new String(passwordChars);
             String username = loginField.getText();
-            int shift = shiftComboBox.getSelectedIndex() - 1;
-            var loginRequest = new LoginRequest(username, password, shift, Protocol.VERSION);
+            var loginRequest = new LoginRequest(username, password, selectedShift(), Protocol.VERSION);
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), loginRequest);
         });
 
@@ -153,7 +85,7 @@ public class LoginPage extends JPanel {
             LocalStorage.username = loginField.getText();
             LocalStorage.userId = response.getUserId();
             LocalStorage.role = response.getRole();
-            LocalStorage.currentShift = shiftComboBox.getSelectedIndex() - 1; // 0 for morning, 1 for afternoon
+            LocalStorage.currentShift = selectedShift();
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new ClinicInfoRequest());
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetDoctorGeneralInfo());
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetProvinceRequest());
@@ -166,5 +98,31 @@ public class LoginPage extends JPanel {
             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
                     "Đăng nhập thất bại: " + response.getError(), "Lỗi", JOptionPane.ERROR_MESSAGE));
         });
+    }
+
+    /** The name above its field. */
+    private static void addField(JPanel form, String name, JComponent field, GridBagConstraints row) {
+        row.insets = new Insets(0, 0, 4, 0);
+        form.add(Theme.label(name, Font.BOLD, 16, Theme.INK), row);
+        row.insets = new Insets(0, 0, 14, 0);
+        field.setPreferredSize(new Dimension(420, 46));
+        form.add(field, row);
+    }
+
+    /** White until it is chosen, then blue. */
+    private static JToggleButton createShiftButton(String text, String icon) {
+        JToggleButton button = Theme.icon(Theme.paintPlain(new JToggleButton(text)), icon, 24);
+        button.setFont(Theme.font(Font.BOLD, 18));
+        button.addItemListener(e -> {
+            button.setBackground(button.isSelected() ? Theme.ACCENT : Theme.CARD);
+            button.setForeground(button.isSelected() ? Color.WHITE : Theme.INK);
+            Theme.icon(button, icon, 24);
+        });
+        return button;
+    }
+
+    /** 0 for morning, 1 for afternoon, -1 if none is chosen yet. */
+    private int selectedShift() {
+        return morningButton.isSelected() ? 0 : afternoonButton.isSelected() ? 1 : -1;
     }
 }

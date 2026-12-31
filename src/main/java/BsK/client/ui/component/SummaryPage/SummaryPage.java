@@ -1,11 +1,12 @@
 package BsK.client.ui.component.SummaryPage;
 
-import static BsK.client.ui.component.SummaryPage.Ui.label;
+import static BsK.client.ui.component.common.Theme.label;
 import static BsK.client.ui.component.SummaryPage.Ui.number;
 import static BsK.client.ui.component.SummaryPage.Ui.percent;
-import static BsK.client.ui.component.SummaryPage.Ui.transparent;
+import static BsK.client.ui.component.common.Theme.transparent;
 import static BsK.client.ui.component.SummaryPage.Ui.whitePanel;
 
+import BsK.client.ui.component.common.Theme;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.ui.component.MainFrame;
 import BsK.client.ui.component.SummaryPage.BarList.Row;
@@ -89,7 +90,7 @@ public class SummaryPage extends JPanel {
     private boolean waiting; // for the answer to lastRequest
 
     private final RangeBar rangeBar = new RangeBar(FlowLayout.RIGHT, range, this::select);
-    private final JLabel periodLabel = label("", Font.BOLD, 14, Ui.MUTED);
+    private final JLabel periodLabel = label("", Font.BOLD, 15, Theme.MUTED);
 
     private final CardLayout tabLayout = new CardLayout();
     private final JPanel tabs = transparent(tabLayout);
@@ -102,10 +103,10 @@ public class SummaryPage extends JPanel {
     private final List<ReportTable> tables = new ArrayList<>();
 
     // Overview
-    private final Card visits = card("Tổng lượt khám", Ui.ACCENT);
-    private final Card patients = card("Số bệnh nhân", Ui.PURPLE);
-    private final Card average = card("Trung bình mỗi ngày", Ui.GREEN);
-    private final Card newPatients = card("Bệnh nhân mới", Ui.ORANGE);
+    private final Card visits = card("Tổng lượt khám", "clipboard", Theme.ACCENT);
+    private final Card patients = card("Số bệnh nhân", "users", Theme.PURPLE);
+    private final Card average = card("Trung bình mỗi ngày", "bar-chart-2", Theme.GREEN);
+    private final Card newPatients = card("Bệnh nhân mới", "user-plus", Theme.ORANGE);
     private final ColumnChart visitChart = chart(new ColumnChart(Ui::number, v -> number(v) + " lượt",
             new Series("Thai", PREGNANCY), new Series("Phụ khoa", GYNECOLOGY), new Series("Khác", OTHER_TYPE)));
     private final BarList typeList = list(true);
@@ -131,23 +132,23 @@ public class SummaryPage extends JPanel {
 
     // Ultrasound types (templates) of everybody and of one doctor
     private final BarList allTypes = list(false);
-    private final Card doctorExams = card("Lượt khám", Ui.ACCENT);
-    private final Card doctorUltrasounds = card("Lượt siêu âm", Ui.PURPLE);
-    private final Card doctorDays = card("Ngày làm việc", Ui.ORANGE);
-    private final JLabel doctorTypesTitle = label("Loại siêu âm", Font.BOLD, 18, Ui.INK);
+    private final Card doctorExams = card("Lượt khám", "clipboard", Theme.ACCENT);
+    private final Card doctorUltrasounds = card("Lượt siêu âm", "ultrasound", Theme.PURPLE);
+    private final Card doctorDays = card("Ngày làm việc", "calendar", Theme.ORANGE);
+    private final JLabel doctorTypesTitle = label("Loại siêu âm", Font.BOLD, 17, Theme.INK);
     private final BarList doctorTypes = list(false);
 
     // The same doctor day by day
     private final CardLayout doctorDetailLayout = new CardLayout();
     private final JPanel doctorDetails = transparent(doctorDetailLayout);
-    private final JLabel doctorDaysTitle = label("Theo ngày", Font.BOLD, 18, Ui.INK);
+    private final JLabel doctorDaysTitle = label("Theo ngày", Font.BOLD, 17, Theme.INK);
     private final JPanel doctorDayTable = transparent(new BorderLayout());
 
     // Patients
-    private final Card firstTimers = card("Bệnh nhân mới", Ui.ACCENT);
-    private final Card returning = card("Bệnh nhân quay lại", Ui.PURPLE);
-    private final Card repeat = card("Khám từ 2 ngày trong kỳ", Ui.GREEN);
-    private final Card appointments = card("Đã tái khám theo hẹn", Ui.ORANGE);
+    private final Card firstTimers = card("Bệnh nhân mới", "user-plus", Theme.ACCENT);
+    private final Card returning = card("Bệnh nhân quay lại", "user-check", Theme.PURPLE);
+    private final Card repeat = card("Khám từ 2 ngày trong kỳ", "refresh-cw", Theme.GREEN);
+    private final Card appointments = card("Đã tái khám theo hẹn", "check-circle", Theme.ORANGE);
     private final ColumnChart patientChart = chart(new ColumnChart(Ui::number, v -> number(v) + " lượt",
             new Series("Lần đầu", FIRST_VISIT), new Series("Quay lại", RETURN_VISIT)));
     private final BarList ageList = list(true);
@@ -155,22 +156,22 @@ public class SummaryPage extends JPanel {
             text("Họ và tên", 260), new ReportTable.Column("Năm sinh", PlainNumber.class, 80), text("Số điện thoại", 120),
             count("Lượt trong kỳ"), count("Tổng số lượt"), new ReportTable.Column("Lần khám cuối trong kỳ", LocalDate.class, 150));
 
-    private final ItemTab services = new ItemTab("dịch vụ", "Dịch vụ", "Số lần", false,
+    private final ItemTab services = new ItemTab("dịch vụ", "Dịch vụ", "service", "Số lần", false,
             Totals::getServiceVisits, Totals::getServiceAmount);
-    private final ItemTab medicines = new ItemTab("thuốc", "Thuốc", "Số lượng", true,
+    private final ItemTab medicines = new ItemTab("thuốc", "Thuốc", "medicine", "Số lượng", true,
             Totals::getMedicineVisits, Totals::getMedicineAmount);
 
     public SummaryPage(MainFrame mainFrame) {
         setLayout(new BorderLayout());
-        setBackground(new Color(245, 247, 250));
+        setBackground(Theme.PAGE);
         add(new NavBar(mainFrame, "Báo cáo"), BorderLayout.NORTH);
 
         JPanel tabBar = transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        addTab(tabBar, "Tổng quan", createOverview());
-        addTab(tabBar, "Bác sĩ", createDoctorTab());
-        addTab(tabBar, "Bệnh nhân", createPatientTab());
-        addTab(tabBar, "Dịch vụ", services.panel);
-        addTab(tabBar, "Thuốc", medicines.panel);
+        addTab(tabBar, "Tổng quan", "bar-chart-2", createOverview());
+        addTab(tabBar, "Bác sĩ", "user-check", createDoctorTab());
+        addTab(tabBar, "Bệnh nhân", "users", createPatientTab());
+        addTab(tabBar, "Dịch vụ", "service", services.panel);
+        addTab(tabBar, "Thuốc", "medicine", medicines.panel);
         selectTab("Tổng quan");
 
         JPanel top = transparent(new BorderLayout(0, 8));
@@ -259,9 +260,9 @@ public class SummaryPage extends JPanel {
                 c.getTypes().getOther()}), "Không có lượt khám nào trong thời gian này.");
         List<Row> split = new ArrayList<>(List.of(new Row("Thai", types.getPregnancy(), PREGNANCY),
                 new Row("Phụ khoa", types.getGynecology(), GYNECOLOGY), new Row("Khác", types.getOther(), OTHER_TYPE),
-                new Row("Ca sáng", s.getShifts()[0], Ui.PURPLE), new Row("Ca chiều", s.getShifts()[1], Ui.PURPLE)));
+                new Row("Ca sáng", s.getShifts()[0], Theme.PURPLE), new Row("Ca chiều", s.getShifts()[1], Theme.PURPLE)));
         if (s.getShifts()[2] > 0) {
-            split.add(new Row("Không rõ ca", s.getShifts()[2], Ui.MUTED));
+            split.add(new Row("Không rõ ca", s.getShifts()[2], Theme.MUTED));
         }
         typeList.show(split, types.total(), NO_DATA);
 
@@ -308,7 +309,7 @@ public class SummaryPage extends JPanel {
     }
 
     private void addDoctorButton(int id, String name) {
-        JButton button = Ui.button(name, Ui.UNSELECTED, Ui.INK);
+        JButton button = Ui.choice(name);
         button.setToolTipText(name);
         Ui.setSelected(button, id == doctorId);
         button.addActionListener(e -> {
@@ -337,7 +338,7 @@ public class SummaryPage extends JPanel {
         List<Row> typeRows = new ArrayList<>(typeRows(types));
         int unknown = doctor.getUltrasounds().total() - sum(types);
         if (unknown > 0) {
-            typeRows.add(new Row(UNKNOWN_TYPE, unknown, Ui.MUTED));
+            typeRows.add(new Row(UNKNOWN_TYPE, unknown, Theme.MUTED));
         }
         doctorTypes.show(typeRows, 0, NO_DATA);
 
@@ -402,7 +403,7 @@ public class SummaryPage extends JPanel {
     /** A column whose title may take several lines. */
     private static ReportTable.Column narrow(String title) {
         String text = (title.substring(0, 1).toUpperCase() + title.substring(1)).replace("&", "&amp;").replace("<", "&lt;");
-        return new ReportTable.Column("<html><div style='width:45px;text-align:center'>" + text + "</div></html>", Integer.class, 72);
+        return new ReportTable.Column("<html><div style='width:62px;text-align:right'>" + text + "</div></html>", Integer.class, 95);
     }
 
     /** Leaves a zero out, so that what was done stands out. */
@@ -425,7 +426,7 @@ public class SummaryPage extends JPanel {
 
     private List<Row> typeRows(Map<Integer, Integer> perTemplate) {
         Map<Integer, String> names = templateNames();
-        return byFrequency(perTemplate).map(e -> new Row(names.get(e.getKey()), e.getValue(), Ui.ACCENT)).toList();
+        return byFrequency(perTemplate).map(e -> new Row(names.get(e.getKey()), e.getValue(), Theme.ACCENT)).toList();
     }
 
     private Map<Integer, String> templateNames() {
@@ -451,7 +452,7 @@ public class SummaryPage extends JPanel {
     private static List<Row> rows(List<DoctorSummary> doctors, ToIntFunction<DoctorSummary> value) {
         return doctors.stream().filter(d -> value.applyAsInt(d) > 0)
                 .sorted(Comparator.comparingInt(value).reversed())
-                .map(d -> new Row(doctorName(d), value.applyAsInt(d), Ui.ACCENT)).toList();
+                .map(d -> new Row(doctorName(d), value.applyAsInt(d), Theme.ACCENT)).toList();
     }
 
     private void showPatients(PatientSummary p, Totals now, Totals before, GetSummaryResponse s) {
@@ -468,7 +469,7 @@ public class SummaryPage extends JPanel {
         List<Row> ages = new ArrayList<>();
         for (int i = 0; i < AGES.length; i++) {
             if (total > 0 && (i < 5 || p.getAges()[i] > 0)) {
-                ages.add(new Row(AGES[i], p.getAges()[i], i < 5 ? Ui.ACCENT : Ui.MUTED));
+                ages.add(new Row(AGES[i], p.getAges()[i], i < 5 ? Theme.ACCENT : Theme.MUTED));
             }
         }
         ageList.show(ages, total, NO_DATA);
@@ -544,21 +545,21 @@ public class SummaryPage extends JPanel {
         private final Card visitsCard;
         private final Card averageCard;
         private final Card kindsCard;
-        private final ColumnChart chart = chart(new ColumnChart(Ui::shortMoney, Ui::money, new Series("Thành tiền", Ui.ACCENT)));
+        private final ColumnChart chart = chart(new ColumnChart(Ui::shortMoney, Ui::money, new Series("Thành tiền", Theme.ACCENT)));
         private final BarList top = list(false);
         private final ReportTable table;
         private final JPanel panel;
 
-        ItemTab(String noun, String title, String quantity, boolean hasUnit, ToIntFunction<Totals> usedIn,
+        ItemTab(String noun, String title, String icon, String quantity, boolean hasUnit, ToIntFunction<Totals> usedIn,
                 ToLongFunction<Totals> amount) {
             this.noun = noun;
             this.hasUnit = hasUnit;
             this.usedIn = usedIn;
             this.amount = amount;
-            amountCard = card("Tổng tiền " + noun, Ui.ACCENT);
-            visitsCard = card("Lượt khám có ghi " + noun, Ui.PURPLE);
-            averageCard = card("Trung bình mỗi lượt có " + noun, Ui.GREEN);
-            kindsCard = card("Số loại " + noun + " đã dùng", Ui.ORANGE);
+            amountCard = card("Tổng tiền " + noun, icon, Theme.ACCENT);
+            visitsCard = card("Lượt khám có ghi " + noun, "clipboard", Theme.PURPLE);
+            averageCard = card("Trung bình mỗi lượt có " + noun, "bar-chart-2", Theme.GREEN);
+            kindsCard = card("Số loại " + noun + " đã dùng", "layers", Theme.ORANGE);
             List<ReportTable.Column> columns = new ArrayList<>(List.of(text(title, 330), count("Số lượt khám"), count(quantity)));
             if (hasUnit) {
                 columns.add(text("Đơn vị", 90));
@@ -579,7 +580,7 @@ public class SummaryPage extends JPanel {
             kindsCard.set(number(items.size()), "");
             chart.show(columns(s, c -> new long[] {columnAmount.applyAsLong(c)}),
                     "Không có " + noun + " nào được ghi trong thời gian này.");
-            List<Row> rows = items.stream().map(i -> new Row(i.getName(), i.getVisits(), Ui.ACCENT)).toList();
+            List<Row> rows = items.stream().map(i -> new Row(i.getName(), i.getVisits(), Theme.ACCENT)).toList();
             top.show(rows, 0, NO_DATA);
             overview.show(rows, 0, NO_DATA);
             table.show(items.stream().map(i -> {
@@ -596,8 +597,8 @@ public class SummaryPage extends JPanel {
 
     // ---- layout ----
 
-    private Card card(String title, Color color) {
-        Card card = new Card(title, color);
+    private Card card(String title, String icon, Color color) {
+        Card card = new Card(title, icon, color);
         cards.add(card);
         return card;
     }
@@ -627,8 +628,8 @@ public class SummaryPage extends JPanel {
         return new ReportTable.Column(title, Integer.class, 95);
     }
 
-    private void addTab(JPanel bar, String title, JPanel content) {
-        JButton button = Ui.button(title, Ui.UNSELECTED, Ui.INK);
+    private void addTab(JPanel bar, String title, String icon, JPanel content) {
+        JButton button = Theme.icon(Ui.choice(title), icon, 22);
         button.addActionListener(e -> selectTab(title));
         tabButtons.put(title, button);
         bar.add(button);
@@ -643,11 +644,12 @@ public class SummaryPage extends JPanel {
 
     private JPanel createHeader() {
         JPanel titles = transparent(new BorderLayout());
-        titles.add(label("Báo cáo khám bệnh", Font.BOLD, 28, new Color(44, 82, 130)), BorderLayout.NORTH);
+        titles.add(label("Báo cáo khám bệnh", Font.BOLD, 26, Theme.INK), BorderLayout.NORTH);
         titles.add(periodLabel, BorderLayout.SOUTH);
 
         rangeBar.add(Box.createHorizontalStrut(6));
-        JButton refresh = Ui.button("Làm mới", Ui.GREEN, Color.WHITE);
+        JButton refresh = Theme.icon(Theme.button("Làm mới", Theme.GREEN), "refresh-cw", 20);
+        refresh.setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
         refresh.addActionListener(e -> load());
         rangeBar.add(refresh);
 
@@ -668,9 +670,9 @@ public class SummaryPage extends JPanel {
 
     private JPanel createDoctorTab() {
         // Everybody
-        JSplitPane right = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt siêu âm", Ui.scroll(ultrasounds)),
-                whitePanel("Loại siêu âm", Ui.scroll(allTypes)), 0.45);
-        JSplitPane bars = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt khám", Ui.scroll(exams)), right, 0.3);
+        JSplitPane right = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt siêu âm", Theme.scroll(ultrasounds)),
+                whitePanel("Loại siêu âm", Theme.scroll(allTypes)), 0.45);
+        JSplitPane bars = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Lượt khám", Theme.scroll(exams)), right, 0.3);
         doctorView.add(Ui.split(JSplitPane.VERTICAL_SPLIT, bars, whitePanel("Đóng góp của từng bác sĩ", doctorTable), 0.45), "all");
 
         // One doctor
@@ -680,11 +682,11 @@ public class SummaryPage extends JPanel {
         }
         JPanel one = transparent(new BorderLayout(0, 14));
         one.add(cardRow, BorderLayout.NORTH);
-        doctorDetails.add(whitePanel(doctorTypesTitle, Ui.scroll(doctorTypes)), "types");
+        doctorDetails.add(whitePanel(doctorTypesTitle, Theme.scroll(doctorTypes)), "types");
         doctorDetails.add(whitePanel(doctorDaysTitle, doctorDayTable), "days");
 
-        JButton byType = Ui.button("Theo loại", Ui.UNSELECTED, Ui.INK);
-        JButton byDay = Ui.button("Theo ngày", Ui.UNSELECTED, Ui.INK);
+        JButton byType = Ui.choice("Theo loại");
+        JButton byDay = Ui.choice("Theo ngày");
         Ui.setSelected(byType, true);
         for (JButton button : new JButton[] {byType, byDay}) {
             button.addActionListener(e -> {
@@ -711,7 +713,7 @@ public class SummaryPage extends JPanel {
         };
         buttonList.setOpaque(false);
         buttonList.add(doctorButtons, BorderLayout.NORTH);
-        JScrollPane buttonScroll = Ui.scroll(buttonList);
+        JScrollPane buttonScroll = Theme.scroll(buttonList);
         doctorView.setMinimumSize(new Dimension(0, 0)); // or the divider could hardly be moved
         doctorSplit = Ui.split(JSplitPane.HORIZONTAL_SPLIT, whitePanel("Bác sĩ", buttonScroll), doctorView, 0);
         ((BasicSplitPaneUI) doctorSplit.getUI()).getDivider().addMouseMotionListener(new MouseMotionAdapter() {
@@ -733,7 +735,7 @@ public class SummaryPage extends JPanel {
 
     private static JPanel chartPanel(String title, ColumnChart chart) {
         JPanel header = transparent(new BorderLayout());
-        header.add(label(title, Font.BOLD, 18, Ui.INK), BorderLayout.WEST);
+        header.add(label(title, Font.BOLD, 17, Theme.INK), BorderLayout.WEST);
         header.add(chart.legend(), BorderLayout.EAST);
         return whitePanel(header, chart);
     }

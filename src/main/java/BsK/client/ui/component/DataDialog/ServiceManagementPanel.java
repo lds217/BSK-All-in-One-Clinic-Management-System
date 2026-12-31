@@ -11,8 +11,6 @@ import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.border.TitledBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -47,13 +45,12 @@ public class ServiceManagementPanel extends JPanel {
     private final ResponseListener<GetSerInfoResponse> getSerInfoResponseListener = this::handleGetSerInfoResponse;
 
     public ServiceManagementPanel() {
-        super(new BorderLayout(10, 10));
+        super(new BorderLayout(12, 12));
         initComponents();
         setupNetworking();
     }
 
     private void initComponents() {
-        this.setBorder(new EmptyBorder(15, 15, 15, 15));
         this.add(createServiceInputPanel(), BorderLayout.WEST);
         this.add(createServiceListPanel(), BorderLayout.CENTER);
     }
@@ -67,96 +64,25 @@ public class ServiceManagementPanel extends JPanel {
      * Creates the left panel with input fields for service details and action buttons.
      */
     private JPanel createServiceInputPanel() {
-        JPanel mainInputPanel = new JPanel(new GridBagLayout());
-        mainInputPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        GridBagConstraints mainGbc = new GridBagConstraints();
-        mainGbc.fill = GridBagConstraints.HORIZONTAL;
-        mainGbc.anchor = GridBagConstraints.NORTHWEST;
-        mainGbc.insets = new Insets(5, 5, 5, 5);
-        mainGbc.weightx = 1.0;
-
-        Font titleFont = new Font("Arial", Font.BOLD, 16);
-        Font labelFont = new Font("Arial", Font.BOLD, 15);
-        Font textFont = new Font("Arial", Font.PLAIN, 15);
-        Dimension textFieldSize = new Dimension(100, 30);
-
-        JPanel serviceInfoPanel = new JPanel(new GridBagLayout());
-        serviceInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin dịch vụ",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridx = 0;
-        mainGbc.gridy = 0;
-        mainInputPanel.add(serviceInfoPanel, mainGbc);
-
-        mainGbc.gridy = 1;
-        mainInputPanel.add(createServiceButtonPanel(), mainGbc);
-
-        mainGbc.gridy = 2;
-        mainGbc.weighty = 1.0; // Pushes content to the top
-        mainInputPanel.add(new JPanel(), mainGbc);
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weightx = 0.0;
-        gbc.weighty = 0.0;
-
-        // --- Tên dịch vụ ---
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel nameLabel = new JLabel("Tên dịch vụ:");
-        nameLabel.setFont(labelFont);
-        serviceInfoPanel.add(nameLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
         serviceNameField = new JTextField(20);
-        serviceNameField.setFont(textFont);
-        serviceNameField.setPreferredSize(textFieldSize);
-        serviceInfoPanel.add(serviceNameField, gbc);
-
-        // --- Đơn giá ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.weightx = 0.0;
-        JLabel priceLabel = new JLabel("Đơn giá (VNĐ):");
-        priceLabel.setFont(labelFont);
-        serviceInfoPanel.add(priceLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
         priceField = new JTextField(10);
-        priceField.setFont(textFont);
-        priceField.setPreferredSize(textFieldSize);
-        serviceInfoPanel.add(priceField, gbc);
 
-        return mainInputPanel;
+        JPanel inputPanel = FormAndList.form("Thông tin dịch vụ");
+        FormAndList.addField(inputPanel, "Tên dịch vụ:", serviceNameField);
+        FormAndList.addField(inputPanel, "Đơn giá (VNĐ):", priceField);
+        addServiceButtons(inputPanel);
+        return inputPanel;
     }
 
     /**
-     * Creates the panel containing the action buttons and checkboxes.
+     * Adds the action buttons and the checkbox.
      */
-    private JPanel createServiceButtonPanel() {
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        btnAdd = new JButton("Thêm mới");
-        btnEdit = new JButton("Chỉnh sửa");
-        btnClear = new JButton("Làm mới");
+    private void addServiceButtons(JPanel inputPanel) {
+        btnAdd = FormAndList.addButton();
+        btnEdit = FormAndList.editButton();
+        btnClear = FormAndList.clearButton();
         chkIsDeleted = new JCheckBox("Ẩn (Xoá)");
-        chkIsDeleted.setFont(new Font("Arial", Font.BOLD, 13));
-
-        Dimension btnSize = new Dimension(100, 35);
-        btnAdd.setPreferredSize(btnSize);
-        btnEdit.setPreferredSize(btnSize);
-        btnClear.setPreferredSize(btnSize);
-
-        // --- Component Order Changed Here ---
-        buttonPanel.add(chkIsDeleted);
-        buttonPanel.add(btnAdd);
-        buttonPanel.add(btnEdit);
-        buttonPanel.add(btnClear);
+        FormAndList.addButtons(inputPanel, btnAdd, btnEdit, btnClear, chkIsDeleted);
 
         // Button Actions
         btnClear.addActionListener(e -> clearServiceFields());
@@ -234,19 +160,12 @@ public class ServiceManagementPanel extends JPanel {
         // Initial button states
         btnEdit.setEnabled(false);
         chkIsDeleted.setEnabled(false);
-
-        return buttonPanel;
     }
 
     /**
      * Creates the right panel with the search field and the table of all services.
      */
     private JPanel createServiceListPanel() {
-        JPanel listPanel = new JPanel(new BorderLayout(10, 10));
-        listPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Danh Sách Dịch Vụ",
-                TitledBorder.LEFT, TitledBorder.TOP, new Font("Arial", Font.BOLD, 14)));
-
         // Table
         String[] serviceColumns = {"ID", "Tên dịch vụ", "Đơn giá (VNĐ)", "Trạng thái"};
         serviceTableModel = new DefaultTableModel(serviceColumns, 0) {
@@ -255,8 +174,7 @@ public class ServiceManagementPanel extends JPanel {
         };
         serviceTable = new JTable(serviceTableModel);
         serviceTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        serviceTable.setFont(new Font("Arial", Font.PLAIN, 12));
-        serviceTable.setRowHeight(28);
+        FormAndList.setColumns(serviceTable, 60, 380, 140, 120);
 
         serviceTable.setRowSorter(null);
 
@@ -273,10 +191,7 @@ public class ServiceManagementPanel extends JPanel {
         });
 
         // Search
-        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        searchPanel.add(new JLabel("Tìm kiếm dịch vụ:"));
         serviceSearchField = new JTextField(25);
-        searchPanel.add(serviceSearchField);
 
         serviceSearchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { filterServiceTable(); }
@@ -286,10 +201,7 @@ public class ServiceManagementPanel extends JPanel {
 
         NameSearchSync.install(serviceNameField, serviceSearchField, () -> selectedServiceId == null);
 
-        listPanel.add(searchPanel, BorderLayout.NORTH);
-        listPanel.add(new JScrollPane(serviceTable), BorderLayout.CENTER);
-
-        return listPanel;
+        return FormAndList.list("Danh Sách Dịch Vụ", "Tìm kiếm dịch vụ:", serviceSearchField, "Nhập tên dịch vụ", serviceTable);
     }
 
     private void handleGetSerInfoResponse(GetSerInfoResponse response) {

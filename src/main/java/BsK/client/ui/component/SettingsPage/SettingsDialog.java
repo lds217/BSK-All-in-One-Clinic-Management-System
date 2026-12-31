@@ -4,10 +4,10 @@ import BsK.client.Client;
 import BsK.client.LocalStorage;
 import BsK.client.ui.component.CheckUpPage.CheckUpPage;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.common.Theme;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -39,18 +39,12 @@ public class SettingsDialog extends JDialog {
     
     public SettingsDialog(JFrame parent) {
         super(parent, "Cài đặt hệ thống", true); // Modal dialog
-        setSize(700, 700); // Adjusted height
+        Theme.size(this, 780, 860);
         setLocationRelativeTo(parent);
-        setLayout(new BorderLayout());
-        
-        // Create main content panel that will be scrollable
-        JPanel contentPanel = new JPanel();
-        contentPanel.setLayout(new BoxLayout(contentPanel, BoxLayout.Y_AXIS));
-        contentPanel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
         
         // Create two main sections
-        JPanel normalSettingsPanel = createSection("Cài đặt", new Color(240, 248, 255)); // Light blue background
-        JPanel restartSettingsPanel = createSection("Cài đặt cần khởi động lại", new Color(255, 248, 240)); // Light orange background
+        JPanel normalSettingsPanel = Theme.card(new JPanel(new GridBagLayout()), "Cài đặt");
+        JPanel restartSettingsPanel = Theme.card(new JPanel(new GridBagLayout()), "Cài đặt cần khởi động lại");
         
         // Add normal settings (no restart required)
         addNormalSettings(normalSettingsPanel);
@@ -61,29 +55,13 @@ public class SettingsDialog extends JDialog {
         // Load current settings
         loadSettings();
         
-        // Add sections to content panel
-        contentPanel.add(normalSettingsPanel);
-        contentPanel.add(Box.createVerticalStrut(15));
-        contentPanel.add(restartSettingsPanel);
-        contentPanel.add(Box.createVerticalGlue());
+        JPanel contentPanel = Theme.transparent(new BorderLayout(0, 12));
+        contentPanel.add(normalSettingsPanel, BorderLayout.NORTH);
+        contentPanel.add(restartSettingsPanel, BorderLayout.CENTER);
+        JScrollPane scrollPane = Theme.scroll(contentPanel);
+        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED); // if the window is made narrower by hand
         
-        // Create scroll pane
-        JScrollPane scrollPane = new JScrollPane(contentPanel);
-        scrollPane.setBorder(null);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        scrollPane.setBackground(Color.WHITE);
-        add(scrollPane, BorderLayout.CENTER);
-        
-        // Create button panel
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(1, 0, 0, 0, Color.LIGHT_GRAY),
-            BorderFactory.createEmptyBorder(10, 10, 10, 10)
-        ));
-        buttonPanel.setBackground(Color.WHITE);
-        
-        JButton cancelButton = new JButton("Hủy");
-        cancelButton.setPreferredSize(new Dimension(80, 35));
+        JButton cancelButton = Theme.icon(Theme.plainButton("Hủy"), "x", 20);
         cancelButton.addActionListener(e -> {
             if (hasChanges) {
                 int choice = JOptionPane.showConfirmDialog(this,
@@ -100,55 +78,44 @@ public class SettingsDialog extends JDialog {
             }
         });
         
-        JButton saveButton = new JButton("Lưu");
-        saveButton.setPreferredSize(new Dimension(80, 35));
-        saveButton.setBackground(new Color(70, 130, 180));
-        saveButton.setForeground(Color.WHITE);
+        JButton saveButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 20);
         saveButton.addActionListener(e -> saveSettings());
         
+        JPanel buttonPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
+        buttonPanel.setPreferredSize(new Dimension(300, 46));
         buttonPanel.add(cancelButton);
-        buttonPanel.add(Box.createHorizontalStrut(10));
         buttonPanel.add(saveButton);
+        JPanel bottomPanel = Theme.transparent(new BorderLayout());
+        bottomPanel.add(buttonPanel, BorderLayout.EAST);
         
-        add(buttonPanel, BorderLayout.SOUTH);
+        JPanel page = Theme.page(new BorderLayout(12, 12));
+        page.add(scrollPane, BorderLayout.CENTER);
+        page.add(bottomPanel, BorderLayout.SOUTH);
+        setContentPane(page);
     }
     
     private void addNormalSettings(JPanel parent) {
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
         gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 2;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
         autoChangeStatusCheckBox = new JCheckBox("Tự động chuyển trạng thái thành 'Hoàn thành' khi in");
-        autoChangeStatusCheckBox.setFont(new Font("Arial", Font.PLAIN, 12));
         autoChangeStatusCheckBox.setSelected(LocalStorage.autoChangeStatusToFinished);
         autoChangeStatusCheckBox.addActionListener(e -> hasChanges = true);
         parent.add(autoChangeStatusCheckBox, gbc);
-        gbc.gridy = 1;
-        gbc.weighty = 0;
-        JLabel autoStatusDescription = new JLabel("<html><i>Khi bật, trạng thái khám bệnh sẽ tự động chuyển thành 'Hoàn thành' sau khi in hóa đơn</i></html>");
-        autoStatusDescription.setFont(new Font("Arial", Font.PLAIN, 10));
-        autoStatusDescription.setForeground(Color.GRAY);
-        parent.add(autoStatusDescription, gbc);
-        gbc.gridy = 2;
+        gbc.insets = new Insets(2, 32, 12, 0); // under the text of the check box
+        parent.add(createHint("Khi bật, trạng thái khám bệnh sẽ tự động chuyển thành 'Hoàn thành' sau khi in hóa đơn"), gbc);
         printUltrasoundQrCheckBox = new JCheckBox("Mặc định gửi phiếu và ảnh lên Google Drive, in mã QR trên phiếu siêu âm");
-        printUltrasoundQrCheckBox.setFont(new Font("Arial", Font.PLAIN, 12));
         printUltrasoundQrCheckBox.setSelected(LocalStorage.printUltrasoundQr);
         printUltrasoundQrCheckBox.addActionListener(e -> hasChanges = true);
+        gbc.insets = new Insets(0, 0, 0, 0);
         parent.add(printUltrasoundQrCheckBox, gbc);
-        gbc.gridy = 3;
-        gbc.weighty = 1.0;
-        gbc.fill = GridBagConstraints.VERTICAL;
-        parent.add(Box.createVerticalGlue(), gbc);
     }
     
     private void addRestartSettings(JPanel parent) {
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.gridx = 0;
+        gbc.weightx = 1.0;
         int y = 0;
 
         javax.swing.event.DocumentListener changeListener = new javax.swing.event.DocumentListener() {
@@ -181,21 +148,16 @@ public class SettingsDialog extends JDialog {
     }
 
     private JTextField addTextFieldSetting(JPanel parent, GridBagConstraints gbc, int yPos, String labelText, String initialValue, String description, javax.swing.event.DocumentListener listener) {
-        gbc.gridx = 0; gbc.gridy = yPos * 3; gbc.gridwidth = 2; gbc.fill = GridBagConstraints.HORIZONTAL; gbc.weightx = 1.0; gbc.insets = (yPos == 0) ? new Insets(5, 5, 5, 5) : new Insets(15, 5, 5, 5);
-        JLabel label = new JLabel(labelText);
-        label.setFont(new Font("Arial", Font.BOLD, 12));
-        parent.add(label, gbc);
+        gbc.gridy = yPos * 3; gbc.fill = GridBagConstraints.HORIZONTAL; gbc.insets = new Insets(yPos == 0 ? 0 : 16, 0, 4, 0);
+        parent.add(Theme.fieldLabel(labelText), gbc);
 
-        gbc.gridy = yPos * 3 + 1; gbc.insets = new Insets(5, 5, 5, 5);
-        JTextField textField = new JTextField(initialValue);
+        gbc.gridy = yPos * 3 + 1; gbc.insets = new Insets(0, 0, 4, 0);
+        JTextField textField = new JTextField(initialValue, 20); // with a fixed width, as a long text would make the window's contents wider
         textField.getDocument().addDocumentListener(listener);
         parent.add(textField, gbc);
 
         gbc.gridy = yPos * 3 + 2;
-        JLabel descLabel = new JLabel("<html><i>" + description + "</i></html>");
-        descLabel.setFont(new Font("Arial", Font.PLAIN, 10));
-        descLabel.setForeground(Color.GRAY);
-        parent.add(descLabel, gbc);
+        parent.add(createHint(description), gbc);
         
         return textField;
     }
@@ -204,9 +166,10 @@ public class SettingsDialog extends JDialog {
         JTextField textField = addTextFieldSetting(parent, gbc, yPos, labelText, initialValue, description, listener);
         parent.remove(textField);
 
-        JPanel inputPanel = new JPanel(new BorderLayout(5, 0));
+        JPanel inputPanel = Theme.transparent(new BorderLayout(8, 0));
         inputPanel.add(textField, BorderLayout.CENTER);
-        JButton browseButton = new JButton("Chọn...");
+        JButton browseButton = Theme.icon(Theme.plainButton("Chọn..."), "folder", 18);
+        browseButton.setPreferredSize(Theme.fieldSize(130));
         browseButton.addActionListener(e -> {
             JFileChooser chooser = new JFileChooser();
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
@@ -229,22 +192,8 @@ public class SettingsDialog extends JDialog {
         return textField;
     }
     
-    private JPanel createSection(String title, Color backgroundColor) {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBackground(backgroundColor);
-        panel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createTitledBorder(
-                BorderFactory.createLineBorder(new Color(180, 180, 180), 1),
-                title,
-                TitledBorder.LEFT,
-                TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 14),
-                new Color(60, 60, 60)
-            ),
-            BorderFactory.createEmptyBorder(15, 15, 15, 15)
-        ));
-        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return panel;
+    private static JLabel createHint(String text) {
+        return Theme.label(text, Font.PLAIN, 14, Theme.MUTED);
     }
     
     private void loadSettings() {

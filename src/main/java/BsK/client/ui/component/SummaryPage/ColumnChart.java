@@ -1,5 +1,6 @@
 package BsK.client.ui.component.SummaryPage;
 
+import BsK.client.ui.component.common.Theme;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Component;
@@ -34,10 +35,10 @@ class ColumnChart extends JComponent {
         }
     }
 
-    private static final int MAX_BAR = 28;
-    private static final int LEFT = 58;
-    private static final int TOP = 22;
-    private static final int BOTTOM = 24;
+    private static final int MAX_BAR = 36;
+    private static final int LEFT = 62;
+    private static final int TOP = 24;
+    private static final int BOTTOM = 26;
 
     private final List<Series> series;
     private final LongFunction<String> shortFormat;
@@ -60,9 +61,9 @@ class ColumnChart extends JComponent {
     }
 
     JPanel legend() {
-        JPanel legend = Ui.transparent(new FlowLayout(FlowLayout.RIGHT, 14, 4));
+        JPanel legend = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 14, 4));
         for (Series s : series) {
-            JLabel item = Ui.label(s.name(), Font.PLAIN, 13, Ui.INK);
+            JLabel item = Theme.label(s.name(), Font.PLAIN, 15, Theme.INK);
             item.setIcon(new Swatch(s.color()));
             legend.add(item);
         }
@@ -108,14 +109,14 @@ class ColumnChart extends JComponent {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         long max = max();
         if (max == 0) {
-            g.setFont(Ui.font(Font.PLAIN, 14));
-            g.setColor(Ui.MUTED);
+            g.setFont(Theme.font(Font.PLAIN, 16));
+            g.setColor(Theme.MUTED);
             centered(g, message, getWidth() / 2.0, getHeight() / 2);
             g.dispose();
             return;
         }
 
-        g.setFont(Ui.font(Font.PLAIN, 12));
+        g.setFont(Theme.font(Font.PLAIN, 13));
         FontMetrics fm = g.getFontMetrics();
         long step = gridStep(max);
         long top = (max + step - 1) / step * step;
@@ -125,9 +126,9 @@ class ColumnChart extends JComponent {
         g.setStroke(new BasicStroke(1));
         for (long value = 0; value <= top; value += step) {
             int y = (int) Math.round(base - value * scale);
-            g.setColor(Ui.LINE);
+            g.setColor(Theme.LINE);
             g.drawLine(LEFT, y, getWidth(), y);
-            g.setColor(Ui.MUTED);
+            g.setColor(Theme.MUTED);
             String text = shortFormat.apply(value);
             g.drawString(text, LEFT - 8 - fm.stringWidth(text), y + fm.getAscent() / 2 - 1);
         }
@@ -142,11 +143,11 @@ class ColumnChart extends JComponent {
             double middle = LEFT + slot * (i + 0.5);
             double y = paintBar(g, column, middle - bar / 2, base, bar, scale);
             if (i % every == 0) {
-                g.setColor(Ui.MUTED);
+                g.setColor(Theme.MUTED);
                 centered(g, column.label(), middle, base + fm.getAscent() + 5);
             }
             if (column.total() > 0 && totalWidth + 4 <= slot) { // all columns or none
-                g.setColor(Ui.INK);
+                g.setColor(Theme.INK);
                 centered(g, shortFormat.apply(column.total()), middle, (int) y - 5);
             }
         }
@@ -187,12 +188,12 @@ class ColumnChart extends JComponent {
 
         @Override
         public int getIconWidth() {
-            return 11;
+            return 14;
         }
 
         @Override
         public int getIconHeight() {
-            return 11;
+            return 14;
         }
     }
 }

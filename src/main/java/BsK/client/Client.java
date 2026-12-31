@@ -1,6 +1,7 @@
 package BsK.client;
 
 import BsK.client.network.handler.ClientHandler;
+import BsK.client.ui.component.common.Theme;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
@@ -75,6 +76,7 @@ public class Client {
     }
 
     public static void main(String[] args) throws Exception {
+        Theme.install(); // before anything is shown, also an error
         log.info("\n____   _____ _  __\n|  _ \\ / ____| |/\n| |_) | (___ | ' /\n|  _ < \\___ \\|  <\n| |_) |____) | . \\\n|____/|_____/|_|\\_\n");
 
         var thread = new Thread(() -> {

@@ -221,9 +221,7 @@ public class MedicineInvoice{
                 throw new Exception("JasperPrint is null - report compilation failed");
             }
             
-            // Use the constructor to prevent the application from closing
-            JasperViewer viewer = new JasperViewer(jasperPrint, false);
-            viewer.setVisible(true);
+            Preview.of(jasperPrint).setVisible(true);
         } catch (Exception e) {
             log.info("error showing the jasper viewer, {}", e.getMessage());
             throw e;

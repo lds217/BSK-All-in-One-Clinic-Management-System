@@ -1,7 +1,8 @@
 package BsK.server;
 
-import BsK.client.ui.component.common.RoundedButtonUI;
+import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.RoundedPanel;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.util.date.DateUtils;
 import BsK.server.network.entity.ClientConnection;
 import BsK.server.network.manager.SessionManager;
@@ -9,7 +10,6 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -18,7 +18,6 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
-import java.awt.LayoutManager;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
@@ -52,7 +51,6 @@ import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultHighlighter;
@@ -66,15 +64,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ServerDashboard extends JFrame {
 
-    private static final Color BACKGROUND = new Color(241, 245, 249);
-    private static final Color INK = new Color(31, 41, 55);
-    private static final Color MUTED = new Color(107, 114, 128);
-    private static final Color LINE = new Color(229, 231, 235);
     private static final Color UNSELECTED = new Color(226, 232, 240);
-    private static final Color BLUE = new Color(37, 99, 235);
-    private static final Color GREEN = new Color(5, 150, 105);
-    private static final Color ORANGE = new Color(217, 119, 6);
-    private static final Color RED = new Color(220, 38, 38);
     private static final int MAX_LOG_LINES = 2000;
     private static final Path DATABASE = Path.of("database", "BSK.db");
 
@@ -87,25 +77,25 @@ public class ServerDashboard extends JFrame {
     private int peakConnections;
     private int port;
 
-    private final JLabel statusDot = label("●", Font.PLAIN, 20, ORANGE);
-    private final JLabel statusLabel = label("Đang khởi động...", Font.BOLD, 18, INK);
-    private final JLabel runningLabel = label(" ", Font.PLAIN, 12, MUTED);
-    private final JButton backupButton = button("Sao lưu dữ liệu", BLUE, Color.WHITE);
-    private final JButton folderButton = button("Mở thư mục...", UNSELECTED, INK);
+    private final JLabel statusIcon = new JLabel(Icons.of("clock", 40, Theme.ORANGE));
+    private final JLabel statusLabel = Theme.label("Đang khởi động...", Font.BOLD, 24, Theme.INK);
+    private final JLabel runningLabel = Theme.label(" ", Font.PLAIN, 15, Theme.MUTED);
+    private final JButton backupButton = Theme.icon(Theme.button("Sao lưu dữ liệu", Theme.ACCENT), "upload-cloud", 20);
+    private final JButton folderButton = Theme.icon(Theme.plainButton("Mở thư mục..."), "folder", 20);
 
-    private final JLabel clientsLabel = label("0", Font.BOLD, 22, INK);
-    private final JLabel peakLabel = label("Nhiều nhất: 0", Font.PLAIN, 12, MUTED);
-    private final JLabel databaseLabel = label("--", Font.BOLD, 22, INK);
-    private final JLabel backupLabel = label("Chưa sao lưu từ khi mở", Font.PLAIN, 12, MUTED);
-    private final JLabel driveLabel = label("Đang kiểm tra...", Font.BOLD, 18, MUTED);
-    private final JButton driveButton = linkButton("Kiểm tra lại");
+    private final JLabel clientsLabel = Theme.label("0", Font.BOLD, 26, Theme.INK);
+    private final JLabel peakLabel = Theme.label("Nhiều nhất: 0", Font.PLAIN, 15, Theme.MUTED);
+    private final JLabel databaseLabel = Theme.label("--", Font.BOLD, 26, Theme.INK);
+    private final JLabel backupLabel = Theme.label("Chưa sao lưu từ khi mở", Font.PLAIN, 15, Theme.MUTED);
+    private final JLabel driveLabel = Theme.label("Đang kiểm tra...", Font.BOLD, 20, Theme.MUTED);
+    private final JButton driveButton = Theme.plainButton("Kiểm tra lại");
 
     private final CardLayout tabs = new CardLayout();
-    private final JPanel tabContent = transparent(tabs);
-    private final JButton clientsTab = button("Máy con", UNSELECTED, INK);
-    private final JButton logTab = button("Nhật ký", UNSELECTED, INK);
-    private final JPanel logTools = transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-    private final JTextField searchField = new JTextField(14);
+    private final JPanel tabContent = Theme.transparent(tabs);
+    private final JButton clientsTab = Theme.button("Máy con", UNSELECTED);
+    private final JButton logTab = Theme.button("Nhật ký", UNSELECTED);
+    private final JPanel logTools = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+    private final JTextField searchField = Theme.search(new JTextField(), "Tìm trong nhật ký");
     private final JCheckBox autoScroll = new JCheckBox("Tự động cuộn", true);
     private final JTextPane logArea = new JTextPane();
     private final DefaultTableModel clientsModel = new DefaultTableModel(
@@ -115,7 +105,7 @@ public class ServerDashboard extends JFrame {
             return false;
         }
     };
-    private final JLabel systemLabel = label(" ", Font.PLAIN, 12, MUTED);
+    private final JLabel systemLabel = Theme.label(" ", Font.PLAIN, 15, Theme.MUTED);
 
     private final Timer clientsTimer = new Timer(1000, e -> refreshNetworkTable());
     private final Timer systemTimer = new Timer(2000, e -> refreshSystem());
@@ -123,11 +113,8 @@ public class ServerDashboard extends JFrame {
 
     public static synchronized ServerDashboard getInstance() {
         if (instance == null) {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Exception e) {
-                log.warn("The look of Windows is not available: {}", e.toString());
-            }
+            Theme.install();
+            UIManager.put("Button.defaultButtonFollowsFocus", true); // Enter presses the button that has the focus
             instance = new ServerDashboard();
         }
         return instance;
@@ -137,20 +124,18 @@ public class ServerDashboard extends JFrame {
         String version = getServerVersion();
         setTitle("Máy chủ BSK" + (version.isEmpty() ? "" : " - Phiên bản " + version));
 
-        JPanel top = transparent(new BorderLayout(0, 10));
+        JPanel top = Theme.transparent(new BorderLayout(0, 12));
         top.add(createHeader(), BorderLayout.NORTH);
         top.add(createCards(), BorderLayout.CENTER);
 
-        JPanel content = new JPanel(new BorderLayout(0, 10));
-        content.setBackground(BACKGROUND);
-        content.setBorder(BorderFactory.createEmptyBorder(12, 12, 8, 12));
+        JPanel content = Theme.page(new BorderLayout(0, 12));
         content.add(top, BorderLayout.NORTH);
         content.add(createTabs(), BorderLayout.CENTER);
         content.add(systemLabel, BorderLayout.SOUTH);
         setContentPane(content);
 
-        setSize(820, 560);
-        setMinimumSize(new Dimension(700, 440));
+        Theme.size(this, 1000, 700);
+        setMinimumSize(new Dimension(880, 560));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -168,56 +153,70 @@ public class ServerDashboard extends JFrame {
     // --- Layout ---
 
     private JPanel createHeader() {
-        JPanel status = transparent(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        status.add(statusDot);
-        status.add(statusLabel);
-        JPanel left = transparent(new GridLayout(2, 1));
-        left.add(status);
-        runningLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
-        left.add(runningLabel);
+        JPanel texts = Theme.transparent(new GridLayout(2, 1));
+        texts.add(statusLabel);
+        texts.add(runningLabel);
 
         backupButton.addActionListener(e -> backup());
         folderButton.setToolTipText("Mở thư mục dữ liệu, ảnh hoặc Google Drive");
         folderButton.addActionListener(e -> showFolders());
-        JPanel buttons = transparent(new GridBagLayout()); // centred vertically
+        JPanel buttons = Theme.transparent(new GridBagLayout()); // centred vertically
         GridBagConstraints cell = new GridBagConstraints();
         cell.insets = new Insets(0, 8, 0, 0);
         buttons.add(folderButton, cell);
         buttons.add(backupButton, cell);
 
-        JPanel header = whitePanel(new BorderLayout());
-        header.add(left, BorderLayout.CENTER);
+        JPanel header = Theme.card(new JPanel(new BorderLayout(14, 0)), null);
+        header.add(statusIcon, BorderLayout.WEST);
+        header.add(texts, BorderLayout.CENTER);
         header.add(buttons, BorderLayout.EAST);
         return header;
     }
 
     private JPanel createCards() {
         driveButton.addActionListener(e -> reconnectDrive());
-        JPanel cards = transparent(new GridLayout(1, 3, 10, 0));
-        cards.add(card("Máy con đang kết nối", clientsLabel, peakLabel));
-        cards.add(card("Cơ sở dữ liệu", databaseLabel, backupLabel));
-        cards.add(card("Google Drive", driveLabel, driveButton));
+        driveButton.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14)); // no higher than the texts of the other cards
+        JPanel drive = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        drive.add(driveButton);
+        JPanel cards = Theme.transparent(new GridLayout(1, 3, 12, 0));
+        cards.add(card("Máy con đang kết nối", "monitor", Theme.ACCENT, clientsLabel, peakLabel));
+        cards.add(card("Cơ sở dữ liệu", "database", Theme.PURPLE, databaseLabel, backupLabel));
+        cards.add(card("Google Drive", "google-drive", Theme.GREEN, driveLabel, drive));
         return cards;
     }
 
-    private JPanel card(String title, JLabel value, Component note) {
-        JPanel card = whitePanel(new BorderLayout(0, 2));
-        card.add(label(title, Font.PLAIN, 12, MUTED), BorderLayout.NORTH);
-        card.add(value, BorderLayout.CENTER);
-        card.add(note, BorderLayout.SOUTH);
-        card.setPreferredSize(new Dimension(0, 92));
+    private JPanel card(String title, String icon, Color color, JLabel value, Component note) {
+        JPanel square = new RoundedPanel(14, color);
+        square.setLayout(new BorderLayout());
+        square.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        square.add(new JLabel(Icons.of(icon, 32, Theme.textOn(color))));
+        JPanel left = Theme.transparent(new GridBagLayout()); // centred vertically
+        left.add(square);
+        JPanel texts = Theme.transparent(new BorderLayout(0, 2));
+        texts.add(Theme.label(title, Font.BOLD, 15, Theme.MUTED), BorderLayout.NORTH);
+        texts.add(value, BorderLayout.CENTER);
+        texts.add(note, BorderLayout.SOUTH);
+
+        JPanel card = Theme.card(new JPanel(new BorderLayout(14, 0)), null);
+        card.add(left, BorderLayout.WEST);
+        card.add(texts, BorderLayout.CENTER);
         return card;
     }
 
     private JPanel createTabs() {
         clientsTab.addActionListener(e -> showTab(false));
         logTab.addActionListener(e -> showTab(true));
-        JPanel buttons = transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JButton clear = Theme.icon(Theme.plainButton("Xóa nhật ký"), "trash-2", 18);
+        clear.addActionListener(e -> logArea.setText(""));
+        for (JButton button : List.of(clientsTab, logTab, clear)) {
+            button.setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
+        }
+        JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
         buttons.add(clientsTab);
         buttons.add(javax.swing.Box.createHorizontalStrut(8));
         buttons.add(logTab);
 
-        searchField.setFont(font(Font.PLAIN, 13));
+        searchField.setPreferredSize(Theme.fieldSize(240));
         searchField.setToolTipText("Tìm trong nhật ký");
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -234,26 +233,26 @@ public class ServerDashboard extends JFrame {
             public void changedUpdate(DocumentEvent e) {
             }
         });
-        autoScroll.setFont(font(Font.PLAIN, 13));
         autoScroll.setOpaque(false);
-        JButton clear = linkButton("Xóa nhật ký");
-        clear.addActionListener(e -> logArea.setText(""));
-        logTools.add(label("Tìm:", Font.PLAIN, 13, MUTED));
         logTools.add(searchField);
         logTools.add(autoScroll);
         logTools.add(clear);
 
-        JPanel bar = transparent(new BorderLayout());
+        JPanel bar = Theme.transparent(new BorderLayout());
         bar.add(buttons, BorderLayout.WEST);
         bar.add(logTools, BorderLayout.CENTER);
 
         logArea.setEditable(false);
+        logArea.setBackground(Theme.CARD);
         logArea.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
-        tabContent.add(scroll(createClientsTable()), "clients");
-        tabContent.add(scroll(logArea), "log");
+        JScrollPane logScroll = new JScrollPane(logArea);
+        logScroll.setBorder(BorderFactory.createEmptyBorder());
+        logScroll.getVerticalScrollBar().setUnitIncrement(20);
+        tabContent.add(new JScrollPane(createClientsTable()), "clients");
+        tabContent.add(logScroll, "log");
         showTab(false);
 
-        JPanel panel = whitePanel(new BorderLayout(0, 10));
+        JPanel panel = Theme.card(new JPanel(new BorderLayout(0, 10)), null);
         panel.add(bar, BorderLayout.NORTH);
         panel.add(tabContent, BorderLayout.CENTER);
         return panel;
@@ -261,24 +260,9 @@ public class ServerDashboard extends JFrame {
 
     private JTable createClientsTable() {
         JTable table = new JTable(clientsModel);
-        table.setFont(font(Font.PLAIN, 13));
-        table.setForeground(INK);
-        table.setRowHeight(28);
-        table.setShowVerticalLines(false);
-        table.setGridColor(LINE);
         table.setFillsViewportHeight(true);
-        table.getTableHeader().setFont(font(Font.BOLD, 13));
         table.getTableHeader().setReorderingAllowed(false);
-        DefaultTableCellRenderer padded = new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focused, int row, int column) {
-                super.getTableCellRendererComponent(t, value, selected, false, row, column);
-                setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-                return this;
-            }
-        };
-        table.setDefaultRenderer(Object.class, padded);
-        table.getColumnModel().getColumn(0).setMaxWidth(80);
+        table.getColumnModel().getColumn(0).setMaxWidth(100);
         return table;
     }
 
@@ -294,7 +278,8 @@ public class ServerDashboard extends JFrame {
     public void updateStatus(String status, Color color) {
         SwingUtilities.invokeLater(() -> {
             statusLabel.setText(status);
-            statusDot.setForeground(Color.GREEN.equals(color) ? GREEN : Color.RED.equals(color) ? RED : ORANGE);
+            statusIcon.setIcon(Color.GREEN.equals(color) ? Icons.of("check-circle", 40, Theme.GREEN)
+                    : Color.RED.equals(color) ? Icons.of("alert-triangle", 40, Theme.RED) : Icons.of("clock", 40, Theme.ORANGE));
             if (Color.RED.equals(color)) {
                 showTab(true); // it says why
             }
@@ -379,7 +364,7 @@ public class ServerDashboard extends JFrame {
         boolean lowMemory = usedMemory > runtime.maxMemory() * 0.9;
         systemLabel.setText(String.format("CPU %.0f%%  ·  RAM %d / %d MB  ·  Ổ đĩa còn %d GB%s", cpu, usedMemory >> 20,
                 runtime.maxMemory() >> 20, freeDisk, lowDisk ? " - sắp đầy!" : ""));
-        systemLabel.setForeground(lowDisk || lowMemory ? RED : MUTED);
+        systemLabel.setForeground(lowDisk || lowMemory ? Theme.RED : Theme.MUTED);
         if ((lowDisk || lowMemory) && now - lastWarning > 600_000) {
             lastWarning = now;
             addLog(lowDisk ? "CẢNH BÁO: Ổ đĩa chỉ còn " + freeDisk + " GB." : "CẢNH BÁO: Máy chủ sắp hết bộ nhớ.");
@@ -390,8 +375,8 @@ public class ServerDashboard extends JFrame {
         SwingUtilities.invokeLater(() -> {
             SimpleAttributeSet style = new SimpleAttributeSet();
             StyleConstants.setFontFamily(style, "Segoe UI");
-            StyleConstants.setFontSize(style, 13);
-            StyleConstants.setForeground(style, isProblem(message) ? RED : INK);
+            StyleConstants.setFontSize(style, 14);
+            StyleConstants.setForeground(style, isProblem(message) ? Theme.RED : Theme.INK);
             Document document = logArea.getDocument();
             try {
                 document.insertString(document.getLength(), "[" + timeFormat.format(new Date()) + "] " + message + "\n", style);
@@ -442,7 +427,7 @@ public class ServerDashboard extends JFrame {
         boolean enabled = Server.isGoogleDriveEnabled(); // not on the Swing thread: Server may still be starting
         SwingUtilities.invokeLater(() -> {
             driveLabel.setText(connected ? "Đã kết nối" : enabled ? "Chưa kết nối" : "Đang tắt");
-            driveLabel.setForeground(connected ? GREEN : enabled ? RED : MUTED);
+            driveLabel.setForeground(connected ? Theme.GREEN : enabled ? Theme.RED : Theme.MUTED);
             driveLabel.setToolTipText(statusMessage);
             driveButton.setText(connected ? "Kiểm tra lại" : "Kết nối lại");
             driveButton.setVisible(enabled);
@@ -451,7 +436,7 @@ public class ServerDashboard extends JFrame {
 
     private void reconnectDrive() {
         driveLabel.setText("Đang kết nối...");
-        driveLabel.setForeground(ORANGE);
+        driveLabel.setForeground(Theme.MUTED);
         driveButton.setEnabled(false);
         new Thread(() -> {
             try {
@@ -472,9 +457,6 @@ public class ServerDashboard extends JFrame {
         if (Server.isGoogleDriveConnected()) {
             menu.add("Google Drive (trang web)").addActionListener(e -> open("Google Drive", () -> Desktop.getDesktop().browse(
                     URI.create("https://drive.google.com/drive/folders/" + Server.getGoogleDriveService().getRootFolderId()))));
-        }
-        for (Component item : menu.getComponents()) {
-            item.setFont(font(Font.PLAIN, 13));
         }
         menu.show(folderButton, 0, folderButton.getHeight() + 2);
     }
@@ -505,7 +487,6 @@ public class ServerDashboard extends JFrame {
     private void backup() {
         backingUp = true;
         backupButton.setText("Đang sao lưu...");
-        backupButton.setBackground(MUTED);
         backupButton.setEnabled(false);
         new Thread(() -> {
             Throwable problem = null;
@@ -520,10 +501,9 @@ public class ServerDashboard extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 backingUp = false;
                 backupButton.setText("Sao lưu dữ liệu");
-                backupButton.setBackground(BLUE);
                 backupButton.setEnabled(true);
                 backupLabel.setText(result == null ? "Đã sao lưu lúc " + timeFormat.format(new Date()).substring(0, 5) : "Sao lưu thất bại");
-                backupLabel.setForeground(result == null ? GREEN : RED);
+                backupLabel.setForeground(result == null ? Theme.GREEN : Theme.RED);
                 if (result == null) {
                     JOptionPane.showMessageDialog(this, "Đã sao lưu cơ sở dữ liệu lên Google Drive.", "Sao lưu", JOptionPane.INFORMATION_MESSAGE);
                 } else {
@@ -567,61 +547,8 @@ public class ServerDashboard extends JFrame {
         }
     }
 
-    // --- Small components ---
-
-    private static Font font(int style, int size) {
-        return new Font("Segoe UI", style, size);
-    }
-
-    private static JLabel label(String text, int style, int size, Color color) {
-        JLabel label = new JLabel(text);
-        label.setFont(font(style, size));
-        label.setForeground(color);
-        return label;
-    }
-
-    private static JButton button(String text, Color background, Color foreground) {
-        JButton button = new JButton(text);
-        button.setUI(new RoundedButtonUI(background, foreground, 10));
-        button.setFont(font(Font.BOLD, 13));
-        button.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
-        return button;
-    }
-
-    private static JButton linkButton(String text) {
-        JButton button = new JButton(text);
-        button.setFont(font(Font.PLAIN, 12));
-        button.setForeground(BLUE);
-        button.setHorizontalAlignment(JButton.LEFT);
-        button.setBorder(BorderFactory.createEmptyBorder());
-        button.setContentAreaFilled(false);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return button;
-    }
-
     private static void select(JButton button, boolean selected) {
-        button.setBackground(selected ? BLUE : UNSELECTED);
-        button.setForeground(selected ? Color.WHITE : INK);
-    }
-
-    private static JPanel transparent(LayoutManager layout) {
-        JPanel panel = new JPanel(layout);
-        panel.setOpaque(false);
-        return panel;
-    }
-
-    private static JPanel whitePanel(LayoutManager layout) {
-        RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
-        panel.setLayout(layout);
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 16));
-        return panel;
-    }
-
-    private static JScrollPane scroll(Component content) {
-        JScrollPane scroll = new JScrollPane(content);
-        scroll.setBorder(BorderFactory.createLineBorder(LINE));
-        scroll.getViewport().setBackground(Color.WHITE);
-        scroll.getVerticalScrollBar().setUnitIncrement(20);
-        return scroll;
+        button.setBackground(selected ? Theme.ACCENT : UNSELECTED);
+        button.setForeground(selected ? Color.WHITE : Theme.INK);
     }
 }

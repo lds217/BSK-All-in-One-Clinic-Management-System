@@ -2,9 +2,11 @@ package BsK.client.ui.component.DashboardPage;
 
 import BsK.client.LocalStorage;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.NavBar;
-import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.client.ui.component.common.RoundedPanel;
+import BsK.client.ui.component.common.StatusCell;
+import BsK.client.ui.component.common.Theme;
 import BsK.client.ui.component.common.AddDialog.AddDialog;
 import BsK.client.ui.component.DashboardPage.RecheckUpDialog.RecheckUpDialog;
 import BsK.client.ui.component.DashboardPage.DataViewerDialog.DataViewerDialog;
@@ -20,13 +22,8 @@ import BsK.common.util.date.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
-import javax.swing.border.Border;
-import javax.swing.event.AncestorEvent;
-import javax.swing.event.AncestorListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -71,7 +68,7 @@ public class DashboardPage extends JPanel {
             }
             updateQueueTable();
             lastUpdateLabel.setText("Cập nhật lần cuối: " + getCurrentTime());
-            flashComponent(lastUpdateLabel, new Color(16, 185, 129));
+            flashComponent(lastUpdateLabel, Theme.GREEN);
         });
     }
 
@@ -108,14 +105,14 @@ public class DashboardPage extends JPanel {
     public DashboardPage(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
         setLayout(new BorderLayout());
-        setBackground(new Color(245, 247, 250));
+        setBackground(Theme.PAGE);
 
         NavBar navBar = new NavBar(mainFrame, "Thống kê");
         add(navBar, BorderLayout.NORTH);
 
         JPanel mainContent = new JPanel();
-        mainContent.setLayout(new BorderLayout());
-        mainContent.setBorder(BorderFactory.createEmptyBorder(25, 25, 25, 25));
+        mainContent.setLayout(new BorderLayout(0, 20));
+        mainContent.setBorder(BorderFactory.createEmptyBorder(18, 24, 24, 24));
         mainContent.setOpaque(false);
 
         JPanel topSection = createTopSection();
@@ -142,186 +139,108 @@ public class DashboardPage extends JPanel {
     }
 
     private JPanel createTopSection() {
-        JPanel topSection = new JPanel(new BorderLayout());
-        topSection.setOpaque(false);
-        topSection.setBorder(BorderFactory.createEmptyBorder(0, 0, 30, 0));
+        JPanel topSection = Theme.transparent(new BorderLayout(0, 16));
         topSection.add(createHeaderPanel(), BorderLayout.NORTH);
         topSection.add(createMetricsPanel(), BorderLayout.CENTER);
         return topSection;
     }
 
     private JPanel createHeaderPanel() {
-        JPanel headerPanel = new JPanel(new BorderLayout());
-        headerPanel.setOpaque(false);
-        headerPanel.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
-        JLabel welcomeLabel = new JLabel("Xin chào, " + LocalStorage.username);
-        welcomeLabel.setFont(new Font("Segoe UI", Font.BOLD, 28));
-        welcomeLabel.setForeground(new Color(44, 82, 130));
-        lastUpdateLabel = new JLabel("Cập nhật lần cuối: " + getCurrentTime());
-        lastUpdateLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        lastUpdateLabel.setForeground(new Color(107, 114, 128));
-        JPanel leftPanel = new JPanel(new BorderLayout());
-        leftPanel.setOpaque(false);
-        leftPanel.add(welcomeLabel, BorderLayout.NORTH);
-        leftPanel.add(lastUpdateLabel, BorderLayout.SOUTH);
-        headerPanel.add(leftPanel, BorderLayout.WEST);
+        lastUpdateLabel = Theme.label("Cập nhật lần cuối: " + getCurrentTime(), Font.BOLD, 15, Theme.MUTED);
+        lastUpdateLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4)); // the last digit is cut on some screens without it
+        JPanel headerPanel = Theme.transparent(new BorderLayout());
+        headerPanel.add(Theme.label("Xin chào, " + LocalStorage.username, Font.BOLD, 28, Theme.INK), BorderLayout.WEST);
+        headerPanel.add(lastUpdateLabel, BorderLayout.EAST);
         return headerPanel;
     }
 
     private JPanel createMetricsPanel() {
-        JPanel metricsPanel = new JPanel(new GridLayout(1, 4, 20, 0));
-        metricsPanel.setOpaque(false);
-        String[] cardTitles = {"Bệnh nhân trong ngày", "Đang đợi khám", "Cần tái khám hôm nay", "Ngày giờ hiện tại"};
-        Color[] cardColors = {
-                new Color(59, 130, 246), new Color(245, 158, 11),
-                new Color(139, 92, 246), new Color(16, 185, 129)
-        };
-        String[] cardIcons = {"👥", "⏳", "🔄", "📅"};
-        JLabel[] valueLabels = new JLabel[3];
+        todayPatientsLabel = createValueLabel(36);
+        waitingPatientsLabel = createValueLabel(36);
+        recheckPatientsLabel = createValueLabel(36);
+        dateTimeLabel = createValueLabel(21);
 
-        for (int i = 0; i < cardTitles.length; i++) {
-            if (i == 3) {
-                metricsPanel.add(createDateTimeCard(cardTitles[i], cardColors[i], cardIcons[i]));
-            } else {
-                RoundedPanel card = createMetricCard(cardTitles[i], cardColors[i], cardIcons[i]);
-                
-                // This logic correctly finds the value label, which is a direct child of the card.
-                for (Component comp : card.getComponents()) {
-                    if (comp instanceof JLabel && ((JLabel) comp).getFont().getSize() == 32) {
-                        valueLabels[i] = (JLabel) comp;
-                        break; // Found the label, exit the inner loop
-                    }
-                }
-                
-                metricsPanel.add(card);
-            }
-        }
-
-        todayPatientsLabel = valueLabels[0];
-        waitingPatientsLabel = valueLabels[1];
-        recheckPatientsLabel = valueLabels[2];
+        JPanel metricsPanel = Theme.transparent(new GridLayout(1, 4, 20, 0));
+        metricsPanel.add(createMetricCard("Bệnh nhân trong ngày", "users", Theme.ACCENT, todayPatientsLabel));
+        metricsPanel.add(createMetricCard("Đang đợi khám", "clock", Theme.ORANGE, waitingPatientsLabel));
+        metricsPanel.add(createMetricCard("Cần tái khám hôm nay", "refresh-cw", Theme.PURPLE, recheckPatientsLabel));
+        metricsPanel.add(createMetricCard("Ngày giờ hiện tại", "calendar", Theme.GREEN, dateTimeLabel));
         return metricsPanel;
     }
 
-    private RoundedPanel createDateTimeCard(String title, Color color, String icon) {
-        RoundedPanel card = new RoundedPanel(15, color, true);
-        card.setLayout(new BorderLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JPanel topPanel = new JPanel(new BorderLayout());
-        topPanel.setOpaque(false);
-        JLabel iconLabel = new JLabel(icon);
-        iconLabel.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 30));
-        JLabel titleLabel = new JLabel(title);
-        titleLabel.setForeground(Color.WHITE);
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        topPanel.add(iconLabel, BorderLayout.WEST);
-        topPanel.add(titleLabel, BorderLayout.CENTER);
-        dateTimeLabel = new JLabel();
-        dateTimeLabel.setForeground(Color.WHITE);
-        dateTimeLabel.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        dateTimeLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        card.add(topPanel, BorderLayout.NORTH);
-        card.add(dateTimeLabel, BorderLayout.CENTER);
-        card.addMouseListener(new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { card.setBackground(color.darker()); }
-            public void mouseExited(MouseEvent e) { card.setBackground(color); }
-        });
-        return card;
+    private static JLabel createValueLabel(int size) {
+        return Theme.label("--", Font.BOLD, size, Theme.INK);
     }
 
-    private RoundedPanel createMetricCard(String title, Color color, String icon) {
-        RoundedPanel card = new RoundedPanel(15, color, true);
-        card.setLayout(new BorderLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        JPanel topPanel = new JPanel(new BorderLayout());
-        topPanel.setOpaque(false);
-        JLabel iconLabel = new JLabel(icon);
-        iconLabel.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 30));
-        JLabel titleLabel = new JLabel(title);
-        titleLabel.setForeground(Color.WHITE);
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        topPanel.add(iconLabel, BorderLayout.WEST);
-        topPanel.add(titleLabel, BorderLayout.CENTER);
-        JLabel valueLabel = new JLabel("--");
-        valueLabel.setForeground(Color.WHITE);
-        valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 32));
-        valueLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        card.add(topPanel, BorderLayout.NORTH);
-        card.add(valueLabel, BorderLayout.CENTER); // valueLabel is a direct child
-        card.addMouseListener(new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { card.setBackground(color.darker()); }
-            public void mouseExited(MouseEvent e) { card.setBackground(color); }
-        });
+    /** A number with its name, and beside them an icon on a coloured square. */
+    private static JPanel createMetricCard(String title, String icon, Color color, JLabel valueLabel) {
+        JPanel badge = new RoundedPanel(16, color);
+        badge.setLayout(new GridBagLayout());
+        badge.setPreferredSize(new Dimension(68, 68));
+        badge.add(new JLabel(Icons.of(icon, 36, Theme.textOn(color))));
+        JPanel badgeHolder = Theme.transparent(new GridBagLayout()); // keeps it square
+        badgeHolder.add(badge);
+
+        JPanel texts = Theme.transparent(new BorderLayout());
+        texts.add(Theme.label(title, Font.BOLD, 16, Theme.MUTED), BorderLayout.NORTH);
+        texts.add(valueLabel, BorderLayout.CENTER);
+
+        JPanel card = Theme.card(new JPanel(new BorderLayout(16, 0)), null, 4, 6, 4, 6);
+        card.setPreferredSize(new Dimension(0, Theme.isLowScreen() ? 100 : 114));
+        card.add(badgeHolder, BorderLayout.WEST);
+        card.add(texts, BorderLayout.CENTER);
         return card;
     }
 
     private JPanel createCenterSection() {
-        JPanel centerSection = new JPanel(new GridLayout(1, 2, 20, 0));
-        centerSection.setOpaque(false);
-        centerSection.add(createCurrentQueuePanel());
-        centerSection.add(createActionButtonsPanel());
+        JPanel centerSection = Theme.transparent(new GridBagLayout());
+        GridBagConstraints part = new GridBagConstraints();
+        part.fill = GridBagConstraints.BOTH;
+        part.weighty = 1;
+        double share = Theme.isNarrowScreen() ? 0.6 : 0.57; // seven columns need more space than two buttons
+        part.weightx = share;
+        centerSection.add(withoutOwnWidth(createCurrentQueuePanel()), part);
+        part.weightx = 1 - share;
+        part.insets = new Insets(0, 20, 0, 0);
+        centerSection.add(withoutOwnWidth(createActionButtonsPanel()), part);
         return centerSection;
     }
 
+    /** Then only the weights decide how wide it is. */
+    private static JPanel withoutOwnWidth(JPanel panel) {
+        panel.setPreferredSize(new Dimension(0, 0));
+        return panel;
+    }
+
     private JPanel createCurrentQueuePanel() {
-        RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
-        panel.setLayout(new BorderLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel titleLabel = new JLabel("Hàng đợi hiện tại");
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        titleLabel.setForeground(new Color(31, 41, 55));
-        titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 15, 0));
-        
-        // --- MODIFIED SECTION START ---
         String[] columns = {"STT", "Mã Khám", "Họ và Tên", "Năm sinh", "Bác sĩ", "Loại khám", "Trạng thái"};
-        // --- MODIFIED SECTION END ---
-        
         DefaultTableModel tableModel = new DefaultTableModel(columns, 0) {
             public boolean isCellEditable(int row, int column) { return false; }
         };
         currentQueueTable = new JTable(tableModel);
-        currentQueueTable.setRowHeight(35);
-        currentQueueTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
-        currentQueueTable.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        currentQueueTable.setSelectionBackground(new Color(219, 234, 254));
-        currentQueueTable.setGridColor(new Color(229, 231, 235));
-        JScrollPane tableScroll = new JScrollPane(currentQueueTable);
-        tableScroll.setBorder(BorderFactory.createEmptyBorder());
-        tableScroll.getViewport().setBackground(Color.WHITE);
-        panel.add(titleLabel, BorderLayout.NORTH);
-        panel.add(tableScroll, BorderLayout.CENTER);
+        currentQueueTable.setFont(Theme.font(Font.BOLD, 15));
+        currentQueueTable.getColumnModel().getColumn(6).setCellRenderer(new StatusCell());
+        setQueueTableColumnWidths();
+
+        JPanel panel = Theme.card(new JPanel(new BorderLayout()), "Hàng đợi hiện tại");
+        panel.add(new JScrollPane(currentQueueTable), BorderLayout.CENTER);
         return panel;
     }
 
-    // --- MODIFIED SECTION START ---
     private void setQueueTableColumnWidths() {
-        currentQueueTable.getColumnModel().getColumn(0).setPreferredWidth(40);    // STT: small
-        currentQueueTable.getColumnModel().getColumn(1).setPreferredWidth(80);    // Mã Khám: small
-        currentQueueTable.getColumnModel().getColumn(2).setPreferredWidth(180);   // Họ và Tên: biggest
-        currentQueueTable.getColumnModel().getColumn(3).setPreferredWidth(70);    // Năm sinh: small
-        currentQueueTable.getColumnModel().getColumn(4).setPreferredWidth(180);   // Bác sĩ: large
-        currentQueueTable.getColumnModel().getColumn(5).setPreferredWidth(100);   // Loại khám: small
-        currentQueueTable.getColumnModel().getColumn(6).setPreferredWidth(120);   // Trạng thái: small but bigger
+        int[] widths = {48, 90, 170, 92, 160, 108, 132};
+        int[] smallest = {40, 78, 142, 82, 60, 94, 120}; // on a narrow screen only the doctor is cut off
+        for (int i = 0; i < widths.length; i++) {
+            currentQueueTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            currentQueueTable.getColumnModel().getColumn(i).setMinWidth(smallest[i]);
+        }
     }
-    // --- MODIFIED SECTION END ---
 
     private JPanel createActionButtonsPanel() {
-        RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
-        panel.setLayout(new BorderLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
-        JLabel titleLabel = new JLabel("Thao tác nhanh");
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        titleLabel.setForeground(new Color(31, 41, 55));
-        JPanel actionsGrid = new JPanel(new GridLayout(2, 2, 15, 15));
-        actionsGrid.setOpaque(false);
-        actionsGrid.setBorder(BorderFactory.createEmptyBorder(15, 0, 0, 0));
+        JPanel actionsGrid = Theme.transparent(new GridLayout(2, 2, 16, 16));
         String[] actionTitles = {"Thêm bệnh nhân", "Gọi bệnh nhân tái khám", "Báo cáo ngày", "Quản lý dịch vụ (thuốc)"};
-        String[] actionIcons = {"➕", "📞", "📊", "📋"};
-        Color[] actionColors = {
-                new Color(34, 197, 94), new Color(59, 130, 246),
-                new Color(168, 85, 247), new Color(24, 68, 68)
-        };
+        String[] actionIcons = {"user-plus", "phone", "bar-chart-2", "medicine"};
+        Color[] actionColors = {Theme.GREEN, Theme.ACCENT, Theme.PURPLE, new Color(17, 94, 89)};
         for (int i = 0; i < actionTitles.length; i++) {
             if (i == 2 && !LocalStorage.isAdmin()) {
                 continue; // the report
@@ -331,37 +250,19 @@ public class DashboardPage extends JPanel {
             actionButton.addActionListener(e -> handleAction(index));
             actionsGrid.add(actionButton);
         }
-        panel.add(titleLabel, BorderLayout.NORTH);
+        JPanel panel = Theme.card(new JPanel(new BorderLayout()), "Thao tác nhanh");
         panel.add(actionsGrid, BorderLayout.CENTER);
         return panel;
     }
 
-    private JButton createActionButton(String title, String icon, Color color) {
-        JButton button = new JButton();
-        button.setUI(new RoundedButtonUI(color, Color.WHITE, 10));
-        button.setLayout(new BorderLayout());
-        button.setBackground(color);
-        button.setForeground(Color.WHITE);
-        button.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        button.setFocusPainted(false);
-        button.setBorder(BorderFactory.createEmptyBorder(15, 10, 15, 10));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        JLabel iconLabel = new JLabel(icon);
-        iconLabel.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 28));
-        iconLabel.setForeground(Color.WHITE);
-        iconLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        JLabel titleLabel = new JLabel(title);
-        titleLabel.setForeground(Color.WHITE);
-        titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        button.add(iconLabel, BorderLayout.CENTER);
-        button.add(titleLabel, BorderLayout.SOUTH);
-        button.addMouseListener(new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { button.setBackground(color.darker()); }
-            public void mouseExited(MouseEvent e) { button.setBackground(color); }
-        });
+    private static JButton createActionButton(String title, String icon, Color color) {
+        JButton button = Theme.iconAbove(Theme.button(title, color), icon, 56);
+        button.setFont(Theme.font(Font.BOLD, Theme.isNarrowScreen() ? 18 : 20));
+        button.setIconTextGap(14);
+        button.setBorder(BorderFactory.createEmptyBorder(10, 6, 10, 6));
         return button;
     }
-    
+
     private void loadDashboardData() {
         updateMetrics(3);
         updateDateTime();
@@ -377,7 +278,7 @@ public class DashboardPage extends JPanel {
             LocalDateTime now = LocalDateTime.now(DateUtils.VIETNAM_ZONE);
             String date = now.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
             String time = now.format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-            dateTimeLabel.setText("<html><div style='text-align: center;'>" + date + "<br>" + time + "</div></html>");
+            dateTimeLabel.setText("<html>" + date + "<br>" + time + "</html>");
         }
     }
 
@@ -387,17 +288,15 @@ public class DashboardPage extends JPanel {
 
         if (patientQueue != null) {
             for (Patient patient : patientQueue) {
-                // --- MODIFIED SECTION START ---
                 Object[] rowData = {
                         patient.getQueueNumber(),
                         patient.getCheckupId(),
                         patient.getCustomerLastName() + " " + patient.getCustomerFirstName(),
                         DateUtils.extractYearFromTimestamp(patient.getCustomerDob()),
-                        patient.getDoctorName(), // Added doctor name
+                        patient.getDoctorName(),
                         patient.getCheckupType(),
                         patient.getStatus()
                 };
-                // --- MODIFIED SECTION END ---
                 model.addRow(rowData);
             }
         }
@@ -425,7 +324,6 @@ public class DashboardPage extends JPanel {
                 mainFrame.showPage("SummaryPage");
                 break;
             case 3: // View Medicine and Service Data
-                // --- MODIFIED LINE ---
                 DataViewerDialog dataViewerDialog = new DataViewerDialog(mainFrame);
                 dataViewerDialog.setVisible(true);
                 break;

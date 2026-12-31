@@ -10,6 +10,7 @@ import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.border.Border;
 import javax.swing.event.TableModelEvent;
 import javax.swing.table.TableModel;
 
@@ -74,6 +75,11 @@ public final class PrescriptionInput {
         }
     }
 
+    /** The frame of an open table cell. The space keeps the text about where it was. */
+    static Border cellBorder(Color color) {
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color, 2), BorderFactory.createEmptyBorder(0, 6, 0, 2));
+    }
+
     private static JFormattedTextField textField(JSpinner spinner) {
         return ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
     }
@@ -89,7 +95,7 @@ public final class PrescriptionInput {
         @Override
         public Component getTableCellEditorComponent(JTable table, Object value, boolean selected, int row, int column) {
             JTextField field = (JTextField) super.getTableCellEditorComponent(table, value, selected, row, column);
-            field.setBorder(BorderFactory.createLineBorder(Color.BLACK));
+            field.setBorder(cellBorder(Theme.ACCENT));
             before = field.getText();
             return field;
         }
@@ -110,7 +116,7 @@ public final class PrescriptionInput {
             } catch (NumberFormatException e) {
                 // Not a whole number: marked below.
             }
-            field.setBorder(BorderFactory.createLineBorder(Color.RED));
+            field.setBorder(cellBorder(Theme.RED));
             return false;
         }
     }

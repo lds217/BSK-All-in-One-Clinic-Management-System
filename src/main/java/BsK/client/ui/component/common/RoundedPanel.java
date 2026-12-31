@@ -1,43 +1,36 @@
 package BsK.client.ui.component.common;
 
-import javax.swing.*;
-import java.awt.*;
+import java.awt.Color;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
+import javax.swing.JPanel;
 
+/** A panel with round corners, filled with its background colour. White ones also get a thin line around them. */
 public class RoundedPanel extends JPanel {
-    private int cornerRadius;
-    private Color fillColor;
-    private boolean gradient;
+    private static final Color LINE = new Color(211, 218, 229);
 
-    public RoundedPanel(int radius, Color fillColor, boolean gradient) {
-        super();
+    private final int cornerRadius;
+
+    public RoundedPanel(int radius, Color fillColor) {
         this.cornerRadius = radius;
-        this.fillColor = fillColor;
-        this.gradient = gradient;
-        setOpaque(false); // Ensures background is transparent outside the rounded area
+        setBackground(fillColor);
+        setOpaque(false); // the parent shows around the corners
     }
 
     @Override
-    protected void paintComponent(Graphics g) {
-        super.paintComponent(g);
-        int width = getWidth();
-        int height = getHeight();
-        Graphics2D graphics = (Graphics2D) g;
-        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-        // Create a gradient paint from white to the fillColor
-        GradientPaint gradientColor = new GradientPaint(
-                -100, -100, Color.WHITE, width, height, fillColor
-        );
-
-        // Apply the gradient as the fill paint
-        if(gradient)
-            graphics.setPaint(gradientColor);
-        else
-            graphics.setColor(fillColor);
-        graphics.fillRoundRect(0, 0, width, height, cornerRadius, cornerRadius);
-
-        // Draw the rounded border
-       // graphics.setColor(getForeground());
-       // graphics.drawRoundRect(0, 0, width - 1, height - 1, cornerRadius, cornerRadius);
+    protected void paintComponent(Graphics graphics) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        float round = 2f * cornerRadius;
+        g.setColor(getBackground());
+        g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), round, round));
+        if (Color.WHITE.equals(getBackground())) {
+            g.setColor(LINE);
+            g.draw(new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, round, round));
+        }
+        g.dispose();
     }
 }

@@ -1,6 +1,7 @@
 package BsK.client.ui.component.SummaryPage;
 
 import BsK.client.ui.component.SummaryPage.DateRange.Preset;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.util.date.DateUtils;
 import java.awt.FlowLayout;
 import java.time.LocalDate;
@@ -17,9 +18,9 @@ public class RangeBar extends JPanel {
     private static final Preset[] QUICK = {Preset.TODAY, Preset.THIS_WEEK, Preset.THIS_MONTH, Preset.ALL_TIME};
 
     private final Map<Preset, JButton> quickButtons = new EnumMap<>(Preset.class);
-    private final JButton rangeButton = Ui.button("", Ui.UNSELECTED, Ui.INK);
-    private final JButton previousButton = Ui.button("‹", Ui.UNSELECTED, Ui.INK);
-    private final JButton nextButton = Ui.button("›", Ui.UNSELECTED, Ui.INK);
+    private final JButton rangeButton = Theme.icon(Ui.choice(""), "calendar", 20);
+    private final JButton previousButton = Ui.iconChoice("chevron-left");
+    private final JButton nextButton = Ui.iconChoice("chevron-right");
     private final Consumer<DateRange> onPick;
     private DateRange range;
 
@@ -29,7 +30,7 @@ public class RangeBar extends JPanel {
         this.onPick = onPick;
         setOpaque(false);
         for (Preset preset : QUICK) {
-            JButton button = Ui.button(preset.title, Ui.UNSELECTED, Ui.INK);
+            JButton button = Ui.choice(preset.title);
             button.addActionListener(e -> pick(preset.on(today())));
             quickButtons.put(preset, button);
             add(button);

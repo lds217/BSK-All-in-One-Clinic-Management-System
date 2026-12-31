@@ -134,14 +134,16 @@ class NumberPanel extends JPanel {
         CallPatientResponse call = TvQueue.inRoom(room);
         boolean lit = call != null && room == flashingRoom && flashesLeft % 2 == 1;
         int title = area.height * 21 / 100;
+        int round = area.height * 6 / 100; // of the corners
 
-        g.setColor(lit ? FLASH : Color.WHITE);
-        g.fill(area);
         g.setColor(NAVY);
-        g.fillRect(area.x, area.y, area.width, title);
+        g.fillRoundRect(area.x, area.y, area.width, title + round, round, round);
+        g.setColor(lit ? FLASH : Color.WHITE);
+        g.fillRoundRect(area.x, area.y + title, area.width, area.height - title, round, round);
+        g.fillRect(area.x, area.y + title, area.width, round); // only the lower corners of this half are round
         g.setColor(BORDER);
         g.setStroke(new BasicStroke(Math.max(1f, area.height / 300f)));
-        g.draw(area);
+        g.drawRoundRect(area.x, area.y, area.width, area.height, round, round);
 
         g.setColor(Color.WHITE);
         paintText(g, "PHÒNG " + room, Font.BOLD, title * 58 / 100, SwingConstants.CENTER,

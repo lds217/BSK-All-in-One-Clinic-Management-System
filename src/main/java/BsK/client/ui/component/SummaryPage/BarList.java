@@ -1,5 +1,6 @@
 package BsK.client.ui.component.SummaryPage;
 
+import BsK.client.ui.component.common.Theme;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -22,9 +23,11 @@ class BarList extends JComponent implements Scrollable {
 
     record Row(String name, long value, Color color) {}
 
-    private static final int MIN_ROW = 20;
-    private static final int MAX_ROW = 38;
-    private static final int SCROLLED_ROW = 25;
+    private static final int MIN_ROW = 24;
+    private static final int MAX_ROW = 40;
+    private static final int SCROLLED_ROW = 30;
+    private static final Font PLAIN = Theme.font(Font.PLAIN, 15);
+    private static final Font BOLD = Theme.font(Font.BOLD, 15);
 
     private final boolean showShare;
     private List<Row> rows = List.of();
@@ -102,16 +105,15 @@ class BarList extends JComponent implements Scrollable {
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setFont(Ui.font(Font.PLAIN, 13));
+        g.setFont(PLAIN);
         if (rows.isEmpty()) {
-            g.setColor(Ui.MUTED);
+            g.setColor(Theme.MUTED);
             g.drawString(message, 0, g.getFontMetrics().getAscent() + 4);
             g.dispose();
             return;
         }
-        Font bold = Ui.font(Font.BOLD, 13);
         FontMetrics fm = g.getFontMetrics();
-        FontMetrics boldMetrics = g.getFontMetrics(bold);
+        FontMetrics boldMetrics = g.getFontMetrics(BOLD);
         List<Row> visible = rows.subList(0, visibleRows());
         int nameWidth = Math.min(getWidth() * 45 / 100,
                 visible.stream().mapToInt(r -> fm.stringWidth(r.name())).max().orElse(0));
@@ -124,15 +126,15 @@ class BarList extends JComponent implements Scrollable {
             Row row = visible.get(i);
             int middle = rowHeight() * i + rowHeight() / 2;
             int baseline = middle + fm.getAscent() / 2 - 2;
-            g.setColor(Ui.INK);
-            g.setFont(Ui.font(Font.PLAIN, 13));
+            g.setColor(Theme.INK);
+            g.setFont(PLAIN);
             g.drawString(shorten(row.name(), fm, nameWidth), 0, baseline);
-            g.setFont(bold);
+            g.setFont(BOLD);
             g.drawString(valueText(row), getWidth() - boldMetrics.stringWidth(valueText(row)), baseline);
-            g.setColor(Ui.LINE);
-            g.fillRoundRect(barX, middle - 4, barWidth, 8, 8, 8);
+            g.setColor(Theme.LINE);
+            g.fillRoundRect(barX, middle - 5, barWidth, 10, 10, 10);
             g.setColor(row.color());
-            g.fillRoundRect(barX, middle - 4, full == 0 ? 0 : (int) Math.round((double) barWidth * row.value() / full), 8, 8, 8);
+            g.fillRoundRect(barX, middle - 5, full == 0 ? 0 : (int) Math.round((double) barWidth * row.value() / full), 10, 10, 10);
         }
         g.dispose();
     }

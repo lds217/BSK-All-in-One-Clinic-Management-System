@@ -8,22 +8,24 @@ import BsK.common.packet.res.GetMedInfoResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
 import BsK.client.ui.component.common.PrescriptionInput;
+import BsK.client.ui.component.common.PrescriptionLayout;
+import BsK.client.ui.component.common.Theme;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static BsK.client.ui.component.common.PrescriptionLayout.addField;
+
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumnModel;
 import java.awt.*;
 import java.awt.event.*;
-import java.text.NumberFormat;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 
 @Slf4j
 public class MedicineDialog extends JDialog {
@@ -38,13 +40,9 @@ public class MedicineDialog extends JDialog {
     private JTextField totalField;
     private JSpinner morningSpinner, noonSpinner, eveningSpinner;
     private JTextArea noteField;
-    private DefaultTableModel tableModel, selectedTableModel;
-    private String[] medcineColumns = {"ID", "Tên thuốc", "Công ty", "Mô tả", "ĐVT", "Giá"};
-    private String[] suggestionColumns = {"Tên thuốc", "ĐVT", "Giá", "Supplement"};
-    private String[][] medicineData;
+    private DefaultTableModel selectedTableModel;
+    private String[] suggestionColumns = {"Tên thuốc", "ĐVT", "Giá", "Bổ sung"};
     private final ResponseListener<GetMedInfoResponse> getMedInfoResponseListener = this::getMedInfoHandler;
-    private TableColumnModel columnModel;
-    private HashMap<String, Boolean> selectedMedicine = new HashMap<>();
     private JTable chosenMedicineTable;
     private JTable suggestionTable;
     private DefaultTableModel suggestionTableModel;
@@ -64,7 +62,6 @@ public class MedicineDialog extends JDialog {
 
     void getMedInfoHandler(GetMedInfoResponse response) {
         logger.info("Received medicine data");
-        medicineData = response.getMedInfo();
 
         // Get Medicine objects from the response
         medicines = response.getMedicines();
@@ -98,15 +95,9 @@ public class MedicineDialog extends JDialog {
 
     private void init(final Frame parent) {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(1200, 800);
+        Theme.size(this, 1660, 900);
         setLocationRelativeTo(parent);
         setResizable(true);
-
-        // UI Fonts and Dimensions
-        Font labelFont = new Font("Arial", Font.BOLD, 15);
-        Font textFont = new Font("Arial", Font.PLAIN, 15);
-        Font titleFont = new Font("Arial", Font.BOLD, 16);
-        Dimension textFieldSize = new Dimension(100, 30);
 
         // Ensure modal behavior and proper parent relationship
         setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
@@ -133,65 +124,6 @@ public class MedicineDialog extends JDialog {
         ClientHandler.addResponseListener(GetMedInfoResponse.class, getMedInfoResponseListener);
         sendGetMedInfoRequest();
 
-        setLayout(new BorderLayout(10, 10));
-
-        JPanel mainInputPanel = new JPanel(new GridBagLayout());
-        mainInputPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        GridBagConstraints mainGbc = new GridBagConstraints();
-        mainGbc.fill = GridBagConstraints.HORIZONTAL;
-        mainGbc.anchor = GridBagConstraints.NORTHWEST;
-        mainGbc.insets = new Insets(5, 5, 5, 5);
-        mainGbc.weightx = 1.0;
-
-        JPanel medicineInfoPanel = new JPanel(new GridBagLayout());
-        medicineInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin thuốc",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridx = 0;
-        mainGbc.gridy = 0;
-        mainInputPanel.add(medicineInfoPanel, mainGbc);
-
-        JPanel quantityPricePanel = new JPanel(new GridBagLayout());
-        quantityPricePanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Số lượng & Giá",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 1;
-        mainInputPanel.add(quantityPricePanel, mainGbc);
-
-        JPanel dosagePanel = new JPanel(new GridBagLayout());
-        dosagePanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Liều dùng",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 2;
-        mainInputPanel.add(dosagePanel, mainGbc);
-
-        JPanel notePanel = new JPanel(new GridBagLayout());
-        notePanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Ghi chú",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 3;
-        mainInputPanel.add(notePanel, mainGbc);
-
-        JPanel addMedicineButtonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        JButton addMedicineButton = new JButton("<html>Thêm thuốc <font color='red'>(F1)</font></html>");
-        addMedicineButton.setFont(labelFont);
-        addMedicineButton.setPreferredSize(new Dimension(200, 40));
-        addMedicineButtonPanel.add(addMedicineButton);
-        mainGbc.gridy = 4;
-        mainInputPanel.add(addMedicineButtonPanel, mainGbc);
-
-        mainGbc.gridy = 5;
-        mainGbc.weighty = 1.0;
-        mainInputPanel.add(new JPanel(), mainGbc);
-
         // Add Escape key listener to close dialog
         JRootPane rootPane = this.getRootPane();
         InputMap inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -204,211 +136,47 @@ public class MedicineDialog extends JDialog {
             }
         });
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weightx = 0.0;
-        gbc.weighty = 0.0;
-
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel nameLabel = new JLabel("Tên thuốc:");
-        nameLabel.setFont(labelFont);
-        medicineInfoPanel.add(nameLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        medicineNameField = new JTextField(20);
-        medicineNameField.setFont(textFont);
-        medicineNameField.setPreferredSize(textFieldSize);
-        medicineInfoPanel.add(medicineNameField, gbc);
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel companyLabel = new JLabel("Công ty:");
-        companyLabel.setFont(labelFont);
-        medicineInfoPanel.add(companyLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        medicineCompanyField = new JTextField(20);
-        medicineCompanyField.setFont(textFont);
-        medicineCompanyField.setPreferredSize(textFieldSize);
+        JPanel infoCard = PrescriptionLayout.card("Thông tin thuốc");
+        medicineNameField = Theme.search(new JTextField(10), "Gõ tên thuốc, không cần dấu");
+        addField(infoCard, 0, 0, 1, "Tên thuốc", medicineNameField);
+        medicineCompanyField = new JTextField(10);
         medicineCompanyField.setEditable(false);
-        medicineInfoPanel.add(medicineCompanyField, gbc);
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-        JLabel descriptionLabel = new JLabel("Mô tả:");
-        descriptionLabel.setFont(labelFont);
-        medicineInfoPanel.add(descriptionLabel, gbc);
-        gbc.anchor = GridBagConstraints.WEST;
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        medicineDescriptionField = new JTextArea(3, 15);
-        medicineDescriptionField.setFont(textFont);
-        medicineDescriptionField.setLineWrap(true);
-        medicineDescriptionField.setWrapStyleWord(true);
+        addField(infoCard, 1, 0, 1, "Công ty", medicineCompanyField);
+        medicineDescriptionField = PrescriptionLayout.textArea(Theme.isLowScreen() ? 2 : 3);
         medicineDescriptionField.setEditable(false);
-        JScrollPane descriptionScrollPane = new JScrollPane(medicineDescriptionField);
-        descriptionScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-        medicineInfoPanel.add(descriptionScrollPane, gbc);
-        gbc.weightx = 0.0;
-        
-        // --- ADDED: Route of Administration Field ---
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel routeLabel = new JLabel("Đường dùng:");
-        routeLabel.setFont(labelFont);
-        medicineInfoPanel.add(routeLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        routeField = new JTextField(20);
-        routeField.setFont(textFont);
-        routeField.setPreferredSize(textFieldSize);
-        routeField.setEditable(true);
-        medicineInfoPanel.add(routeField, gbc);
-        gbc.weightx = 0.0;
-        // --- END ADDED ---
-        
-        gbc.gridy++;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
+        addField(infoCard, 2, 0, 1, "Mô tả", new JScrollPane(medicineDescriptionField));
+        routeField = new JTextField(10);
+        addField(infoCard, 3, 0, 1, "Đường dùng", routeField);
         chkIsSupplement = new JCheckBox("Thực phẩm bổ sung");
-        chkIsSupplement.setFont(labelFont);
+        chkIsSupplement.setFont(Theme.font(Font.BOLD, 15));
         chkIsSupplement.setEnabled(false);
         chkIsSupplement.setOpaque(false);
-        medicineInfoPanel.add(chkIsSupplement, gbc);
-        gbc.gridwidth = 1;
+        addField(infoCard, 4, 0, 1, "", chkIsSupplement);
 
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel quantityLabel = new JLabel("Số lượng:");
-        quantityLabel.setFont(labelFont);
-        quantityPricePanel.add(quantityLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 0.5;
+        JPanel priceCard = PrescriptionLayout.card("Số lượng & Giá");
         quantitySpinner = new JSpinner(new SpinnerNumberModel(1, 1, 100, 1));
-        quantitySpinner.setFont(textFont);
-        quantitySpinner.setPreferredSize(new Dimension(80, 30));
-        quantityPricePanel.add(quantitySpinner, gbc);
-
-        gbc.gridx = 2;
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel unitLabel = new JLabel("ĐVT:");
-        unitLabel.setFont(labelFont);
-        quantityPricePanel.add(unitLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 0.5;
-        String[] units = {"Viên", "Vỉ", "Hộp", "Chai", "Tuýp", "Gói"};
-        UnitComboBox = new JComboBox<>(units);
-        UnitComboBox.setFont(textFont);
-        UnitComboBox.setPreferredSize(textFieldSize);
+        addField(priceCard, 0, 0, 1, "Số lượng", quantitySpinner);
+        UnitComboBox = new JComboBox<>(new String[]{"Viên", "Vỉ", "Hộp", "Chai", "Tuýp", "Gói"});
         UnitComboBox.setEnabled(false);
-        quantityPricePanel.add(UnitComboBox, gbc);
+        addField(priceCard, 1, 0, 1, "ĐVT", UnitComboBox);
+        priceField = PrescriptionLayout.amountField();
+        addField(priceCard, 1, 2, 1, "Giá", priceField);
+        totalField = PrescriptionLayout.totalField();
+        addField(priceCard, 2, 0, 3, "Thành tiền", totalField);
 
-        gbc.gridx = 2;
-        gbc.weightx = 0.0;
-        JLabel priceLabel = new JLabel("Giá (VNĐ):");
-        priceLabel.setFont(labelFont);
-        quantityPricePanel.add(priceLabel, gbc);
-
-        gbc.gridx = 3;
-        gbc.weightx = 0.5;
-        priceField = new JTextField(10);
-        priceField.setFont(textFont);
-        priceField.setPreferredSize(textFieldSize);
-        priceField.setEditable(false);
-        quantityPricePanel.add(priceField, gbc);
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel totalLabel = new JLabel("Thành tiền (VNĐ):");
-        totalLabel.setFont(labelFont);
-        quantityPricePanel.add(totalLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3;
-        gbc.weightx = 1.0;
-        totalField = new JTextField(10);
-        totalField.setFont(textFont);
-        totalField.setPreferredSize(textFieldSize);
-        totalField.setEditable(false);
-        quantityPricePanel.add(totalField, gbc);
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-
-        SpinnerNumberModel dosageModelTemplate = new SpinnerNumberModel(0, 0, 10, 1);
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        gbc.weightx = 0.0;
-        JLabel morningLabel = new JLabel("Sáng:");
-        morningLabel.setFont(labelFont);
-        dosagePanel.add(morningLabel, gbc);
-        gbc.gridx = 1;
-        gbc.weightx = 0.3;
+        JPanel dosageCard = Theme.card(new JPanel(new GridBagLayout()), "Liều dùng");
         morningSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 10, 1));
-        morningSpinner.setFont(textFont);
-        morningSpinner.setPreferredSize(new Dimension(60,30));
-        dosagePanel.add(morningSpinner, gbc);
-        gbc.gridx = 2;
-        gbc.weightx = 0.0;
-        JLabel noonLabel = new JLabel("Trưa:");
-        noonLabel.setFont(labelFont);
-        dosagePanel.add(noonLabel, gbc);
-        gbc.gridx = 3;
-        gbc.weightx = 0.3;
+        addField(dosageCard, 0, 0, 1, "Sáng", morningSpinner);
         noonSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 10, 1));
-        noonSpinner.setFont(textFont);
-        noonSpinner.setPreferredSize(new Dimension(60,30));
-        dosagePanel.add(noonSpinner, gbc);
-        gbc.gridx = 4;
-        gbc.weightx = 0.0;
-        JLabel eveningLabel = new JLabel("Chiều:");
-        eveningLabel.setFont(labelFont);
-        dosagePanel.add(eveningLabel, gbc);
-        gbc.gridx = 5;
-        gbc.weightx = 0.3;
+        addField(dosageCard, 0, 2, 1, "Trưa", noonSpinner);
         eveningSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 10, 1));
-        eveningSpinner.setFont(textFont);
-        eveningSpinner.setPreferredSize(new Dimension(60,30));
-        dosagePanel.add(eveningSpinner, gbc);
-        gbc.weightx = 0.0;
-        
+        addField(dosageCard, 0, 4, 1, "Chiều", eveningSpinner);
 
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel noteLabel = new JLabel("Ghi chú:");
-        noteLabel.setFont(labelFont);
-        notePanel.add(noteLabel, gbc);
-        gbc.anchor = GridBagConstraints.WEST;
+        JPanel noteCard = Theme.card(new JPanel(new BorderLayout()), "Ghi chú");
+        noteField = PrescriptionLayout.textArea(2);
+        noteCard.add(new JScrollPane(noteField));
 
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.BOTH;
-        gbc.weighty = 1.0;
-        noteField = new JTextArea(3, 20);
-        noteField.setFont(textFont);
-        noteField.setLineWrap(true);
-        noteField.setWrapStyleWord(true);
-        JScrollPane noteScrollPane = new JScrollPane(noteField);
-        noteScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-        notePanel.add(noteScrollPane, gbc);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 0.0;
-        gbc.weighty = 0.0;
+        JButton addMedicineButton = Theme.shortcut(Theme.icon(Theme.button("Thêm thuốc", Theme.GREEN), "plus", 20), "F1");
 
         suggestionTableModel = new DefaultTableModel(new String[0][0], suggestionColumns) {
             @Override
@@ -417,19 +185,12 @@ public class MedicineDialog extends JDialog {
             }
         };
         suggestionTable = new JTable(suggestionTableModel);
-        suggestionTable.setFont(new Font("Arial", Font.PLAIN, 15));
-        suggestionTable.setRowHeight(30);
         suggestionTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         suggestionTable.setAutoCreateRowSorter(false); // We filter manually
-        JScrollPane suggestionScrollPane = new JScrollPane(suggestionTable);
-
-        suggestionPopup = new JPopupMenu();
-        suggestionPopup.setLayout(new BorderLayout());
-        suggestionPopup.add(suggestionScrollPane, BorderLayout.CENTER);
-        suggestionPopup.setFocusable(false);
+        suggestionPopup = PrescriptionLayout.suggestionPopup(suggestionTable);
 
         // --- UPDATED: Added "Đường dùng" column ---
-        String[] selectedColumnNames = {"ID", "Tên thuốc", "SL", "ĐVT", "Sáng", "Trưa", "Chiều", "Đơn giá", "Thành tiền", "Ghi chú", "Supplement", "Đường dùng"};
+        String[] selectedColumnNames = {"ID", "Tên thuốc", "SL", "ĐVT", "Sáng", "Trưa", "Chiều", "Đơn giá", "Thành tiền", "Ghi chú", "Bổ sung", "Đường dùng"};
         selectedTableModel = new DefaultTableModel(new String[][]{}, selectedColumnNames) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -437,46 +198,22 @@ public class MedicineDialog extends JDialog {
                 return column == 2 || column == 4 || column == 5 || column == 6 || column == 9;
             }
         };
-        chosenMedicineTable = new JTable(selectedTableModel);
-        chosenMedicineTable.setFont(new Font("Arial", Font.PLAIN, 15));
-        chosenMedicineTable.setRowHeight(30);
+        chosenMedicineTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 26, 34, 36, 35, 41, 64, 77, 150, 59, 90}, 1, 9);
+        chosenMedicineTable.getColumnModel().getColumn(10).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            protected void setValue(Object value) {
+                super.setValue("1".equals(value) ? "Có" : "Không"); // as in the list of suggestions
+            }
+        });
         PrescriptionInput.setUpQuantity(chosenMedicineTable, 2, 7, 8);
-        JScrollPane selectedTableScrollPane = new JScrollPane(chosenMedicineTable);
-        selectedTableScrollPane.setPreferredSize(new Dimension(600, 150));
 
-        JPanel removeButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton removeMedicineButton = new JButton("Xóa thuốc đã chọn");
-        removeMedicineButton.setFont(labelFont);
-        removeButtonPanel.add(removeMedicineButton);
+        JButton removeMedicineButton = Theme.icon(Theme.button("Xóa thuốc đã chọn", Theme.RED), "trash-2", 20);
+        JButton okButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 20);
+        JButton cancelButton = Theme.icon(Theme.plainButton("Hủy"), "x", 20);
 
-        JPanel chosenMedicinesPanel = new JPanel(new BorderLayout());
-        chosenMedicinesPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thuốc đã chọn",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(220, 20, 60)
-        ));
-        chosenMedicinesPanel.setBackground(new Color(255, 240, 240)); // Light red background
-        selectedTableScrollPane.setBackground(new Color(255, 240, 240)); // Light red background
-        chosenMedicinesPanel.add(selectedTableScrollPane, BorderLayout.CENTER);
-        chosenMedicinesPanel.add(removeButtonPanel, BorderLayout.SOUTH);
-
-        JScrollPane mainInputScrollPane = new JScrollPane(mainInputPanel);
-        mainInputScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        mainInputScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        mainInputScrollPane.setBorder(BorderFactory.createEmptyBorder());
-
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mainInputScrollPane, chosenMedicinesPanel);
-        splitPane.setResizeWeight(0.35);
-        add(splitPane, BorderLayout.CENTER);
-
-        JPanel bottomButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton okButton = new JButton("Lưu");
-        okButton.setFont(labelFont);
-        JButton cancelButton = new JButton("Hủy");
-        cancelButton.setFont(labelFont);
-        bottomButtonPanel.add(okButton);
-        bottomButtonPanel.add(cancelButton);
-        add(bottomButtonPanel, BorderLayout.SOUTH);
+        setContentPane(PrescriptionLayout.page(
+                PrescriptionLayout.form(addMedicineButton, infoCard, priceCard, dosageCard, noteCard),
+                PrescriptionLayout.chosen("Thuốc đã chọn", chosenMedicineTable, removeMedicineButton, okButton, cancelButton)));
 
         // F1 Key binding for adding medicine
         Action addAction = new AbstractAction() {
@@ -689,8 +426,8 @@ public class MedicineDialog extends JDialog {
             JScrollPane scrollPane = (JScrollPane) suggestionPopup.getComponent(0);
             int headerHeight = suggestionTable.getTableHeader().getPreferredSize().height;
             int rowsHeight = suggestionTable.getRowCount() * suggestionTable.getRowHeight();
-            int height = Math.min(rowsHeight, 200) + headerHeight;
-            int width = medicineNameField.getWidth();
+            int height = Math.min(rowsHeight, 7 * suggestionTable.getRowHeight()) + headerHeight;
+            int width = Math.max(medicineNameField.getWidth(), 680); // room for long names
             scrollPane.setPreferredSize(new Dimension(width, height));
             
             suggestionPopup.pack();
@@ -702,11 +439,11 @@ public class MedicineDialog extends JDialog {
     }
 
     private void resizeSuggestionTableColumns() {
-        columnModel = suggestionTable.getColumnModel();
-        columnModel.getColumn(0).setPreferredWidth(180); // Tên thuốc
-        columnModel.getColumn(1).setPreferredWidth(60);  // ĐVT
-        columnModel.getColumn(2).setPreferredWidth(70);  // Giá
-        columnModel.getColumn(3).setPreferredWidth(70);  // Supplement
+        TableColumnModel columnModel = suggestionTable.getColumnModel();
+        columnModel.getColumn(0).setPreferredWidth(440); // Tên thuốc
+        columnModel.getColumn(1).setPreferredWidth(56);  // ĐVT
+        columnModel.getColumn(2).setPreferredWidth(86);  // Giá
+        columnModel.getColumn(3).setPreferredWidth(82);  // Bổ sung
     }
     
     private void handleMedicineTableRowSelection(int viewRow) {

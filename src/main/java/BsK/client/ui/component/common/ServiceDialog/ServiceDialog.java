@@ -14,9 +14,13 @@ import BsK.common.packet.res.GetSerInfoResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.text.TextUtils;
 import BsK.client.ui.component.common.PrescriptionInput;
+import BsK.client.ui.component.common.PrescriptionLayout;
+import BsK.client.ui.component.common.Theme;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import static BsK.client.ui.component.common.PrescriptionLayout.addField;
 
 import java.awt.*;
 import java.awt.event.KeyAdapter;
@@ -26,10 +30,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.ActionEvent;
-import javax.swing.AbstractAction;
-import javax.swing.KeyStroke;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 @Slf4j
@@ -39,11 +40,9 @@ public class ServiceDialog extends JDialog {
     private JTextField priceField;
     private JTextField totalField;
     private JTextArea noteField;
-    private DefaultTableModel tableModel, selectedTableModel;
+    private DefaultTableModel selectedTableModel;
     private String[] serviceColumns = {"ID", "Tên dịch vụ", "Giá (VNĐ)"};
-    private String[][] serviceData;
     private final ResponseListener<GetSerInfoResponse> getSerInfoResponseListener = this::getSerInfoHandler;
-    private TableColumnModel columnModel;
     private JTable chosenServiceTable;
     private JTable suggestionTable;
     private DefaultTableModel suggestionTableModel;
@@ -63,8 +62,7 @@ public class ServiceDialog extends JDialog {
 
     void getSerInfoHandler(GetSerInfoResponse response) {
         logger.info("Received service data");
-        serviceData = response.getSerInfo();
-        
+
         // Get Service objects from the response
         services = response.getServices();
         
@@ -97,15 +95,9 @@ public class ServiceDialog extends JDialog {
 
     private void initUI(Frame parent) {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(1200, 700);
+        Theme.size(this, 1360, 720);
         setLocationRelativeTo(parent);
         setResizable(true);
-        
-        // UI Fonts and Dimensions
-        Font labelFont = new Font("Arial", Font.BOLD, 15);
-        Font textFont = new Font("Arial", Font.PLAIN, 15);
-        Font titleFont = new Font("Arial", Font.BOLD, 16);
-        Dimension textFieldSize = new Dimension(100, 30);
         
         // Ensure modal behavior and proper parent relationship
         setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
@@ -132,47 +124,6 @@ public class ServiceDialog extends JDialog {
         ClientHandler.addResponseListener(GetSerInfoResponse.class, getSerInfoResponseListener);
         sendGetSerInfoRequest();
 
-        setLayout(new BorderLayout(10, 10));
-
-        JPanel mainInputPanel = new JPanel(new GridBagLayout());
-        mainInputPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        GridBagConstraints mainGbc = new GridBagConstraints();
-        mainGbc.fill = GridBagConstraints.HORIZONTAL;
-        mainGbc.anchor = GridBagConstraints.NORTHWEST;
-        mainGbc.insets = new Insets(5, 5, 5, 5);
-        mainGbc.weightx = 1.0;
-
-        JPanel serviceInfoPanel = new JPanel(new GridBagLayout());
-        serviceInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin dịch vụ",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridx = 0;
-        mainGbc.gridy = 0;
-        mainInputPanel.add(serviceInfoPanel, mainGbc);
-
-        JPanel notePanel = new JPanel(new GridBagLayout());
-        notePanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Ghi chú",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(50, 50, 50)
-        ));
-        mainGbc.gridy = 1;
-        mainInputPanel.add(notePanel, mainGbc);
-
-        JPanel addServiceButtonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        JButton addServiceButton = new JButton("<html>Thêm dịch vụ <font color='red'>(F1)</font></html>");
-        addServiceButton.setFont(labelFont);
-        addServiceButton.setPreferredSize(new Dimension(220, 40));
-        addServiceButtonPanel.add(addServiceButton);
-        mainGbc.gridy = 2;
-        mainInputPanel.add(addServiceButtonPanel, mainGbc);
-
-        mainGbc.gridy = 3;
-        mainGbc.weighty = 1.0;
-        mainInputPanel.add(new JPanel(), mainGbc);
-
         // Add Escape key listener to close dialog
         JRootPane rootPane = this.getRootPane();
         InputMap inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -185,103 +136,21 @@ public class ServiceDialog extends JDialog {
             }
         });
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.weightx = 0.0;
-        gbc.weighty = 0.0;
-
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        JLabel nameLabel = new JLabel("Tên dịch vụ:");
-        nameLabel.setFont(labelFont);
-        serviceInfoPanel.add(nameLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3;
-        gbc.weightx = 1.0;
-        serviceNameField = new JTextField(20);
-        serviceNameField.setFont(textFont);
-        serviceNameField.setPreferredSize(textFieldSize);
-        serviceInfoPanel.add(serviceNameField, gbc);
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel quantityLabel = new JLabel("Số lượng:");
-        quantityLabel.setFont(labelFont);
-        serviceInfoPanel.add(quantityLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 0.5;
+        JPanel infoCard = PrescriptionLayout.card("Thông tin dịch vụ");
+        serviceNameField = Theme.search(new JTextField(10), "Gõ tên dịch vụ, không cần dấu");
+        addField(infoCard, 0, 0, 3, "Tên dịch vụ", serviceNameField);
         quantitySpinner = new JSpinner(new SpinnerNumberModel(1, 1, 100, 1));
-        quantitySpinner.setFont(textFont);
-        quantitySpinner.setPreferredSize(new Dimension(80, 30));
-        serviceInfoPanel.add(quantitySpinner, gbc);
-        gbc.weightx = 0.0;
+        addField(infoCard, 1, 0, 1, "Số lượng", quantitySpinner);
+        priceField = PrescriptionLayout.amountField();
+        addField(infoCard, 1, 2, 1, "Đơn giá", priceField);
+        totalField = PrescriptionLayout.totalField();
+        addField(infoCard, 2, 0, 3, "Thành tiền", totalField);
 
-        gbc.gridx = 2;
-        JLabel priceLabel = new JLabel("Đơn giá (VNĐ):");
-        priceLabel.setFont(labelFont);
-        serviceInfoPanel.add(priceLabel, gbc);
+        JPanel noteCard = Theme.card(new JPanel(new BorderLayout()), "Ghi chú");
+        noteField = PrescriptionLayout.textArea(2);
+        noteCard.add(new JScrollPane(noteField));
 
-        gbc.gridx = 3;
-        gbc.weightx = 0.5;
-        priceField = new JTextField(10);
-        priceField.setFont(textFont);
-        priceField.setPreferredSize(textFieldSize);
-        priceField.setEditable(false);
-        serviceInfoPanel.add(priceField, gbc);
-        gbc.weightx = 0.0;
-
-        gbc.gridy++;
-        gbc.gridx = 0;
-        JLabel totalLabel = new JLabel("Thành tiền (VNĐ):");
-        totalLabel.setFont(labelFont);
-        serviceInfoPanel.add(totalLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 3;
-        gbc.weightx = 1.0;
-        totalField = new JTextField(10);
-        totalField.setFont(textFont);
-        totalField.setPreferredSize(textFieldSize);
-        totalField.setEditable(false);
-        serviceInfoPanel.add(totalField, gbc);
-        gbc.gridwidth = 1;
-        gbc.weightx = 0.0;
-
-        gbc.gridy = 0;
-        gbc.gridx = 0;
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-        JLabel noteLabel = new JLabel("Ghi chú:");
-        noteLabel.setFont(labelFont);
-        notePanel.add(noteLabel, gbc);
-        gbc.anchor = GridBagConstraints.WEST;
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        gbc.weighty = 1.0;
-        gbc.fill = GridBagConstraints.BOTH;
-        noteField = new JTextArea(3, 20);
-        noteField.setFont(textFont);
-        noteField.setLineWrap(true);
-        noteField.setWrapStyleWord(true);
-        JScrollPane noteScrollPane = new JScrollPane(noteField);
-        noteScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-        notePanel.add(noteScrollPane, gbc);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 0.0;
-        gbc.weighty = 0.0;
-
-        tableModel = new DefaultTableModel(serviceData, serviceColumns) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
-            }
-        };
+        JButton addServiceButton = Theme.shortcut(Theme.icon(Theme.button("Thêm dịch vụ", Theme.GREEN), "plus", 20), "F1");
 
         suggestionTableModel = new DefaultTableModel(new String[0][0], serviceColumns) {
             @Override
@@ -290,16 +159,9 @@ public class ServiceDialog extends JDialog {
             }
         };
         suggestionTable = new JTable(suggestionTableModel);
-        suggestionTable.setFont(textFont);
-        suggestionTable.setRowHeight(30);
         suggestionTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         suggestionTable.setAutoCreateRowSorter(false); // We filter manually
-        JScrollPane suggestionScrollPane = new JScrollPane(suggestionTable);
-
-        suggestionPopup = new JPopupMenu();
-        suggestionPopup.setLayout(new BorderLayout());
-        suggestionPopup.add(suggestionScrollPane, BorderLayout.CENTER);
-        suggestionPopup.setFocusable(false);
+        suggestionPopup = PrescriptionLayout.suggestionPopup(suggestionTable);
 
         String[] selectedColumnNames = {"ID", "Tên dịch vụ", "Số lượng", "Đơn giá", "Thành tiền", "Ghi chú"};
         selectedTableModel = new DefaultTableModel(new String[][]{}, selectedColumnNames) {
@@ -308,46 +170,16 @@ public class ServiceDialog extends JDialog {
                 return column == 2 || column == 5;
             }
         };
-        chosenServiceTable = new JTable(selectedTableModel);
-        chosenServiceTable.setFont(textFont);
-        chosenServiceTable.setRowHeight(30);
+        chosenServiceTable = PrescriptionLayout.table(selectedTableModel, new int[]{24, 230, 64, 64, 77, 150}, 1, 5);
         PrescriptionInput.setUpQuantity(chosenServiceTable, 2, 3, 4);
-        JScrollPane selectedTableScrollPane = new JScrollPane(chosenServiceTable);
-        selectedTableScrollPane.setPreferredSize(new Dimension(550, 150));
 
-        JPanel removeServiceButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton removeServiceButton = new JButton("Xóa dịch vụ đã chọn");
-        removeServiceButton.setFont(labelFont);
-        removeServiceButtonPanel.add(removeServiceButton);
+        JButton removeServiceButton = Theme.icon(Theme.button("Xóa dịch vụ đã chọn", Theme.RED), "trash-2", 20);
+        JButton okButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 20);
+        JButton cancelButton = Theme.icon(Theme.plainButton("Hủy"), "x", 20);
 
-        JPanel chosenServicesPanel = new JPanel(new BorderLayout());
-        chosenServicesPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Dịch vụ đã chọn",
-                javax.swing.border.TitledBorder.LEADING, javax.swing.border.TitledBorder.TOP,
-                titleFont, new Color(220, 20, 60)
-        ));
-        chosenServicesPanel.setBackground(new Color(255, 240, 240)); // Light red background
-        selectedTableScrollPane.setBackground(new Color(255, 240, 240)); // Light red background
-        chosenServicesPanel.add(selectedTableScrollPane, BorderLayout.CENTER);
-        chosenServicesPanel.add(removeServiceButtonPanel, BorderLayout.SOUTH);
-
-        JScrollPane mainInputScrollPane = new JScrollPane(mainInputPanel);
-        mainInputScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        mainInputScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        mainInputScrollPane.setBorder(BorderFactory.createEmptyBorder());
-
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mainInputScrollPane, chosenServicesPanel);
-        splitPane.setResizeWeight(0.35);
-        add(splitPane, BorderLayout.CENTER);
-
-        JPanel bottomButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton okButton = new JButton("Lưu");
-        okButton.setFont(labelFont);
-        JButton cancelButton = new JButton("Hủy");
-        cancelButton.setFont(labelFont);
-        bottomButtonPanel.add(okButton);
-        bottomButtonPanel.add(cancelButton);
-        add(bottomButtonPanel, BorderLayout.SOUTH);
+        setContentPane(PrescriptionLayout.page(
+                PrescriptionLayout.form(addServiceButton, infoCard, noteCard),
+                PrescriptionLayout.chosen("Dịch vụ đã chọn", chosenServiceTable, removeServiceButton, okButton, cancelButton)));
 
         // F1 Key binding for adding service
         Action addAction = new AbstractAction() {
@@ -546,8 +378,8 @@ public class ServiceDialog extends JDialog {
             JScrollPane scrollPane = (JScrollPane) suggestionPopup.getComponent(0);
             int headerHeight = suggestionTable.getTableHeader().getPreferredSize().height;
             int rowsHeight = suggestionTable.getRowCount() * suggestionTable.getRowHeight();
-            int height = Math.min(rowsHeight, 200) + headerHeight;
-            int width = serviceNameField.getWidth();
+            int height = Math.min(rowsHeight, 7 * suggestionTable.getRowHeight()) + headerHeight;
+            int width = Math.max(serviceNameField.getWidth(), 680); // room for long names
             scrollPane.setPreferredSize(new Dimension(width, height));
             
             suggestionPopup.pack();
@@ -559,10 +391,10 @@ public class ServiceDialog extends JDialog {
     }
 
     private void resizeSuggestionTableColumns() {
-        columnModel = suggestionTable.getColumnModel();
-        columnModel.getColumn(0).setPreferredWidth(30);
-        columnModel.getColumn(1).setPreferredWidth(300);
-        columnModel.getColumn(2).setPreferredWidth(100);
+        TableColumnModel columnModel = suggestionTable.getColumnModel();
+        columnModel.getColumn(0).setPreferredWidth(44);
+        columnModel.getColumn(1).setPreferredWidth(510);
+        columnModel.getColumn(2).setPreferredWidth(110);
     }
 
     private void handleServiceTableRowSelection(int viewRow) {

@@ -30,44 +30,46 @@ public class SimpleChatDialog extends JDialog {
         super(parent, "Tin nhắn Nội bộ", true);
         this.navBar = navBar; // Store the NavBar instance
 
-        setSize(500, 600);
+        Theme.size(this, 680, 740);
         setLocationRelativeTo(parent);
-        setLayout(new BorderLayout(10, 10));
 
         // --- Disclaimer ---
-        JLabel disclaimerLabel = new JLabel(
+        JLabel disclaimerLabel = Theme.label(
             "Lưu ý: Tin nhắn chỉ lưu cục bộ, không được lưu ở máy chủ và sẽ bị xoá khi tắt app.",
-            SwingConstants.CENTER
+            Font.PLAIN, 14, Theme.MUTED
         );
-        disclaimerLabel.setFont(new Font("Arial", Font.ITALIC, 11));
-        disclaimerLabel.setForeground(Color.GRAY);
-        disclaimerLabel.setBorder(BorderFactory.createEmptyBorder(5, 10, 0, 10)); // Top, Left, Bottom, Right
-        add(disclaimerLabel, BorderLayout.NORTH);
 
         // --- UI Components ---
         chatArea = new JTextArea();
         chatArea.setEditable(false);
         chatArea.setLineWrap(true);
         chatArea.setWrapStyleWord(true);
-        chatArea.setFont(new Font("Arial", Font.PLAIN, 14));
-        chatArea.setMargin(new Insets(10, 10, 10, 10));
+        chatArea.setFont(Theme.font(Font.PLAIN, 16));
+        chatArea.setBackground(Theme.CARD);
+        chatArea.setMargin(new Insets(10, 12, 10, 12));
 
         messageField = new JTextField();
-        messageField.setFont(new Font("Arial", Font.PLAIN, 14));
+        messageField.setFont(Theme.font(Font.PLAIN, 16));
+        messageField.putClientProperty("JTextField.placeholderText", "Nhập tin nhắn");
         messageField.addActionListener(e -> sendMessage());
 
-        sendButton = new JButton("Gửi");
-        sendButton.setFont(new Font("Arial", Font.BOLD, 14));
+        sendButton = Theme.icon(Theme.button("Gửi", Theme.ACCENT), "send", 20);
+        sendButton.setFont(Theme.font(Font.BOLD, 16));
         sendButton.addActionListener(e -> sendMessage());
 
         // --- Layout ---
-        JPanel bottomPanel = new JPanel(new BorderLayout(10, 0));
-        bottomPanel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
+        JPanel bottomPanel = Theme.transparent(new BorderLayout(10, 0));
+        bottomPanel.setPreferredSize(new Dimension(0, 46));
         bottomPanel.add(messageField, BorderLayout.CENTER);
         bottomPanel.add(sendButton, BorderLayout.EAST);
 
-        add(new JScrollPane(chatArea), BorderLayout.CENTER);
-        add(bottomPanel, BorderLayout.SOUTH);
+        JPanel card = Theme.card(new JPanel(new BorderLayout(0, 10)), null);
+        card.add(disclaimerLabel, BorderLayout.NORTH);
+        card.add(new JScrollPane(chatArea), BorderLayout.CENTER);
+        card.add(bottomPanel, BorderLayout.SOUTH);
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(card, BorderLayout.CENTER);
+        add(page, BorderLayout.CENTER);
 
         // --- Networking and History ---
         setupNetworking();

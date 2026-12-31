@@ -1,5 +1,6 @@
 package BsK.server;
 
+import BsK.client.ui.component.common.Theme;
 import BsK.server.database.DatabaseManager;
 import BsK.server.network.handler.ServerHandler;
 import BsK.server.security.UserAccountBootstrap;
@@ -20,6 +21,7 @@ import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
 import java.awt.Color;
+import java.awt.Font;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -276,6 +278,7 @@ public class Server {
     private static void showGeneratedAdminPassword(ServerDashboard dashboard, String password) {
         JTextField passwordField = new JTextField(password);
         passwordField.setEditable(false);
+        passwordField.setFont(Theme.font(Font.BOLD, 20)); // it is copied by hand
         Object[] message = {
             "Đã tạo tài khoản quản trị: " + UserAccountBootstrap.DEFAULT_ADMIN_USERNAME,
             "Mật khẩu chỉ hiển thị một lần. Hãy lưu lại trước khi đóng cửa sổ này:",

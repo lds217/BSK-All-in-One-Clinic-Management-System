@@ -2,7 +2,7 @@ package BsK.client.ui.component.DashboardPage.DataViewerDialog;
 
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
-import BsK.client.ui.component.common.RoundedPanel;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.entity.Medicine;
 import BsK.common.entity.Service;
 import BsK.common.packet.req.GetMedInfoRequest;
@@ -14,11 +14,9 @@ import BsK.common.util.text.TextUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.JTableHeader;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,42 +48,24 @@ public class DataViewerDialog extends JDialog {
     }
 
     private void initUI() {
-        setSize(1200, 700);
+        Theme.size(this, 1400, 760);
         setLocationRelativeTo(getParent());
-        setLayout(new BorderLayout());
-        getContentPane().setBackground(new Color(245, 247, 250));
 
-        // Create the two main panels
-        JPanel medicinePanel = createListPanel("DANH SÁCH THUỐC", true);
-        JPanel servicePanel = createListPanel("DANH SÁCH DỊCH VỤ", false);
-
-        // Create and configure the split pane
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, medicinePanel, servicePanel);
-        splitPane.setResizeWeight(0.5); // Equal initial size
-        splitPane.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                createListPanel("Danh sách thuốc", true), createListPanel("Danh sách dịch vụ", false));
+        splitPane.setResizeWeight(0.55); // the medicines have one more column
+        splitPane.setBorder(null);
         splitPane.setOpaque(false);
 
-        add(splitPane, BorderLayout.CENTER);
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(splitPane, BorderLayout.CENTER);
+        setContentPane(page);
     }
 
     private JPanel createListPanel(String title, boolean isMedicine) {
-        RoundedPanel panel = new RoundedPanel(15, Color.WHITE, false);
-        panel.setLayout(new BorderLayout(10, 10));
+        JTextField searchField = Theme.search(new JTextField(), isMedicine ? "Gõ tên thuốc, không cần dấu" : "Gõ tên dịch vụ, không cần dấu");
+        searchField.setPreferredSize(Theme.fieldSize(0));
 
-        // Title and Search Bar Panel
-        JPanel topPanel = new JPanel(new BorderLayout(10, 0));
-        topPanel.setOpaque(false);
-        topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-
-        JLabel searchIcon = new JLabel("🔍");
-        searchIcon.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 18));
-        
-        JTextField searchField = new JTextField();
-        searchField.setFont(new Font("Segoe UI", Font.PLAIN, 16));
-        
-        topPanel.add(searchIcon, BorderLayout.WEST);
-        topPanel.add(searchField, BorderLayout.CENTER);
-        
         // Table Setup
         DefaultTableModel tableModel = new DefaultTableModel() {
             @Override
@@ -94,22 +74,21 @@ public class DataViewerDialog extends JDialog {
             }
         };
         JTable table = new JTable(tableModel);
-        setupTableStyle(table);
+        table.setFont(Theme.font(Font.BOLD, 15));
+        table.getTableHeader().setReorderingAllowed(false);
 
         if (isMedicine) {
             this.medicineTable = table;
             this.medicineTableModel = tableModel;
             this.medicineSearchField = searchField;
             medicineTableModel.setColumnIdentifiers(new String[]{"Mã", "Tên thuốc", "ĐVT", "Đơn giá"});
-            table.getColumnModel().getColumn(0).setPreferredWidth(50);
-            table.getColumnModel().getColumn(1).setPreferredWidth(350);
+            setColumnWidths(table, 50, 420, 64, 96);
         } else {
             this.serviceTable = table;
             this.serviceTableModel = tableModel;
             this.serviceSearchField = searchField;
             serviceTableModel.setColumnIdentifiers(new String[]{"Mã", "Tên dịch vụ", "Đơn giá"});
-            table.getColumnModel().getColumn(0).setPreferredWidth(50);
-            table.getColumnModel().getColumn(1).setPreferredWidth(350);
+            setColumnWidths(table, 50, 420, 96);
         }
 
         searchField.getDocument().addDocumentListener(new DocumentListener() {
@@ -127,37 +106,22 @@ public class DataViewerDialog extends JDialog {
             }
         });
 
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createEmptyBorder());
-
-        panel.add(topPanel, BorderLayout.NORTH);
-        panel.add(scrollPane, BorderLayout.CENTER);
-        panel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEmptyBorder(10, 10, 10, 10),
-            title,
-            TitledBorder.CENTER,
-            TitledBorder.TOP,
-            new Font("Segoe UI", Font.BOLD, 18),
-            new Color(44, 82, 130)
-        ));
-
+        JPanel panel = Theme.card(new JPanel(new BorderLayout(0, 10)), title);
+        panel.add(searchField, BorderLayout.NORTH);
+        panel.add(new JScrollPane(table), BorderLayout.CENTER);
         return panel;
     }
 
-    private void setupTableStyle(JTable table) {
-        table.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        table.setRowHeight(35);
-        table.setSelectionBackground(new Color(219, 234, 254));
-        table.setGridColor(new Color(229, 231, 235));
-        table.setIntercellSpacing(new Dimension(0, 1));
-        
-        JTableHeader header = table.getTableHeader();
-        header.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        header.setBackground(new Color(243, 244, 246));
-        header.setForeground(new Color(55, 65, 81));
-        header.setReorderingAllowed(false);
+    /** Only the names get wider when there is more space. */
+    private static void setColumnWidths(JTable table, int... widths) {
+        for (int i = 0; i < widths.length; i++) {
+            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            if (i != 1) {
+                table.getColumnModel().getColumn(i).setMaxWidth(widths[i] * 2);
+            }
+        }
     }
-    
+
     // --- Networking and Data Handling ---
 
     private void setupNetworking() {

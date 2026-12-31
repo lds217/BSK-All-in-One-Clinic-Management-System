@@ -14,10 +14,16 @@ import BsK.client.ui.component.common.TemplateDialog.TemplateDialog;
 import BsK.client.ui.component.MainFrame;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.PrenatalForm;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.MedicineInvoice;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.Preview;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.UltrasoundResult;
+import BsK.client.ui.component.common.DateFields;
 import BsK.client.ui.component.common.DateLabelFormatter;
+import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.NavBar;
+import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.client.ui.component.common.RoundedPanel;
+import BsK.client.ui.component.common.StatusCell;
+import BsK.client.ui.component.common.Theme;
 import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.common.entity.DoctorItem;
 import BsK.common.entity.Patient;
@@ -34,7 +40,8 @@ import org.jdatepicker.impl.JDatePickerImpl;
 import org.jdatepicker.impl.UtilDateModel;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
@@ -105,6 +112,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.JTextPane;
 import javax.swing.JToolBar;
 import javax.swing.text.StyledEditorKit;
@@ -202,6 +210,15 @@ public class CheckUpPage extends JPanel {
         }
     }
 
+    // Letters as large as the screen has room for
+    private static final int NAME_SIZE = Theme.isNarrowScreen() ? 16 : 18;
+    private static final Font FIELD_FONT = Theme.font(Font.BOLD, Theme.isNarrowScreen() ? 16 : 17);
+    private static final Dimension FIELD_SIZE = Theme.fieldSize(150); // the least; most fields get more
+    private static final int ROW_SPACE = Theme.isLowScreen() ? 3 : 5; // above and below each row of fields
+    private static final int SPACE = Theme.isLowScreen() ? 8 : 12; // between the parts of the page
+    private static final Color WARNING = new Color(180, 83, 9);
+    private static final String[] HISTORY_COLUMNS = {"Ngày khám", "Loại khám", "Kết luận", "Cao (cm)", "Nặng (kg)", "Nhịp tim", "Huyết áp"};
+
     private final JPanel[] roomStatusPanels = new JPanel[TvQueue.ROOMS];
     private final JLabel[] roomStatusLabels = new JLabel[TvQueue.ROOMS];
 
@@ -270,8 +287,8 @@ public class CheckUpPage extends JPanel {
     private String targetWard = null;
     private JComboBox<String> callRoomComboBox;
     private JButton callPatientButton;
-    private JLabel callingStatusLabel;
-    private JPanel rightContainer; // Add this field
+    private final JLabel callingStatusLabel = Theme.label("", Font.BOLD, 16, Theme.INK);
+    private final JPanel statusPanel = new RoundedPanel(10, Theme.PAGE);
     private List<Template> allTemplates;
     private JButton openQueueButton;
     private JButton addPatientButton;
@@ -288,7 +305,6 @@ public class CheckUpPage extends JPanel {
     private QueueManagementPage queueManagementPage; // The new queue window
 
     // New UI components for prescription display
-    private JPanel prescriptionDisplayPanel;
     private JTree prescriptionTree;
     private DefaultTreeModel prescriptionTreeModel;
     private DefaultMutableTreeNode rootPrescriptionNode;
@@ -311,8 +327,8 @@ public class CheckUpPage extends JPanel {
     private volatile Path currentCheckupMediaPath;
     private javax.swing.Timer imageRefreshTimer;
     // Using LocalStorage.checkupMediaBaseDir which is loaded at startup
-    private static final int THUMBNAIL_WIDTH = 100;
-    private static final int THUMBNAIL_HEIGHT = 100;
+    private static final int THUMBNAIL_WIDTH = Theme.isLowScreen() ? 84 : 100;
+    private static final int THUMBNAIL_HEIGHT = THUMBNAIL_WIDTH;
 
     // Webcam-specific variables
     private Webcam selectedWebcam;
@@ -439,158 +455,180 @@ public class CheckUpPage extends JPanel {
         updateQueue();
         getAllTemplates();
 
-        // --- Navigation Bar ---
-        NavBar navBar = new NavBar(mainFrame, "Thăm khám");
-        add(navBar, BorderLayout.NORTH);
+        add(new NavBar(mainFrame, "Thăm khám"), BorderLayout.NORTH);
 
-        // --- Central Control Panel (New) ---
-        JPanel controlPanel = buildTopControlPanel(mainFrame);
+        // Left: the waiting list and the visit. Right: its images and medicines, and what can be done with it.
+        JPanel visitPanel = Theme.transparent(new BorderLayout(0, SPACE));
+        visitPanel.add(buildTopPanel(mainFrame), BorderLayout.NORTH);
+        visitPanel.add(buildVisitTabs(mainFrame), BorderLayout.CENTER);
 
-        // --- Status Label ---
-        callingStatusLabel = new JLabel(" ", SwingConstants.CENTER);
-        callingStatusLabel.setFont(new Font("Arial", Font.BOLD, 13));
-        callingStatusLabel.setForeground(new Color(0, 100, 0));
-        callingStatusLabel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(Color.LIGHT_GRAY),
-            BorderFactory.createEmptyBorder(2, 10, 2, 10)
-        ));
-        callingStatusLabel.setOpaque(true);
-        callingStatusLabel.setBackground(new Color(230, 255, 230));
+        createImageRefreshTimer();
+        JSplitPane imagePanels = createSplitPane(JSplitPane.VERTICAL_SPLIT, createWebcamControlPanel(), createImageDisplayPanel(), 0.6);
+        JPanel toolPanel = Theme.transparent(new BorderLayout(0, SPACE));
+        toolPanel.add(createSplitPane(JSplitPane.VERTICAL_SPLIT, imagePanels, buildPrescriptionPanel(), 0.7), BorderLayout.CENTER);
+        toolPanel.add(buildActionPanel(), BorderLayout.SOUTH);
 
-        // --- Main UI Panels ---
-        // These are the main building blocks for the new layout
-        RoundedPanel rightTopPanel = new RoundedPanel(20, Color.WHITE, false); // History Panel
-        prescriptionDisplayPanel = new JPanel(new BorderLayout(5,5)); // New Prescription Panel
-        RoundedPanel rightBottomPanel = new RoundedPanel(20, Color.WHITE, false); // Details/Actions Panel
-        JPanel imageGalleryViewPanel = createImageGalleryViewPanel(); // Image Gallery View Panel
-        JPanel webcamControlContainer = createWebcamControlPanel(); // Webcam controls are now separate
+        JPanel content = Theme.page(new BorderLayout());
+        content.add(createSplitPane(JSplitPane.HORIZONTAL_SPLIT, visitPanel, toolPanel, 0.85), BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
 
-        // Configure Details/Actions Panel (now on the left)
-        rightBottomPanel.setLayout(new BorderLayout());
-        rightBottomPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(3, 5, 3, 5), // Reduced top/bottom from 5 to 3
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Chi tiết và Thao tác",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-                )
-        ));
+        setupShortcuts();
+    }
 
-        // Configure rightTopPanel for gallery
-        rightTopPanel.setLayout(new BorderLayout());
-        rightTopPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(5, 10, 3, 10), // Reduced bottom from 5 to 3
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Thư viện Hình ảnh",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-                )
-        ));
-        
-        // Add image gallery to rightTopPanel
-        JPanel imageDisplayPanel = createImageDisplayPanel();
-        rightTopPanel.add(imageDisplayPanel, BorderLayout.CENTER);
+    // ----- The parts of the page -----
 
-        // Configure Prescription Display Panel (prescriptionDisplayPanel)
-        prescriptionDisplayPanel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createEmptyBorder(3, 10, 3, 10), // Reduced top/bottom from 5 to 3
-            BorderFactory.createTitledBorder(
-                BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                "Đơn thuốc và Dịch vụ (tham khảo)",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-            )
-        ));
-        rootPrescriptionNode = new DefaultMutableTreeNode("Đơn hiện tại");
-        prescriptionTreeModel = new DefaultTreeModel(rootPrescriptionNode);
-        prescriptionTree = new JTree(prescriptionTreeModel);
-        prescriptionTree.setFont(new Font("Arial", Font.PLAIN, 13));
-        prescriptionTree.setRowHeight(20);
-        JScrollPane treeScrollPane = new JScrollPane(prescriptionTree);
-        prescriptionDisplayPanel.add(treeScrollPane, BorderLayout.CENTER);
+    /** Two parts with a bar between them that can be moved. */
+    private static JSplitPane createSplitPane(int direction, JComponent first, JComponent second, double weightOfFirst) {
+        JSplitPane splitPane = new JSplitPane(direction, true, first, second);
+        splitPane.setResizeWeight(weightOfFirst);
+        splitPane.setBorder(BorderFactory.createEmptyBorder());
+        splitPane.setOpaque(false);
+        return splitPane;
+    }
 
-        JPanel totalCostPanel = new JPanel(new GridLayout(0,1, 5,5));
-        totalCostPanel.setBorder(BorderFactory.createEmptyBorder(5,5,5,5));
-        totalMedCostLabel = new JLabel("Tổng tiền thuốc: 0 VNĐ");
-        totalMedCostLabel.setFont(new Font("Arial", Font.BOLD, 13));
-        totalSerCostLabel = new JLabel("Tổng tiền dịch vụ: 0 VNĐ");
-        totalSerCostLabel.setFont(new Font("Arial", Font.BOLD, 13));
-        overallTotalCostLabel = new JLabel("TỔNG CỘNG: 0 VNĐ");
-        overallTotalCostLabel.setFont(new Font("Arial", Font.BOLD, 14));
-        overallTotalCostLabel.setForeground(Color.RED);
-        totalCostPanel.add(totalMedCostLabel);
-        totalCostPanel.add(totalSerCostLabel);
-        totalCostPanel.add(new JSeparator());
-        totalCostPanel.add(overallTotalCostLabel);
-        prescriptionDisplayPanel.add(totalCostPanel, BorderLayout.SOUTH);
-        updatePrescriptionTree(); // Initialize tree display
+    /** A white card on the right side. On a low screen there is no room for its title; what is in it speaks for itself. */
+    private static JPanel createToolCard(BorderLayout layout, String title, int height, int heightOnLowScreen) {
+        JPanel card = Theme.card(new JPanel(layout), Theme.isLowScreen() ? null : title);
+        card.setPreferredSize(new Dimension(0, Theme.isLowScreen() ? heightOnLowScreen : height));
+        card.setMinimumSize(new Dimension(0, 80));
+        return card;
+    }
 
+    private static JLabel createFieldName(String text) {
+        return Theme.label(text, Font.BOLD, NAME_SIZE, Theme.INK);
+    }
 
-        // Configure the Details/Actions Panel (rightBottomPanel)
-        rightBottomPanel.setLayout(new BorderLayout());
-        rightBottomPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(5, 5, 5, 5), 
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Chi tiết và Thao tác",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-                )
-        ));
+    private JTextField createTextField() {
+        JTextField field = new JTextField();
+        field.setFont(FIELD_FONT);
+        field.setPreferredSize(FIELD_SIZE);
+        addSelectAllOnFocus(field);
+        return field;
+    }
 
-        // Main input panel with BorderLayout
-        JPanel inputPanel = new JPanel(new BorderLayout(10, 5)); // Reduced vertical gap from 10 to 5
-        inputPanel.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10)); // Reduced top/bottom from 10 to 5
+    private JSpinner createNumberField(SpinnerNumberModel model) {
+        JSpinner spinner = new JSpinner(model);
+        spinner.setFont(FIELD_FONT);
+        spinner.setPreferredSize(FIELD_SIZE);
+        JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+        field.setFont(FIELD_FONT);
+        field.setHorizontalAlignment(SwingConstants.LEFT); // close to its name
+        addSelectAllOnFocus(field);
+        return spinner;
+    }
 
-        // Patient Info Section (Top)
-        JPanel patientInfoInnerPanel = new JPanel(new GridBagLayout());
-        patientInfoInnerPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin bệnh nhân",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 16), new Color(50, 50, 50)
-        ));
+    private static <T> JComboBox<T> createComboBox(T[] items) {
+        JComboBox<T> comboBox = new JComboBox<>(items);
+        comboBox.setFont(FIELD_FONT);
+        comboBox.setPreferredSize(FIELD_SIZE);
+        return comboBox;
+    }
 
-        // Set up a larger, more readable font for labels and fields
-        Font labelFont = new Font("Arial", Font.BOLD, 18); // Increased from 14 to 18
-        Font fieldFont = new Font("Arial", Font.BOLD, 16); // Increased from 14 to 16
+    private JDatePickerImpl createDatePicker() {
+        Properties texts = new Properties();
+        texts.put("text.month", "Tháng");
+        texts.put("text.year", "Năm");
+        // No "text.today", since these dates shouldn't default to today
+        JDatePickerImpl picker = DateFields.style(new JDatePickerImpl(new JDatePanelImpl(new UtilDateModel(), texts), new DateLabelFormatter()));
+        picker.setPreferredSize(FIELD_SIZE);
+        picker.getJFormattedTextField().setFont(FIELD_FONT);
+        picker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
+        setupDateFieldForDirectInput(picker);
+        return picker;
+    }
 
-        GridBagConstraints gbcPatient = new GridBagConstraints();
-        gbcPatient.insets = new Insets(5, 8, 5, 8); // Reduced vertical insets from 8 to 5
-        gbcPatient.fill = GridBagConstraints.HORIZONTAL;
-        gbcPatient.anchor = GridBagConstraints.WEST;
+    /** Puts a field with its name in front of it into the form. The fields of a column share the width that is left. */
+    private static void addField(JPanel form, int row, int column, int width, String name, JComponent field) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = column;
+        cell.gridy = row;
+        cell.anchor = GridBagConstraints.EAST;
+        cell.insets = new Insets(ROW_SPACE, column == 0 ? 0 : 20, ROW_SPACE, 12);
+        form.add(createFieldName(name), cell);
 
-        // Row 0: CCCD/DDCN
-        gbcPatient.gridx = 0; gbcPatient.gridy = 0; gbcPatient.weightx = 0.1;
-        JLabel cccdLabel = new JLabel("CCCD/DDCN", SwingConstants.RIGHT);
-        cccdLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(cccdLabel, gbcPatient);
+        cell.gridx = column + 1;
+        cell.gridwidth = width;
+        cell.weightx = width == 1 ? 1 : 0;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(ROW_SPACE, 0, ROW_SPACE, 0);
+        form.add(field, cell);
+    }
 
-        gbcPatient.gridx = 1; gbcPatient.weightx = 0.4; gbcPatient.gridwidth = 2; // <-- MODIFIED from 3 to 2
-        customerCccdDdcnField = new JTextField(15);
-        customerCccdDdcnField.setFont(fieldFont);
-        addSelectAllOnFocus(customerCccdDdcnField);
-        patientInfoInnerPanel.add(customerCccdDdcnField, gbcPatient);
-        gbcPatient.gridwidth = 1; // Reset gridwidth
+    /** Adds one more part at the end of a row. A field gets this share of the width that is left. */
+    private static void addToRow(JPanel row, JComponent part, double share) {
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.weightx = share;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(0, row.getComponentCount() == 0 ? 0 : 10, 0, 0);
+        row.add(part, cell);
+    }
 
-        // --- START: ADD THE NEW DRIVE BUTTON HERE ---
-        gbcPatient.gridx = 3; gbcPatient.weightx = 0.2; // Add to the right
-        driveButton = new JButton("Drive Bệnh nhân");
-        driveButton.setFont(new Font("Arial", Font.BOLD, 14));
-        driveButton.setBackground(new Color(26, 115, 232)); // Google Blue color
-        driveButton.setForeground(Color.WHITE);
-        driveButton.setFocusPainted(false);
-        driveButton.setBorder(BorderFactory.createEmptyBorder(8, 15, 8, 15));
+    /** The two halves of the visit. Whose visit it is can be seen on both. */
+    private JPanel buildVisitTabs(MainFrame mainFrame) {
+        JPanel patientPanel = new JPanel(new BorderLayout(0, SPACE));
+        patientPanel.add(buildPatientForm(), BorderLayout.NORTH);
+        patientPanel.add(buildHistoryPanel(), BorderLayout.CENTER);
 
-        // Load and set the icon
-        try {
-            driveButton.setIcon(Assets.icon("google-drive.png", 20));
-        } catch (Exception e) {
-            log.error("Failed to load Google Drive icon", e);
+        JTabbedPane tabbedPane = new JTabbedPane();
+        tabbedPane.addTab("Thông tin bệnh nhân", Icons.of("user", 22, Theme.ACCENT), createTabContent(patientPanel));
+        tabbedPane.addTab("Thông tin khám bệnh", Icons.of("health-check", 22, Theme.ACCENT), createTabContent(buildCheckupPanel(mainFrame)));
+        tabbedPane.putClientProperty("JTabbedPane.trailingComponent", createPatientLabel());
+
+        JPanel card = Theme.card(new JPanel(new BorderLayout()), null);
+        card.add(tabbedPane, BorderLayout.CENTER);
+        return card;
+    }
+
+    private static JScrollPane createTabContent(JPanel content) {
+        content.setBorder(BorderFactory.createEmptyBorder(SPACE, 4, 0, 4));
+        JScrollPane scrollPane = new JScrollPane(content);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
+        return scrollPane;
+    }
+
+    /** Number, name and year of birth as they are on the form, for the half that does not have these fields. */
+    private JLabel createPatientLabel() {
+        JLabel label = Theme.label("", Font.BOLD, NAME_SIZE, Theme.INK);
+        label.setHorizontalAlignment(SwingConstants.RIGHT);
+        label.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 6));
+        label.setPreferredSize(new Dimension(60, 0)); // it gets what the tabs leave
+        JTextField birthday = dobPicker.getJFormattedTextField();
+        DocumentListener update = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                String date = birthday.getText();
+                label.setText(Stream.of(queueNumberField.getText().isEmpty() ? "" : "STT " + queueNumberField.getText(),
+                                (customerLastNameField.getText() + " " + customerFirstNameField.getText()).trim(),
+                                date.length() == 10 ? date.substring(6) : "")
+                        .filter(part -> !part.isEmpty()).collect(Collectors.joining("  ·  ")));
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                insertUpdate(e);
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+            }
+        };
+        for (JTextField field : new JTextField[] {queueNumberField, customerLastNameField, customerFirstNameField, birthday}) {
+            field.getDocument().addDocumentListener(update);
         }
+        return label;
+    }
 
-        // Add action listener to open the URL
+    /** Builds the form with the patient's data and the control of the rooms. */
+    private JPanel buildPatientForm() {
+        JPanel form = Theme.transparent(new GridBagLayout());
+
+        customerCccdDdcnField = createTextField();
+        addField(form, 0, 0, 2, "CCCD/DDCN", customerCccdDdcnField);
+
+        driveButton = Theme.icon(Theme.button("Drive Bệnh nhân", Theme.ACCENT), "google-drive", 20);
+        driveButton.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
+        driveButton.setPreferredSize(FIELD_SIZE);
         driveButton.addActionListener(e -> {
             Patient currentPatient = getCurrentSelectedPatient();
             if (currentPatient != null && currentPatient.getDriveUrl() != null && !currentPatient.getDriveUrl().isEmpty()) {
@@ -604,250 +642,78 @@ public class CheckUpPage extends JPanel {
                 JOptionPane.showMessageDialog(this, "Bệnh nhân này không có liên kết Google Drive.", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
             }
         });
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = 3;
+        cell.gridy = 0;
+        cell.weightx = 1;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.insets = new Insets(ROW_SPACE, 12, ROW_SPACE, 0);
+        form.add(driveButton, cell);
 
-        patientInfoInnerPanel.add(driveButton, gbcPatient);
-        // --- END: NEW DRIVE BUTTON CODE ---
+        customerLastNameField = createTextField();
+        customerFirstNameField = createTextField();
+        addField(form, 1, 0, 1, "Họ", customerLastNameField);
+        addField(form, 1, 2, 1, "Tên", customerFirstNameField);
 
-        // Row 1: Name
-        gbcPatient.gridx = 0; gbcPatient.gridy = 1; gbcPatient.weightx = 0.1;
-        JLabel hoLabel = new JLabel("Họ", SwingConstants.RIGHT);
-        hoLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(hoLabel, gbcPatient);
-
-        gbcPatient.gridx = 1; gbcPatient.weightx = 0.4;
-        customerLastNameField = new JTextField(20);
-        customerLastNameField.setFont(fieldFont);
-        addSelectAllOnFocus(customerLastNameField);
-        patientInfoInnerPanel.add(customerLastNameField, gbcPatient);
-
-        gbcPatient.gridx = 2; gbcPatient.weightx = 0.1;
-        JLabel tenLabel = new JLabel("Tên", SwingConstants.RIGHT);
-        tenLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(tenLabel, gbcPatient);
-
-        gbcPatient.gridx = 3; gbcPatient.weightx = 0.4;
-        customerFirstNameField = new JTextField(15);
-        customerFirstNameField.setFont(fieldFont);
-        addSelectAllOnFocus(customerFirstNameField);
-        patientInfoInnerPanel.add(customerFirstNameField, gbcPatient);
-
-        // Row 2: ID and Phone
-        gbcPatient.gridx = 0; gbcPatient.gridy = 2; gbcPatient.weightx = 0.1;
-        JLabel idLabel = new JLabel("Mã Khám", SwingConstants.RIGHT);
-        idLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(idLabel, gbcPatient);
-
-        gbcPatient.gridx = 1; gbcPatient.weightx = 0.4;
         checkupIdField = new JTextField(8);
-        checkupIdField.setFont(fieldFont);
+        checkupIdField.setFont(FIELD_FONT);
         checkupIdField.setEditable(false);
         queueNumberField = new JTextField(4); // to compare with the number called into the room
-        queueNumberField.setFont(fieldFont);
+        queueNumberField.setFont(FIELD_FONT);
         queueNumberField.setEditable(false);
         queueNumberField.setHorizontalAlignment(SwingConstants.CENTER);
-        JLabel queueNumberLabel = new JLabel("STT");
-        queueNumberLabel.setFont(labelFont);
-        JPanel queueNumberPanel = new JPanel(new BorderLayout(8, 0));
-        queueNumberPanel.setOpaque(false);
-        queueNumberPanel.add(queueNumberLabel, BorderLayout.WEST);
+        JPanel queueNumberPanel = Theme.transparent(new BorderLayout(8, 0));
+        queueNumberPanel.add(createFieldName("STT"), BorderLayout.WEST);
         queueNumberPanel.add(queueNumberField, BorderLayout.CENTER);
-        JPanel visitPanel = new JPanel(new BorderLayout(12, 0));
-        visitPanel.setOpaque(false);
+        JPanel visitPanel = Theme.transparent(new BorderLayout(12, 0));
+        visitPanel.setPreferredSize(FIELD_SIZE);
         visitPanel.add(checkupIdField, BorderLayout.CENTER);
         visitPanel.add(queueNumberPanel, BorderLayout.EAST);
-        patientInfoInnerPanel.add(visitPanel, gbcPatient);
+        customerIdField = new JTextField(); // not shown
+        customerPhoneField = createTextField();
+        addField(form, 2, 0, 1, "Mã Khám", visitPanel);
+        addField(form, 2, 2, 1, "SĐT", customerPhoneField);
 
-        customerIdField = new JTextField(15);
-        customerIdField.setFont(fieldFont);
-        customerIdField.setEditable(false);
-        
+        genderComboBox = createComboBox(new String[] {"Nam", "Nữ"});
+        dobPicker = createDatePicker();
+        addField(form, 3, 0, 1, "Giới tính", genderComboBox);
+        addField(form, 3, 2, 1, "Ngày sinh", dobPicker);
 
-        // Initialize checkupIdField
-        
+        customerWeightSpinner = createNumberField(new SpinnerNumberModel(60, 0, 300, 0.5));
+        customerHeightSpinner = createNumberField(new SpinnerNumberModel(170, 0, 230, 0.5));
+        customerHeightSpinner.setEnabled(false); // temporarily
+        addField(form, 4, 0, 1, "Cân nặng (kg)", customerWeightSpinner);
+        addField(form, 4, 2, 1, "Chiều cao (cm)", customerHeightSpinner);
 
-        gbcPatient.gridx = 2; gbcPatient.weightx = 0.1;
-        JLabel phoneLabel = new JLabel("SĐT", SwingConstants.RIGHT);
-        phoneLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(phoneLabel, gbcPatient);
-
-        gbcPatient.gridx = 3; gbcPatient.weightx = 0.4;
-        customerPhoneField = new JTextField(15);
-        customerPhoneField.setFont(fieldFont);
-        addSelectAllOnFocus(customerPhoneField);
-        patientInfoInnerPanel.add(customerPhoneField, gbcPatient);
-
-        // Row 3: Gender and DOB
-        gbcPatient.gridx = 0; gbcPatient.gridy = 3;
-        JLabel genderLabel = new JLabel("Giới tính", SwingConstants.RIGHT);
-        genderLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(genderLabel, gbcPatient);
-
-        gbcPatient.gridx = 1;
-        String[] genderOptions = {"Nam", "Nữ"};
-        genderComboBox = new JComboBox<>(genderOptions);
-        genderComboBox.setFont(fieldFont);
-        patientInfoInnerPanel.add(genderComboBox, gbcPatient);
-
-        gbcPatient.gridx = 2;
-        JLabel dobLabel = new JLabel("Ngày sinh", SwingConstants.RIGHT);
-        dobLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(dobLabel, gbcPatient);
-
-        gbcPatient.gridx = 3;
-        UtilDateModel dobModel = new UtilDateModel();
-        Properties dobProperties = new Properties();
-        dobProperties.put("text.month", "Tháng");
-        dobProperties.put("text.year", "Năm");
-        // Remove "text.today" since these dates shouldn't default to today
-        JDatePanelImpl dobPanel = new JDatePanelImpl(dobModel, dobProperties);
-        dobPicker = new JDatePickerImpl(dobPanel, new DateLabelFormatter());
-        dobPicker.getJFormattedTextField().setFont(fieldFont);
-        dobPicker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
-        setupDateFieldForDirectInput(dobPicker);
-        patientInfoInnerPanel.add(dobPicker, gbcPatient);
-
-        // Row 4: Weight and Height
-        gbcPatient.gridx = 0; gbcPatient.gridy = 4;
-        JLabel weightLabel = new JLabel("Cân nặng (kg)", SwingConstants.RIGHT);
-        weightLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(weightLabel, gbcPatient);
-
-        gbcPatient.gridx = 1;
-        SpinnerModel weightModel = new SpinnerNumberModel(60, 0, 300, 0.5);
-        customerWeightSpinner = new JSpinner(weightModel);
-        customerWeightSpinner.setFont(fieldFont);
-        JComponent weightEditor = customerWeightSpinner.getEditor();
-        if (weightEditor instanceof JSpinner.DefaultEditor) {
-            JFormattedTextField tf = ((JSpinner.DefaultEditor) weightEditor).getTextField();
-            tf.setFont(fieldFont);
-            addSelectAllOnFocus(tf);
-        }
-        patientInfoInnerPanel.add(customerWeightSpinner, gbcPatient);
-        // customerWeightSpinner.setEnabled(false);
-
-
-        gbcPatient.gridx = 2;
-        JLabel heightLabel = new JLabel("Chiều cao (cm)", SwingConstants.RIGHT);
-        heightLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(heightLabel, gbcPatient);
-
-        gbcPatient.gridx = 3;
-        SpinnerModel heightModel = new SpinnerNumberModel(170, 0, 230, 0.5);
-        customerHeightSpinner = new JSpinner(heightModel);
-        customerHeightSpinner.setFont(fieldFont);
-        JComponent heightEditor = customerHeightSpinner.getEditor();
-        if (heightEditor instanceof JSpinner.DefaultEditor) {
-            JFormattedTextField tf = ((JSpinner.DefaultEditor) heightEditor).getTextField();
-            tf.setFont(fieldFont);
-            addSelectAllOnFocus(tf);
-        }
-        patientInfoInnerPanel.add(customerHeightSpinner, gbcPatient);
-        // temporarily disable height spinner
-        customerHeightSpinner.setEnabled(false);
-
-        // Row 5: Heart Rate and Blood Pressure
-        gbcPatient.gridy++;
-        gbcPatient.gridx = 0;
-        JLabel heartRateLabel = new JLabel("Nhịp tim (l/p)", SwingConstants.RIGHT);
-        heartRateLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(heartRateLabel, gbcPatient);
-
-        gbcPatient.gridx = 1;
-        SpinnerModel heartRateModel = new SpinnerNumberModel(80, 0, 250, 1);
-        patientHeartRateSpinner = new JSpinner(heartRateModel);
-        patientHeartRateSpinner.setFont(fieldFont);
-        JComponent heartRateEditor = patientHeartRateSpinner.getEditor();
-        if (heartRateEditor instanceof JSpinner.DefaultEditor) {
-            JFormattedTextField tf = ((JSpinner.DefaultEditor) heartRateEditor).getTextField();
-            tf.setFont(fieldFont);
-            addSelectAllOnFocus(tf);
-        }
-        patientInfoInnerPanel.add(patientHeartRateSpinner, gbcPatient);
-
-        gbcPatient.gridx = 2;
-        JLabel bloodPressureLabel = new JLabel("Huyết áp (mmHg)", SwingConstants.RIGHT);
-        bloodPressureLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(bloodPressureLabel, gbcPatient);
-
-        gbcPatient.gridx = 3;
-        JPanel bloodPressurePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        bloodPressurePanel.setOpaque(false);
-
-        SpinnerModel systolicModel = new SpinnerNumberModel(120, 0, 300, 1);
-        bloodPressureSystolicSpinner = new JSpinner(systolicModel);
-        bloodPressureSystolicSpinner.setFont(fieldFont);
-        JComponent systolicEditor = bloodPressureSystolicSpinner.getEditor();
-        if (systolicEditor instanceof JSpinner.DefaultEditor) {
-            JFormattedTextField tf = ((JSpinner.DefaultEditor) systolicEditor).getTextField();
-            tf.setFont(fieldFont);
-            addSelectAllOnFocus(tf);
-        }
-
-        SpinnerModel diastolicModel = new SpinnerNumberModel(80, 0, 200, 1);
-        bloodPressureDiastolicSpinner = new JSpinner(diastolicModel);
-        bloodPressureDiastolicSpinner.setFont(fieldFont);
-        JComponent diastolicEditor = bloodPressureDiastolicSpinner.getEditor();
-        if (diastolicEditor instanceof JSpinner.DefaultEditor) {
-            JFormattedTextField tf = ((JSpinner.DefaultEditor) diastolicEditor).getTextField();
-            tf.setFont(fieldFont);
-            addSelectAllOnFocus(tf);
-        }
-
-        JLabel slashLabel = new JLabel(" / ");
-        slashLabel.setFont(fieldFont);
-
+        patientHeartRateSpinner = createNumberField(new SpinnerNumberModel(80, 0, 250, 1));
+        bloodPressureSystolicSpinner = createNumberField(new SpinnerNumberModel(120, 0, 300, 1));
+        bloodPressureDiastolicSpinner = createNumberField(new SpinnerNumberModel(80, 0, 200, 1));
+        JPanel bloodPressurePanel = Theme.transparent(null);
+        bloodPressurePanel.setLayout(new BoxLayout(bloodPressurePanel, BoxLayout.X_AXIS));
+        bloodPressurePanel.setPreferredSize(FIELD_SIZE);
         bloodPressurePanel.add(bloodPressureSystolicSpinner);
-        bloodPressurePanel.add(slashLabel);
+        bloodPressurePanel.add(createFieldName("  /  "));
         bloodPressurePanel.add(bloodPressureDiastolicSpinner);
-        patientInfoInnerPanel.add(bloodPressurePanel, gbcPatient);
+        addField(form, 5, 0, 1, "Nhịp tim (l/p)", patientHeartRateSpinner);
+        addField(form, 5, 2, 1, "Huyết áp (mmHg)", bloodPressurePanel);
 
-        // Row 6: Address (full width)
-        gbcPatient.gridx = 0; gbcPatient.gridy = 6;
-        JLabel addressLabel = new JLabel("Địa chỉ", SwingConstants.RIGHT);
-        addressLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(addressLabel, gbcPatient);
+        customerAddressField = createTextField();
+        addField(form, 6, 0, 3, "Địa chỉ", customerAddressField);
 
-        gbcPatient.gridx = 1; gbcPatient.gridwidth = 3;
-        customerAddressField = new JTextField(40);
-        customerAddressField.setFont(fieldFont);
-        addSelectAllOnFocus(customerAddressField);
-        patientInfoInnerPanel.add(customerAddressField, gbcPatient);
-
-        // Row 7: Location dropdowns
-        gbcPatient.gridx = 0; gbcPatient.gridy = 7;
-        gbcPatient.gridwidth = 1; // Reset gridwidth
-        JLabel provinceLabel = new JLabel("Tỉnh/Thành phố", SwingConstants.RIGHT);
-        provinceLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(provinceLabel, gbcPatient);
-
-        gbcPatient.gridwidth = 1; // Reset gridwidth
-        gbcPatient.gridx = 1; gbcPatient.gridy = 7;
-        provinceComboBox = new JComboBox<>(LocalStorage.provinces);
-        provinceComboBox.setFont(fieldFont);
-        patientInfoInnerPanel.add(provinceComboBox, gbcPatient);
-        
-        // Add Xã/Phường label before wardComboBox
-        gbcPatient.gridx = 2; gbcPatient.gridy = 7;
-        JLabel wardLabel = new JLabel("Xã/Phường", SwingConstants.RIGHT);
-        wardLabel.setFont(labelFont);
-        patientInfoInnerPanel.add(wardLabel, gbcPatient);
-
-        gbcPatient.gridx = 3;
-        wardModel = new DefaultComboBoxModel<>(new String[]{"Xã/Phường"});
-        wardComboBox = new JComboBox<>(wardModel);
-        wardComboBox.setFont(fieldFont);
+        provinceComboBox = createComboBox(LocalStorage.provinces);
+        wardComboBox = createComboBox(new String[]{"Xã/Phường"});
+        wardModel = (DefaultComboBoxModel<String>) wardComboBox.getModel();
         wardComboBox.setEnabled(false);
-        patientInfoInnerPanel.add(wardComboBox, gbcPatient);
+        addField(form, 7, 0, 1, "Tỉnh/Thành phố", provinceComboBox);
+        addField(form, 7, 2, 1, "Xã/Phường", wardComboBox);
 
-        // Add Room Selection Panel
-        JPanel roomControlPanel = buildRoomControlPanel(labelFont, fieldFont);
+        cell.gridx = 0;
+        cell.gridy = 8;
+        cell.gridwidth = 4;
+        cell.weightx = 0;
+        cell.insets = new Insets(ROW_SPACE + 4, 0, 0, 0);
+        form.add(buildRoomControlPanel(), cell);
 
-        // --- Add the completed panel to your main layout ---
-        // This part remains the same
-        gbcPatient.gridx = 0; gbcPatient.gridy = 8; gbcPatient.gridwidth = 4; // Adjust gridwidth if needed
-        patientInfoInnerPanel.add(roomControlPanel, gbcPatient);
-
-        // Add back the event listeners
         provinceComboBox.addActionListener(e -> {
             String selectedProvince = (String) provinceComboBox.getSelectedItem();
             if (selectedProvince != null && !selectedProvince.equals("Tỉnh/Thành phố")) {
@@ -864,491 +730,230 @@ public class CheckUpPage extends JPanel {
                 wardModel.addElement("Xã/Phường");
             }
         });
+        return form;
+    }
 
+    /** Builds the half with the examination: who and what kind, the template, the notes and the conclusion. */
+    private JPanel buildCheckupPanel(MainFrame mainFrame) {
+        datePicker = createDatePicker();
+        statusComboBox = createComboBox(new String[]{"ĐANG KHÁM", "CHỜ KHÁM", "ĐÃ KHÁM"});
+        checkupTypeComboBox = createComboBox(new String[]{"PHỤ KHOA", "THAI", "KHÁC"});
+        JPanel dateRow = Theme.transparent(new GridBagLayout());
+        addToRow(dateRow, datePicker, 1);
+        addToRow(dateRow, createFieldName("Trạng thái"), 0);
+        addToRow(dateRow, statusComboBox, 1);
+        addToRow(dateRow, createFieldName("Loại khám"), 0);
+        addToRow(dateRow, checkupTypeComboBox, 1);
 
+        doctorComboBox = createComboBox(LocalStorage.doctorsName.toArray(new DoctorItem[0]));
+        ultrasoundDoctorComboBox = createComboBox(LocalStorage.doctorsName.toArray(new DoctorItem[0]));
+        JPanel doctorRow = Theme.transparent(new GridBagLayout());
+        addToRow(doctorRow, doctorComboBox, 1);
+        addToRow(doctorRow, createFieldName("Bác sĩ siêu âm"), 0);
+        addToRow(doctorRow, ultrasoundDoctorComboBox, 1);
 
-        // Checkup Info Section
-        JPanel checkupInfoPanel = new JPanel(new BorderLayout(10, 5)); // Reduced vertical gap from 10 to 5
-        checkupInfoPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Thông tin khám bệnh",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 14), new Color(50, 50, 50)
-        ));
-
-        // Top Row Panel (Doctor, Status, Type)
-        JPanel topRowPanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbcTop = new GridBagConstraints();
-        gbcTop.insets = new Insets(1, 5, 1, 5); // Reduced vertical insets for density
-        gbcTop.fill = GridBagConstraints.HORIZONTAL;
-
-        // Initialize datePicker
-        UtilDateModel dateModel = new UtilDateModel();
-        Properties p = new Properties();
-        p.put("text.month", "Tháng");
-        p.put("text.year", "Năm");
-        // Remove "text.today" since these dates shouldn't default to today
-        JDatePanelImpl datePanel = new JDatePanelImpl(dateModel, p);
-        datePicker = new JDatePickerImpl(datePanel, new DateLabelFormatter());
-        datePicker.setPreferredSize(new Dimension(120, 30));
-        datePicker.getJFormattedTextField().setFont(fieldFont);
-        datePicker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
-        setupDateFieldForDirectInput(datePicker);
-
-        gbcTop.gridx = 0; gbcTop.gridy = 0;
-        JLabel dateLabel = new JLabel("Đơn Ngày:");
-        dateLabel.setFont(labelFont);
-        topRowPanel.add(dateLabel, gbcTop);
-
-        gbcTop.gridx = 1; gbcTop.weightx = 0.3;
-        topRowPanel.add(datePicker, gbcTop);
-
-        gbcTop.gridx = 2; gbcTop.weightx = 0;
-        JLabel statusLabel = new JLabel("Trạng thái");
-        statusLabel.setFont(labelFont);
-        topRowPanel.add(statusLabel, gbcTop);
-
-        gbcTop.gridx = 3; gbcTop.weightx = 0.3;
-        statusComboBox = new JComboBox<>(new String[]{"ĐANG KHÁM", "CHỜ KHÁM", "ĐÃ KHÁM"});
-        statusComboBox.setFont(fieldFont);
-        topRowPanel.add(statusComboBox, gbcTop);
-
-        gbcTop.gridx = 4; gbcTop.weightx = 0;
-        JLabel typeLabel = new JLabel("Loại khám");
-        typeLabel.setFont(labelFont);
-        topRowPanel.add(typeLabel, gbcTop);
-
-        gbcTop.gridx = 5; gbcTop.weightx = 0.3;
-        checkupTypeComboBox = new JComboBox<>(new String[]{"PHỤ KHOA", "THAI", "KHÁC"});
-        checkupTypeComboBox.setFont(fieldFont);
-        topRowPanel.add(checkupTypeComboBox, gbcTop);
-
-        // Doctor Selection Row
-        JPanel doctorPanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbcDoctor = new GridBagConstraints();
-        gbcDoctor.insets = new Insets(1, 5, 1, 5); // Reduced vertical insets for density
-        gbcDoctor.fill = GridBagConstraints.HORIZONTAL;
-
-        gbcDoctor.gridx = 0; gbcDoctor.gridy = 0;
-        JLabel doctorLabel = new JLabel("Bác sĩ chỉ định");
-        doctorLabel.setFont(labelFont);
-        doctorPanel.add(doctorLabel, gbcDoctor);
-
-        gbcDoctor.gridx = 1; gbcDoctor.weightx = 0.4;
-        doctorComboBox = new JComboBox<>(LocalStorage.doctorsName.toArray(new DoctorItem[0]));
-        doctorComboBox.setFont(fieldFont);
-        doctorPanel.add(doctorComboBox, gbcDoctor);
-
-        gbcDoctor.gridx = 2; gbcDoctor.weightx = 0;
-        JLabel ultrasoundDoctorLabel = new JLabel("Bác sĩ siêu âm");
-        ultrasoundDoctorLabel.setFont(labelFont);
-        doctorPanel.add(ultrasoundDoctorLabel, gbcDoctor);
-
-        gbcDoctor.gridx = 3; gbcDoctor.weightx = 0.4;
-        ultrasoundDoctorComboBox = new JComboBox<>(LocalStorage.doctorsName.toArray(new DoctorItem[0]));
-        ultrasoundDoctorComboBox.setFont(fieldFont);
-        doctorPanel.add(ultrasoundDoctorComboBox, gbcDoctor);
-
-        // Template Selection Row
-        JPanel templatePanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbcTemplate = new GridBagConstraints();
-        gbcTemplate.insets = new Insets(3, 5, 3, 5); // Reduced vertical insets from 5 to 3
-        gbcTemplate.fill = GridBagConstraints.HORIZONTAL;
-
-        gbcTemplate.gridx = 0; gbcTemplate.gridy = 0;
-        JLabel templateLabel = new JLabel("Chọn mẫu:");
-        templateLabel.setFont(labelFont);
-        templatePanel.add(templateLabel, gbcTemplate);
-
-        gbcTemplate.gridx = 1; gbcTemplate.weightx = 1.0;
-        templateComboBox = new JComboBox<>(new String[]{
+        templateComboBox = createComboBox(new String[]{
             "Không sử dụng mẫu",
             "Mẫu khám tổng quát",
             "Mẫu khám thai",
             "Mẫu khám nhi",
             "Mẫu khám tim mạch"
         });
-        templateComboBox.setFont(fieldFont);
         templateComboBox.addActionListener(e -> handleTemplateSelection());
-        templatePanel.add(templateComboBox, gbcTemplate);
-
-        // Add template info labels between template selection and orientation
-        gbcTemplate.gridx = 2; gbcTemplate.weightx = 0.0;
-        JLabel imageCountInfoLabel = new JLabel("SL ảnh:");
-        imageCountInfoLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        imageCountInfoLabel.setForeground(new Color(100, 100, 100));
-        templatePanel.add(imageCountInfoLabel, gbcTemplate);
-
-        gbcTemplate.gridx = 3;
-        imageCountValueLabel = new JLabel("-");
-        imageCountValueLabel.setFont(new Font("Arial", Font.BOLD, 12));
-        imageCountValueLabel.setForeground(new Color(63, 81, 181));
-        templatePanel.add(imageCountValueLabel, gbcTemplate);
-
-        gbcTemplate.gridx = 4;
-        JLabel genderInfoLabel = new JLabel("Giới:");
-        genderInfoLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        genderInfoLabel.setForeground(new Color(100, 100, 100));
-        templatePanel.add(genderInfoLabel, gbcTemplate);
-
-        gbcTemplate.gridx = 5;
-        genderValueLabel = new JLabel("-");
-        genderValueLabel.setFont(new Font("Arial", Font.BOLD, 12));
-        genderValueLabel.setForeground(new Color(63, 81, 181));
-        templatePanel.add(genderValueLabel, gbcTemplate);
-
-        
-        // Add "Thêm mẫu" button next to template combobox
-        // Add orientation dropdown
-        gbcTemplate.gridx = 6; gbcTemplate.weightx = 0.0;
-        JLabel orientationLabel = new JLabel("Hướng in:");
-        orientationLabel.setFont(labelFont);
-        templatePanel.add(orientationLabel, gbcTemplate);
-
-        gbcTemplate.gridx = 7;
-        orientationComboBox = new JComboBox<>(new String[]{"Ngang", "Dọc"});
-        orientationComboBox.setFont(fieldFont);
-        orientationComboBox.setPreferredSize(new Dimension(80, 25));
+        imageCountValueLabel = Theme.label("-", Font.BOLD, 15, Theme.INK);
+        genderValueLabel = Theme.label("-", Font.BOLD, 15, Theme.INK);
+        orientationComboBox = createComboBox(new String[]{"Ngang", "Dọc"});
+        orientationComboBox.setPreferredSize(Theme.fieldSize(118));
         orientationComboBox.addActionListener(e -> {
             printType = (String) orientationComboBox.getSelectedItem();
         });
-        templatePanel.add(orientationComboBox, gbcTemplate);
-
-        // Add template button
-        gbcTemplate.gridx = 8; gbcTemplate.weightx = 0.0;
-        JButton addTemplateButton = new JButton("Thêm mẫu");
-        addTemplateButton.setFont(fieldFont);
-        addTemplateButton.setBackground(new Color(63, 81, 181));
-        addTemplateButton.setForeground(Color.WHITE);
-        addTemplateButton.setFocusPainted(false);
-        addTemplateButton.setPreferredSize(new Dimension(100, 25));
-        addTemplateButton.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(45, 63, 163)),
-            BorderFactory.createEmptyBorder(3, 8, 3, 8)
-        ));
+        JButton addTemplateButton = Theme.icon(Theme.button("Thêm mẫu", Theme.INDIGO), "plus", 18);
+        addTemplateButton.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 14));
+        addTemplateButton.setPreferredSize(Theme.fieldSize(addTemplateButton.getPreferredSize().width));
         addTemplateButton.addActionListener(e -> {
             log.info("Opening template dialog");
             TemplateDialog templateDialog = new TemplateDialog(mainFrame);
             templateDialog.setVisible(true);
         });
-        templatePanel.add(addTemplateButton, gbcTemplate);
+        JPanel templateRow = Theme.transparent(new GridBagLayout());
+        addToRow(templateRow, templateComboBox, 1);
+        addToRow(templateRow, Theme.label("SL ảnh:", Font.PLAIN, 15, Theme.MUTED), 0);
+        addToRow(templateRow, imageCountValueLabel, 0);
+        addToRow(templateRow, Theme.label("Giới:", Font.PLAIN, 15, Theme.MUTED), 0);
+        addToRow(templateRow, genderValueLabel, 0);
+        addToRow(templateRow, createFieldName("Hướng in"), 0);
+        addToRow(templateRow, orientationComboBox, 0);
+        addToRow(templateRow, addTemplateButton, 0);
 
-        // Main Content Panel with split layout
-        JPanel mainContentPanel = new JPanel(new BorderLayout(10, 5)); // Reduced vertical gap from 10 to 5
-        mainContentPanel.setBorder(BorderFactory.createEmptyBorder(5, 5, 3, 5)); // Reduced top from 10 to 5, bottom from 5 to 3
+        JPanel form = Theme.transparent(new GridBagLayout());
+        addField(form, 0, 0, 1, "Đơn ngày", dateRow);
+        addField(form, 1, 0, 1, "Bác sĩ chỉ định", doctorRow);
+        addField(form, 2, 0, 1, "Chọn mẫu", templateRow);
 
-        // Create left panel for Nội dung (larger)
-        JPanel leftPanel = buildNotesEditorPanel();
-
-        // Create right panel for Triệu chứng and Chẩn đoán
-        JPanel rightPanel = buildSymptomsPanel(fieldFont);
-
-        // Create split pane for left and right panels
-        JSplitPane contentSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftPanel, rightPanel);
-        contentSplitPane.setResizeWeight(0.85); // Give maximum weight to the left panel
-        contentSplitPane.setDividerSize(3); // Make divider even smaller
-        contentSplitPane.setBorder(null);
+        JSplitPane contentSplitPane = createSplitPane(JSplitPane.HORIZONTAL_SPLIT, buildNotesEditorPanel(), buildSymptomsPanel(), 0.85);
         contentSplitPane.setOneTouchExpandable(true); // Add one-touch expand/collapse buttons
 
-        // Add to main content panel
-        mainContentPanel.add(templatePanel, BorderLayout.NORTH);
-        mainContentPanel.add(contentSplitPane, BorderLayout.CENTER);
+        JPanel checkupInfoPanel = new JPanel(new BorderLayout(0, SPACE));
+        checkupInfoPanel.add(form, BorderLayout.NORTH);
+        checkupInfoPanel.add(contentSplitPane, BorderLayout.CENTER);
+        return checkupInfoPanel;
+    }
 
-        // Create a container panel to hold the top rows with vertical layout
-        JPanel topContainer = new JPanel();
-        topContainer.setLayout(new BoxLayout(topContainer, BoxLayout.Y_AXIS));
-        topContainer.add(topRowPanel);
-        topContainer.add(doctorPanel);
+    /** Builds the list of the visit's medicines and services with their prices. */
+    private JPanel buildPrescriptionPanel() {
+        rootPrescriptionNode = new DefaultMutableTreeNode("Đơn hiện tại");
+        prescriptionTreeModel = new DefaultTreeModel(rootPrescriptionNode);
+        prescriptionTree = new JTree(prescriptionTreeModel);
+        prescriptionTree.setRootVisible(false);
+        prescriptionTree.setShowsRootHandles(true);
+        prescriptionTree.setRowHeight(26);
+        JScrollPane treeScrollPane = new JScrollPane(prescriptionTree);
+        treeScrollPane.setBorder(BorderFactory.createEmptyBorder());
 
-        // Assemble checkup info panel
-        checkupInfoPanel.add(topContainer, BorderLayout.NORTH);
-        checkupInfoPanel.add(mainContentPanel, BorderLayout.CENTER);
+        totalMedCostLabel = Theme.label("", Font.BOLD, 14, Theme.MUTED);
+        totalSerCostLabel = Theme.label("", Font.BOLD, 14, Theme.MUTED);
+        overallTotalCostLabel = Theme.label("", Font.BOLD, 20, Theme.RED);
+        JPanel totalCostPanel = Theme.transparent(new BorderLayout(12, 0));
+        totalCostPanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.LINE),
+                BorderFactory.createEmptyBorder(4, 2, 0, 2)));
+        totalCostPanel.add(totalMedCostLabel, BorderLayout.WEST);
+        totalCostPanel.add(totalSerCostLabel, BorderLayout.EAST);
+        totalCostPanel.add(overallTotalCostLabel, BorderLayout.SOUTH);
+        updatePrescriptionTree(); // Initialize tree display
 
-                // Create tabbed pane for patient info and checkup info
-        JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.setFont(new Font("Arial", Font.BOLD, 14));
-        tabbedPane.setBackground(Color.WHITE);
-        tabbedPane.setForeground(new Color(63, 81, 181));
-        
-        // Add tabs with icons
-        ImageIcon patientIcon = Assets.icon("user.png");
-        ImageIcon checkupIcon = Assets.icon("health-check.png");
-        
-        // Scale icons if needed
-        if (patientIcon.getIconWidth() > 20) {
-            Image scaledImage = patientIcon.getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH);
-            patientIcon = new ImageIcon(scaledImage);
-        }
-        if (checkupIcon.getIconWidth() > 20) {
-            Image scaledImage = checkupIcon.getImage().getScaledInstance(20, 20, Image.SCALE_SMOOTH);
-            checkupIcon = new ImageIcon(scaledImage);
-        }
+        JPanel card = createToolCard(new BorderLayout(0, 4), "Đơn thuốc và Dịch vụ (tham khảo)", 216, 136);
+        card.add(treeScrollPane, BorderLayout.CENTER);
+        card.add(totalCostPanel, BorderLayout.SOUTH);
+        return card;
+    }
 
-        // Create a container for patient info and history
-        JPanel patientInfoContainer = new JPanel(new BorderLayout(0, 10));
-        patientInfoContainer.add(patientInfoInnerPanel, BorderLayout.CENTER);
-
-        // Add history panel to the bottom of patient info
-        JPanel historyPanel = buildHistoryPanel();
-        patientInfoContainer.add(historyPanel, BorderLayout.SOUTH);
-
-        // Create scroll panes for each panel
-        JScrollPane patientScrollPane = new JScrollPane(patientInfoContainer);
-        patientScrollPane.setBorder(BorderFactory.createEmptyBorder());
-        patientScrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        
-        JScrollPane checkupScrollPane = new JScrollPane(checkupInfoPanel);
-        checkupScrollPane.setBorder(BorderFactory.createEmptyBorder());
-        checkupScrollPane.getVerticalScrollBar().setUnitIncrement(16);
-
-        // Add tabs with icons
-        tabbedPane.addTab("Thông tin bệnh nhân", patientIcon, patientScrollPane);
-        tabbedPane.addTab("Thông tin khám bệnh", checkupIcon, checkupScrollPane);
-
-        // Style the tabs
-        for (int i = 0; i < tabbedPane.getTabCount(); i++) {
-            tabbedPane.setBackgroundAt(i, new Color(245, 245, 245));
-        }
-
-        // Add some padding around the tabbed pane
-        JPanel tabbedPaneContainer = new JPanel(new BorderLayout());
-        tabbedPaneContainer.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-        tabbedPaneContainer.add(tabbedPane, BorderLayout.CENTER);
-
-        // New panel to hold controls at the top of the details panel
-        JPanel topActionPanel = new JPanel(new BorderLayout(20, 0)); // Horizontal gap
-        topActionPanel.add(controlPanel, BorderLayout.WEST);
-        topActionPanel.add(callingStatusLabel, BorderLayout.CENTER);
-        
-        rightBottomPanel.add(topActionPanel, BorderLayout.NORTH);
-        rightBottomPanel.add(tabbedPaneContainer, BorderLayout.CENTER);
-        
-        // --- Assemble New Layout ---
-        UIManager.getDefaults().put("SplitPane.border", BorderFactory.createEmptyBorder());
-
-        // Main Split Pane (Horizontal): Details on left, Right Panel on right
-        JSplitPane mainSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, rightBottomPanel, rightContainer);
-        mainSplitPane.setResizeWeight(0.7); // Left side gets 70% of space
-        mainSplitPane.setDividerSize(5); // Reduced from 8 to 5
-        mainSplitPane.setContinuousLayout(true);
-        mainSplitPane.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-
-        // Configure webcam container
-        webcamControlContainer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(5, 10, 3, 5), // Reduced top from 10 to 5, bottom from 5 to 3
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Webcam",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-                )
-        ));
-        webcamControlContainer.setPreferredSize(new Dimension(0, 280)); // Reduced height from 300 to 280
-
-        // New Right Split Pane (Vertical): Webcam on top, Gallery in middle, Prescription on bottom
-        JSplitPane topRightSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, webcamControlContainer, rightTopPanel);
-        topRightSplitPane.setResizeWeight(0.4); // Webcam gets 40% of space
-        topRightSplitPane.setDividerSize(3); // Reduced from 5 to 3
-        
-        JSplitPane newRightSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, topRightSplitPane, prescriptionDisplayPanel);
-        newRightSplitPane.setResizeWeight(0.7); // Top part gets 70% of space
-        newRightSplitPane.setDividerSize(3); // Reduced from 5 to 3
-
-        // Create a container for the right side that includes the split pane and action buttons
-        rightContainer = new JPanel(new BorderLayout());
-        rightContainer.add(newRightSplitPane, BorderLayout.CENTER);
-
-        // Create a more modern action panel
-        JPanel iconPanel = new JPanel(new GridBagLayout()); // 2x3 grid, and the Drive buttons below
-        iconPanel.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5)); // with the insets: 5 px outside, 10 px between
-        iconPanel.setBackground(Color.WHITE);
-
-        // Define button properties
-        Object[][] buttonData = {
-            {"medicine", "Thêm thuốc", new Color(0, 150, 136)},
-            {"service", "Thêm DV", new Color(255, 152, 0)},
-            {"printer", "<html><center>In toa thuốc<br><font color='red'>(F7)</font></center></html>", new Color(156, 39, 176)},
-            {"save", "<html><center>Lưu<br><font color='red'>(F8)</font></center></html>", new Color(63, 81, 181)},
-            {"loupe", "<html><center>Lưu & Xem KQ<br><font color='red'>(F9)</font></center></html>", new Color(0, 172, 193)},
-            {"ultrasound", "<html><center>Lưu & In KQ<br><font color='red'>(F10)</font></center></html>", new Color(21, 101, 192)}
+    /** Builds the big buttons below the medicines. */
+    private JPanel buildActionPanel() {
+        Object[][] buttonData = { // name of the action, text, icon, colour, key
+            {"medicine", "Thêm thuốc", "medicine", Theme.TEAL, null},
+            {"service", "Thêm DV", "service", Theme.ORANGE, null},
+            {"printer", "In toa thuốc", "printer", Theme.PURPLE, "F7"},
+            {"save", "Lưu", "save", Theme.INDIGO, "F8"},
+            {"loupe", "Lưu & Xem KQ", "search", Theme.CYAN, "F9"},
+            {"ultrasound", "Lưu & In KQ", "ultrasound", Theme.ACCENT, "F10"}
         };
 
         // Create array to store action buttons for later access
         actionButtons = new JButton[buttonData.length];
-
+        JPanel actions = Theme.transparent(new GridLayout(2, 3, SPACE, SPACE));
         for (int i = 0; i < buttonData.length; i++) {
             String name = (String) buttonData[i][0];
-            String text = (String) buttonData[i][1];
-            Color color = (Color) buttonData[i][2];
-
-            JButton button = createActionButton(name, text, color);
+            JButton button = createActionButton((String) buttonData[i][1], (String) buttonData[i][2], (Color) buttonData[i][3], (String) buttonData[i][4]);
             button.setEnabled(false); // Disabled by default
             button.addActionListener(e -> handleActionPanelClick(name));
             actionButtons[i] = button;
+            actions.add(button);
         }
 
-        int buttonWidth = Arrays.stream(actionButtons).mapToInt(button -> button.getPreferredSize().width).max().orElse(0);
-        int buttonHeight = Arrays.stream(actionButtons).mapToInt(button -> button.getPreferredSize().height).max().orElse(0);
-        GridBagConstraints cell = new GridBagConstraints();
-        cell.fill = GridBagConstraints.BOTH;
-        cell.insets = new Insets(5, 5, 5, 5);
-        cell.weightx = 1;
-        for (int i = 0; i < actionButtons.length; i++) {
-            cell.gridx = i % 3;
-            cell.gridy = i / 3;
-            actionButtons[i].setPreferredSize(new Dimension(buttonWidth, buttonHeight)); // columns of equal width
-            iconPanel.add(actionButtons[i], cell);
-        }
-
-        qrButton = new JButton();
-        qrButton.setFont(new Font("Arial", Font.BOLD, 12));
-        qrButton.setForeground(Color.WHITE);
-        qrButton.setFocusPainted(false);
-        qrButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        clearDriveButton = createUtilityButton("Xóa trên Drive", "trash-2", Theme.RED);
+        clearDriveButton.setToolTipText("Xóa phiếu và ảnh của lượt khám này trên Google Drive. Ảnh trong phần mềm vẫn còn.");
+        clearDriveButton.addActionListener(e -> clearDrive());
+        qrButton = createUtilityButton("Drive + QR: TẮT", "upload-cloud", Theme.GRAY);
         qrButton.setToolTipText("BẬT: phiếu KQ có mã QR, và khi in, phiếu cùng ảnh đã chọn được gửi lên Google Drive, thay cho lần in trước. TẮT: không có mã QR, không gửi gì.");
         qrButton.addActionListener(e -> {
             LocalStorage.ultrasoundQrChoices.put(selectedCheckupId, !isQrWanted());
             updateQrButton();
         });
-        clearDriveButton = new JButton();
-        clearDriveButton.setFont(new Font("Arial", Font.BOLD, 12));
-        clearDriveButton.setForeground(Color.WHITE);
-        clearDriveButton.setBackground(new Color(198, 40, 40));
-        clearDriveButton.setFocusPainted(false);
-        clearDriveButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
-        clearDriveButton.setToolTipText("Xóa phiếu và ảnh của lượt khám này trên Google Drive. Ảnh trong phần mềm vẫn còn.");
-        clearDriveButton.addActionListener(e -> clearDrive());
         updateQrButton();
-        JButton prenatalFormButton = new JButton("Phiếu khám thai");
-        prenatalFormButton.setFont(new Font("Arial", Font.BOLD, 12));
-        prenatalFormButton.setForeground(Color.WHITE);
-        prenatalFormButton.setBackground(new Color(84, 110, 122));
-        prenatalFormButton.setFocusPainted(false);
-        prenatalFormButton.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        JButton prenatalFormButton = createUtilityButton("Phiếu khám thai", "clipboard", Theme.SLATE);
         prenatalFormButton.addActionListener(e -> openPrenatalForm());
+        JPanel utilities = Theme.transparent(new GridLayout(1, 3, SPACE, 0));
+        utilities.add(clearDriveButton);
+        utilities.add(qrButton);
+        utilities.add(prenatalFormButton);
 
-        JPanel extraPanel = new JPanel(new GridLayout(1, 3, 6, 0));
-        extraPanel.setOpaque(false);
-        extraPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createTitledBorder(BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true), "Tiện ích",
-                        TitledBorder.LEADING, TitledBorder.TOP, new Font("Arial", Font.BOLD, 13), new Color(63, 81, 181)),
-                BorderFactory.createEmptyBorder(0, 2, 2, 2)));
-        extraPanel.add(clearDriveButton);
-        extraPanel.add(qrButton);
-        extraPanel.add(prenatalFormButton);
-        cell.gridx = 0;
-        cell.gridy = 2;
-        cell.gridwidth = 3;
-        cell.insets = new Insets(0, 2, 3, 2);
-        iconPanel.add(extraPanel, cell);
-
-        rightContainer.add(iconPanel, BorderLayout.SOUTH);
-
-        // Main Split Pane (Horizontal)
-        mainSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, rightBottomPanel, rightContainer);
-        mainSplitPane.setResizeWeight(0.7); // Left side gets 70% of space
-        mainSplitPane.setDividerSize(5); // Reduced from 8 to 5
-        mainSplitPane.setContinuousLayout(true);
-        mainSplitPane.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-
-        // --- Add components to the main panel ---
-        JPanel centerContentPanel = new JPanel(new BorderLayout(0, 3)); // Reduced vertical gap from 5 to 3
-        centerContentPanel.setBorder(BorderFactory.createEmptyBorder(0, 10, 5, 10)); // Reduced bottom from 10 to 5
-
-        centerContentPanel.add(mainSplitPane, BorderLayout.CENTER);
-
-        add(centerContentPanel, BorderLayout.CENTER);
-
-        setupShortcuts();
-        
+        JPanel actionPanel = Theme.transparent(new BorderLayout(0, SPACE));
+        actionPanel.add(actions, BorderLayout.CENTER);
+        actionPanel.add(utilities, BorderLayout.SOUTH);
+        return actionPanel;
     }
 
-    /** Builds the "Điều khiển phòng khám" panel with room selection, call/free buttons and status panels. */
-    private JPanel buildRoomControlPanel(Font labelFont, Font fieldFont) {
-        JPanel roomControlPanel = new JPanel(new GridBagLayout());
-        roomControlPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(),
-                "Điều khiển phòng khám",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 14),
-                new Color(50, 50, 50)
-        ));
+    private static JButton createActionButton(String text, String icon, Color color, String key) {
+        boolean low = Theme.isLowScreen();
+        JButton button = Theme.shortcut(Theme.iconAbove(Theme.button(text, color), icon, low ? 22 : 30), key);
+        button.setIconTextGap(low ? 1 : 4);
+        button.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        button.setPreferredSize(new Dimension(button.getPreferredSize().width, low ? 56 : 78));
+        return button;
+    }
 
-        GridBagConstraints gbcRoom = new GridBagConstraints();
-        gbcRoom.insets = new Insets(5, 8, 5, 8);
+    private static JButton createUtilityButton(String text, String icon, Color color) {
+        JButton button = Theme.button(text, color);
+        if (!Theme.isNarrowScreen()) {
+            Theme.icon(button, icon, 18);
+        }
+        button.setFont(Theme.font(Font.BOLD, 14));
+        button.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        button.setPreferredSize(Theme.fieldSize(button.getPreferredSize().width));
+        return button;
+    }
 
-        // --- Left Side: Controls ---
-
-        // Room Selection Label
-        gbcRoom.fill = GridBagConstraints.HORIZONTAL;
-        gbcRoom.gridx = 0; gbcRoom.gridy = 0;
-        JLabel roomLabel = new JLabel("Phòng khám:", SwingConstants.RIGHT);
-        roomLabel.setFont(labelFont);
-        roomControlPanel.add(roomLabel, gbcRoom);
-
-        // Room Selection ComboBox
-        gbcRoom.gridx = 1;
+    /** Builds the control of the rooms: choose one, call the patient into it or free it, and the state of each room. */
+    private JPanel buildRoomControlPanel() {
         callRoomComboBox = new JComboBox<>();
         for (int room = 1; room <= TvQueue.ROOMS; room++) {
             callRoomComboBox.addItem("Phòng " + room);
         }
-        callRoomComboBox.setFont(fieldFont);
+        callRoomComboBox.setFont(FIELD_FONT);
         callRoomComboBox.setSelectedIndex(TvQueue.ownRoom() - 1);
         callRoomComboBox.addActionListener(e -> TvQueue.setOwnRoom(callRoomComboBox.getSelectedIndex() + 1));
-        roomControlPanel.add(callRoomComboBox, gbcRoom);
 
-        // Call Patient Button
-        gbcRoom.gridx = 2;
-        callPatientButton = new JButton("Gọi bệnh nhân");
-        callPatientButton.setFont(fieldFont);
-        callPatientButton.setBackground(new Color(33, 150, 243));
-        callPatientButton.setForeground(Color.WHITE);
-        callPatientButton.setFocusPainted(false);
+        callPatientButton = createRoomButton("Gọi bệnh nhân", "volume-2", Theme.ACCENT);
         callPatientButton.addActionListener(e -> handleCallPatient()); // Ensure this method updates the panels
-        roomControlPanel.add(callPatientButton, gbcRoom);
-
-        // Free Room Button (spans the width of the controls)
-        gbcRoom.gridx = 0; gbcRoom.gridy = 1; gbcRoom.gridwidth = 3;
-        JButton freeRoomButton = new JButton("Đánh dấu phòng trống");
-        freeRoomButton.setFont(fieldFont);
-        freeRoomButton.setBackground(new Color(46, 204, 113));
-        freeRoomButton.setForeground(Color.WHITE);
-        freeRoomButton.setFocusPainted(false);
+        JButton freeRoomButton = createRoomButton("Đánh dấu phòng trống", "check-circle", Theme.GREEN);
         freeRoomButton.addActionListener(e -> handleFreeRoom()); // Ensure this method updates the panels
-        roomControlPanel.add(freeRoomButton, gbcRoom);
 
+        JPanel roomControlPanel = new RoundedPanel(12, Theme.FIELD_OFF);
+        roomControlPanel.setLayout(new GridBagLayout());
+        roomControlPanel.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 6));
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.fill = GridBagConstraints.BOTH;
+        cell.insets = new Insets(4, 4, 4, 4);
+        cell.gridy = 0;
+        roomControlPanel.add(createFieldName("Phòng khám"), cell);
+        roomControlPanel.add(callRoomComboBox, cell);
+        cell.weightx = 1;
+        roomControlPanel.add(callPatientButton, cell);
 
-        // --- Right Side: Status Panels ---
+        cell.gridy = 1;
+        cell.gridwidth = 3; // as wide as the three above it
+        roomControlPanel.add(freeRoomButton, cell);
 
-        // Reset constraints for status panels
-        gbcRoom.gridwidth = 1;
-        gbcRoom.gridheight = 2; // Make panels span 2 rows vertically
-        gbcRoom.fill = GridBagConstraints.BOTH; // Fill available space
-
+        cell.gridy = 0;
+        cell.gridwidth = 1;
+        cell.gridheight = 2;
+        cell.weightx = 0.7;
         for (int i = 0; i < TvQueue.ROOMS; i++) {
-            gbcRoom.gridx = 3 + i; gbcRoom.gridy = 0;
-            roomStatusPanels[i] = new JPanel(new BorderLayout());
-            roomStatusPanels[i].setPreferredSize(new Dimension(90, 0)); // Set width, height is controlled by layout
-            roomStatusLabels[i] = new JLabel("", SwingConstants.CENTER);
+            roomStatusLabels[i] = Theme.label("", Font.BOLD, 17, Theme.INK);
+            roomStatusLabels[i].setHorizontalAlignment(SwingConstants.CENTER);
             roomStatusLabels[i].putClientProperty("baseText", "PHÒNG " + (i + 1)); // Store base text for reuse
+            roomStatusPanels[i] = new RoundedPanel(10, Theme.GREEN);
+            roomStatusPanels[i].setLayout(new BorderLayout());
+            roomStatusPanels[i].setPreferredSize(new Dimension(92, 0));
             roomStatusPanels[i].add(roomStatusLabels[i], BorderLayout.CENTER);
-            roomControlPanel.add(roomStatusPanels[i], gbcRoom);
+            cell.gridx = 3 + i;
+            roomControlPanel.add(roomStatusPanels[i], cell);
         }
         showRoomStatus();
         return roomControlPanel;
     }
 
-    /** Builds the top control bar (queue list / add patient buttons). */
-    private JPanel buildTopControlPanel(MainFrame mainFrame) {
-        JPanel controlPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 5)); // Reduced vertical gap from 10 to 5
-        controlPanel.setBorder(BorderFactory.createEmptyBorder(3, 5, 3, 5)); // Reduced top/bottom from 5 to 3
-        controlPanel.setBackground(Color.WHITE);
+    private static JButton createRoomButton(String text, String icon, Color color) {
+        JButton button = Theme.icon(Theme.button(text, color), icon, 20);
+        button.setFont(FIELD_FONT);
+        button.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14));
+        button.setPreferredSize(Theme.fieldSize(button.getPreferredSize().width));
+        return button;
+    }
 
-        openQueueButton = new JButton("<html>Danh sách chờ <font color='red'><b>(F1)</b></font></html>");
-        openQueueButton.setBackground(new Color(255, 152, 0)); // Amber
-        openQueueButton.setForeground(Color.WHITE);
-        openQueueButton.setFocusPainted(false);
-        openQueueButton.setBorder(BorderFactory.createEmptyBorder(8, 15, 8, 15)); // Reduced vertical padding from 10 to 8
-        openQueueButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+    /** Builds the top row: the waiting list, a new patient, and beside them what has just happened. */
+    private JPanel buildTopPanel(MainFrame mainFrame) {
+        openQueueButton = createTopButton("Danh sách chờ", "list", Theme.ORANGE, "F1");
         openQueueButton.addActionListener(e -> {
             // Always fetch the latest queue to avoid cross-client mismatch
             updateQueue();
@@ -1360,12 +965,7 @@ public class CheckUpPage extends JPanel {
             queueManagementPage.toFront();
         });
 
-        addPatientButton = new JButton("<html>THÊM BN <font color='red'><b>(F2)</b></font></html>");
-        addPatientButton.setBackground(new Color(63, 81, 181));
-        addPatientButton.setForeground(Color.WHITE);
-        addPatientButton.setFocusPainted(false);
-        addPatientButton.setBorder(BorderFactory.createEmptyBorder(8, 20, 8, 20)); // Reduced vertical padding from 10 to 8
-        addPatientButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        addPatientButton = createTopButton("THÊM BN", "user-plus", Theme.INDIGO, "F2");
         addPatientButton.addActionListener(e -> {
             // Unregister the listener from the parent page to avoid conflicts
             ClientHandler.deleteListener(GetWardResponse.class, wardResponseListener);
@@ -1394,9 +994,36 @@ public class CheckUpPage extends JPanel {
             updateUpdateQueue();
         });
 
-        controlPanel.add(openQueueButton);
-        controlPanel.add(addPatientButton);
-        return controlPanel;
+        JPanel buttons = Theme.transparent(new BorderLayout(SPACE, 0));
+        buttons.add(openQueueButton, BorderLayout.WEST);
+        buttons.add(addPatientButton, BorderLayout.CENTER);
+
+        callingStatusLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        statusPanel.setLayout(new BorderLayout());
+        statusPanel.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14));
+        statusPanel.add(callingStatusLabel, BorderLayout.CENTER);
+        statusPanel.setVisible(false); // until there is something to tell
+
+        JPanel topPanel = Theme.transparent(new BorderLayout(SPACE, 0));
+        topPanel.add(buttons, BorderLayout.WEST);
+        topPanel.add(statusPanel, BorderLayout.CENTER);
+        return topPanel;
+    }
+
+    private static JButton createTopButton(String text, String icon, Color color, String key) {
+        boolean low = Theme.isLowScreen();
+        JButton button = Theme.shortcut(Theme.icon(Theme.button(text, color), icon, 22), key);
+        button.setFont(Theme.font(Font.BOLD, low ? 16 : 17));
+        button.setBorder(BorderFactory.createEmptyBorder(low ? 7 : 11, 18, low ? 7 : 11, 14));
+        return button;
+    }
+
+    /** Tells in the top row what has just happened. */
+    private void showStatus(String text, Color color) {
+        callingStatusLabel.setText(text);
+        callingStatusLabel.setForeground(RoundedButtonUI.shade(color, 0.25f));
+        statusPanel.setBackground(Theme.tint(color));
+        statusPanel.setVisible(true);
     }
 
     /** Registers all server response listeners used by this page. */
@@ -1417,15 +1044,6 @@ public class CheckUpPage extends JPanel {
 
     /** Builds the RTF notes editor ("Nội dung") panel including its formatting toolbar. */
     private JPanel buildNotesEditorPanel() {
-        JPanel leftPanel = new JPanel(new BorderLayout(5, 5));
-        leftPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Nội dung (chú thích)",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 18), // Increased font size for title
-            new Color(63, 81, 181) // Match the blue theme
-        ));
-
         notesField = new JTextPane();
         notesField.setContentType("text/rtf");
         // addSelectAllOnFocus(notesField); // Do NOT select all for notes field
@@ -1468,46 +1086,22 @@ public class CheckUpPage extends JPanel {
             log.error("Error setting default RTF template", e);
         }
         
-        // Set preferred size for notes field
-        notesField.setPreferredSize(new Dimension(0, 400)); // Make it tall
-
         // Undo/redo + copy/cut/paste key bindings
         notesUndoManager = new UndoManager();
         notesField.getDocument().addUndoableEditListener(notesUndoManager);
         setupNotesEditorKeyBindings();
 
 
-        // Enhanced Toolbar for notes with more formatting options
-        JToolBar notesToolbar = new JToolBar(JToolBar.HORIZONTAL);
-        notesToolbar.setFloatable(false);
-        notesToolbar.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-        notesToolbar.setBackground(new Color(245, 245, 245));
-        // Style buttons with better visual appearance
-        JButton boldButton = new JButton(new StyledEditorKit.BoldAction());
-        boldButton.setText("B");
-        boldButton.setFont(new Font("Arial", Font.BOLD, 14));
-        boldButton.setFocusPainted(false);
-        boldButton.setToolTipText("In đậm (Ctrl+B)");
-        
-        JButton italicButton = new JButton(new StyledEditorKit.ItalicAction());
-        italicButton.setText("I");
-        italicButton.setFont(new Font("Arial", Font.ITALIC, 14));
-        italicButton.setFocusPainted(false);
-        italicButton.setToolTipText("In nghiêng (Ctrl+I)");
-        
-        JButton underlineButton = new JButton(new StyledEditorKit.UnderlineAction());
-        underlineButton.setText("U");
-        underlineButton.setFont(new Font("Arial", Font.PLAIN, 14));
-        underlineButton.setFocusPainted(false);
-        underlineButton.setToolTipText("Gạch chân (Ctrl+U)");
+        JButton boldButton = createToolButton(new StyledEditorKit.BoldAction(), "B", "In đậm (Ctrl+B)");
+        JButton italicButton = createToolButton(new StyledEditorKit.ItalicAction(), "<html><i>I</i></html>", "In nghiêng (Ctrl+I)");
+        JButton underlineButton = createToolButton(new StyledEditorKit.UnderlineAction(), "<html><u>U</u></html>", "Gạch chân (Ctrl+U)");
 
         // Font family selector
         String[] fontFamilies = {"Arial", "Arial", "Verdana", "Courier New", "Tahoma", "Calibri"};
         JComboBox<String> fontFamilyComboBox = new JComboBox<>(fontFamilies);
         fontFamilyComboBox.setSelectedItem("Arial"); // Match default font of notesField
-        fontFamilyComboBox.setFont(new Font("Arial", Font.PLAIN, 14));
         fontFamilyComboBox.setToolTipText("Phông chữ");
-        fontFamilyComboBox.setPreferredSize(new Dimension(140, 25));
+        fontFamilyComboBox.setPreferredSize(Theme.fieldSize(140));
         fontFamilyComboBox.addActionListener(e -> {
             String fontFamily = (String) fontFamilyComboBox.getSelectedItem();
             if (fontFamily != null) {
@@ -1523,9 +1117,8 @@ public class CheckUpPage extends JPanel {
         // Font size spinner
         SpinnerModel sizeModel = new SpinnerNumberModel(20, 8, 72, 2); // Default 20, min 8, max 72, step 2
         JSpinner sizeSpinner = new JSpinner(sizeModel);
-        sizeSpinner.setFont(new Font("Arial", Font.PLAIN, 14));
         sizeSpinner.setToolTipText("Cỡ chữ (Cỡ chữ JasperReport = giá trị / 2)");
-        sizeSpinner.setPreferredSize(new Dimension(60, 25));
+        sizeSpinner.setPreferredSize(Theme.fieldSize(80));
         sizeSpinner.addChangeListener(e -> {
             int size = (int) sizeSpinner.getValue();
             MutableAttributeSet attr = new SimpleAttributeSet();
@@ -1537,10 +1130,7 @@ public class CheckUpPage extends JPanel {
         });
 
         // Color chooser button
-        JButton colorButton = new JButton("Màu");
-        colorButton.setFont(new Font("Arial", Font.PLAIN, 14));
-        colorButton.setFocusPainted(false);
-        colorButton.setToolTipText("Chọn màu chữ");
+        JButton colorButton = createToolButton(null, "Màu", "Chọn màu chữ");
         colorButton.addActionListener(e -> {
             Color newColor = JColorChooser.showDialog(CheckUpPage.this, "Chọn màu chữ", notesField.getForeground());
             if (newColor != null) {
@@ -1550,86 +1140,44 @@ public class CheckUpPage extends JPanel {
             }
         });
 
-        // Add buttons to toolbar with separators and styling
-        notesToolbar.add(Box.createHorizontalStrut(5));
-        notesToolbar.add(fontFamilyComboBox);
-        notesToolbar.addSeparator(new Dimension(5, 0));
-        notesToolbar.add(sizeSpinner);
-        notesToolbar.addSeparator(new Dimension(10, 0));
-        notesToolbar.add(boldButton);
-        notesToolbar.addSeparator(new Dimension(5, 0));
-        notesToolbar.add(italicButton);
-        notesToolbar.addSeparator(new Dimension(5, 0));
-        notesToolbar.add(underlineButton);
-        notesToolbar.addSeparator(new Dimension(10, 0));
-        notesToolbar.add(colorButton);
-        notesToolbar.add(Box.createHorizontalStrut(5));
-
-        // Style the toolbar buttons
-        for (Component c : notesToolbar.getComponents()) {
-            if (c instanceof JButton) {
-                JButton b = (JButton) c;
-                b.setBackground(new Color(250, 250, 250));
-                b.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(new Color(200, 200, 200)),
-                    BorderFactory.createEmptyBorder(4, 8, 4, 8)
-                ));
-            }
+        JToolBar notesToolbar = new JToolBar(JToolBar.HORIZONTAL);
+        notesToolbar.setFloatable(false);
+        notesToolbar.setBorder(BorderFactory.createEmptyBorder());
+        for (JComponent tool : new JComponent[] {fontFamilyComboBox, sizeSpinner, boldButton, italicButton, underlineButton, colorButton}) {
+            tool.setMaximumSize(tool.getPreferredSize());
+            notesToolbar.add(tool);
+            notesToolbar.add(Box.createHorizontalStrut(6));
         }
 
-        leftPanel.add(notesToolbar, BorderLayout.NORTH);
+        JPanel header = Theme.transparent(new BorderLayout(0, 4));
+        header.add(createFieldName("Nội dung (chú thích)"), BorderLayout.NORTH);
+        header.add(notesToolbar, BorderLayout.CENTER);
         JScrollPane notesScrollPane = new JScrollPane(notesField);
-        notesScrollPane.setPreferredSize(new Dimension(0, 400)); // Set scroll pane size too
+        notesScrollPane.setPreferredSize(new Dimension(0, 240)); // or more, if there is room
+        JPanel leftPanel = new JPanel(new BorderLayout(0, 6));
+        leftPanel.add(header, BorderLayout.NORTH);
         leftPanel.add(notesScrollPane, BorderLayout.CENTER);
         return leftPanel;
     }
 
+    private static JButton createToolButton(Action action, String text, String toolTip) {
+        JButton button = Theme.paintPlain(new JButton(action));
+        button.setText(text);
+        button.setFont(Theme.font(Font.BOLD, 16));
+        button.setBorder(BorderFactory.createEmptyBorder(2, 12, 2, 12));
+        button.setPreferredSize(Theme.fieldSize(Math.max(42, button.getPreferredSize().width)));
+        button.setToolTipText(toolTip);
+        return button;
+    }
+
     /** Builds the right-hand panel containing Đề nghị / Chẩn đoán / Kết luận and the re-checkup picker. */
-    private JPanel buildSymptomsPanel(Font fieldFont) {
-        JPanel rightPanel = new JPanel();
-        rightPanel.setLayout(new BoxLayout(rightPanel, BoxLayout.Y_AXIS));
-        rightPanel.setPreferredSize(new Dimension(250, 0)); // Set a smaller fixed width for right panel
-        rightPanel.setMinimumSize(new Dimension(200, 0)); // Set minimum size to prevent it from shrinking too much
-        rightPanel.setMaximumSize(new Dimension(280, Integer.MAX_VALUE)); // Set maximum width to limit expansion
+    private JPanel buildSymptomsPanel() {
+        suggestionField = createTextArea();
+        diagnosisField = createTextArea();
+        conclusionField = createTextArea();
 
-        // Suggestion Panel - more compact
-        JPanel suggestionPanel = new JPanel(new BorderLayout(3, 3)); // Reduced spacing
-        suggestionPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Đề nghị",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 16), 
-            new Color(50, 50, 50)
-        ));
-        suggestionField = new JTextArea(2, 10); // Further reduced to 2 rows
-        suggestionField.setFont(fieldFont);
-        suggestionField.setLineWrap(true);
-        suggestionField.setWrapStyleWord(true);
-        setupTextAreaEditorKeyBindings(suggestionField);
-        // addSelectAllOnFocus(suggestionField);
-        JScrollPane suggestionScrollPane = new JScrollPane(suggestionField);
-        suggestionScrollPane.setPreferredSize(new Dimension(0, 50)); // Reduced height
-        suggestionPanel.add(suggestionScrollPane, BorderLayout.CENTER);
-        suggestionPanel.setMinimumSize(new Dimension(200, 90)); // Reduced height
-        suggestionPanel.setPreferredSize(new Dimension(280, 90)); // Reduced height
-
-        // Add Re-checkup date picker - even more compact layout
-        JPanel recheckupPanel = new JPanel();
-        recheckupPanel.setLayout(new BoxLayout(recheckupPanel, BoxLayout.X_AXIS)); // More compact layout
-        recheckupPanel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0)); // No border
-        recheckupPanel.setBackground(Color.WHITE);
-        JLabel recheckupLabel = new JLabel("Tái khám:");
-        recheckupLabel.setFont(new Font("Arial", Font.BOLD, 12)); // Even smaller font
-        recheckupPanel.add(recheckupLabel);
-        recheckupPanel.add(Box.createHorizontalStrut(2)); // Minimal spacing
-        
-        // Add checkbox for re-checkup needed - ultra compact
-        needRecheckupCheckbox = new JCheckBox();
-        needRecheckupCheckbox.setFont(new Font("Arial", Font.PLAIN, 11)); // Even smaller font
-        needRecheckupCheckbox.setBackground(Color.WHITE);
-        needRecheckupCheckbox.setSelected(false);
-        needRecheckupCheckbox.setMargin(new Insets(0, 0, 0, 0)); // Remove margin
-        needRecheckupCheckbox.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0)); // No border
+        needRecheckupCheckbox = new JCheckBox("Tái khám:");
+        needRecheckupCheckbox.setFont(Theme.font(Font.BOLD, 15));
         needRecheckupCheckbox.addActionListener(e -> {
             boolean selected = needRecheckupCheckbox.isSelected();
             recheckupDatePicker.setEnabled(selected);
@@ -1642,15 +1190,7 @@ public class CheckUpPage extends JPanel {
                 recheckupDatePicker.getModel().setValue(null);
             }
         });
-        recheckupPanel.add(needRecheckupCheckbox);
-        
-        UtilDateModel recheckupModel = new UtilDateModel();
-        Properties recheckupProps = new Properties();
-        recheckupProps.put("text.month", "Tháng");
-        recheckupProps.put("text.year", "Năm");
-        // Remove "text.today" since these dates shouldn't default to today
-        JDatePanelImpl recheckupDatePanel = new JDatePanelImpl(recheckupModel, recheckupProps);
-        recheckupDatePicker = new JDatePickerImpl(recheckupDatePanel, new DateLabelFormatter());
+        recheckupDatePicker = createDatePicker();
         // Find and store the button component
         for (Component comp : recheckupDatePicker.getComponents()) {
             if (comp instanceof JButton) {
@@ -1658,89 +1198,56 @@ public class CheckUpPage extends JPanel {
                 break;
             }
         }
-        recheckupDatePicker.getJFormattedTextField().setFont(new Font("Arial", Font.PLAIN, 12)); // Smaller font
-        recheckupDatePicker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
-        setupDateFieldForDirectInput(recheckupDatePicker);
-        recheckupDatePicker.setPreferredSize(new Dimension(120, 25)); // Even smaller dimensions
         recheckupDatePicker.setEnabled(false); // Initially disabled until checkbox is checked
         recheckupDatePicker.getJFormattedTextField().setEditable(false);
         if (recheckupDatePickerButton != null) {
             recheckupDatePickerButton.setEnabled(false);
         }
-        recheckupPanel.add(recheckupDatePicker);
-        
-        // Adjust the layout to make room for the new checkbox
-        suggestionPanel.setPreferredSize(new Dimension(280, 200)); // Increased width from 250 to 280
-        rightPanel.setPreferredSize(new Dimension(280, 0)); // Increased width from 250 to 280
-        rightPanel.setMinimumSize(new Dimension(230, 0)); // Increased minimum width from 200 to 230
-        
+        JPanel recheckupPanel = Theme.transparent(new BorderLayout(6, 0));
+        recheckupPanel.add(needRecheckupCheckbox, BorderLayout.WEST);
+        recheckupPanel.add(recheckupDatePicker, BorderLayout.CENTER);
+        JPanel suggestionPanel = createTextPanel("Đề nghị", suggestionField);
         suggestionPanel.add(recheckupPanel, BorderLayout.SOUTH);
 
-        suggestionPanel.setMinimumSize(new Dimension(200, 200));
-        suggestionPanel.setPreferredSize(new Dimension(250, 200));
-
-        // Diagnosis Panel - more compact
-        JPanel diagnosisPanel = new JPanel(new BorderLayout(3, 3)); // Reduced spacing
-        diagnosisPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Chẩn đoán",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 16), 
-            new Color(50, 50, 50)
-        ));
-        diagnosisField = new JTextArea(3, 20); // Reduced rows
-        diagnosisField.setFont(new Font("Arial", Font.BOLD, 16)); // Slightly smaller font
-        diagnosisField.setLineWrap(true);
-        diagnosisField.setWrapStyleWord(true);
-        setupTextAreaEditorKeyBindings(diagnosisField);
-        // addSelectAllOnFocus(diagnosisField);
-        diagnosisPanel.add(new JScrollPane(diagnosisField), BorderLayout.CENTER);
-
-        // Conclusion Panel - more compact
-        JPanel conclusionPanel = new JPanel(new BorderLayout(3, 3)); // Reduced spacing
-        conclusionPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Kết luận",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 16), 
-            new Color(50, 50, 50)
-        ));
-        conclusionField = new JTextArea(3, 20); // Reduced rows
-        conclusionField.setFont(new Font("Arial", Font.BOLD, 16)); // Slightly smaller font
-        conclusionField.setLineWrap(true);
-        conclusionField.setWrapStyleWord(true);
-        setupTextAreaEditorKeyBindings(conclusionField);
-        // addSelectAllOnFocus(conclusionField);
-        conclusionPanel.add(new JScrollPane(conclusionField), BorderLayout.CENTER);
-
-        rightPanel.add(suggestionPanel);
-        rightPanel.add(Box.createRigidArea(new Dimension(0, 5))); // Reduced from 10 to 5
-        rightPanel.add(diagnosisPanel);
-        rightPanel.add(Box.createRigidArea(new Dimension(0, 5))); // Reduced from 10 to 5
-        rightPanel.add(conclusionPanel);
+        JPanel rightPanel = new JPanel(new GridBagLayout());
+        rightPanel.setPreferredSize(new Dimension(280, 0));
+        rightPanel.setMinimumSize(new Dimension(230, 0));
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = 0;
+        cell.weightx = 1;
+        cell.weighty = 1;
+        cell.fill = GridBagConstraints.BOTH;
+        rightPanel.add(suggestionPanel, cell);
+        cell.insets = new Insets(SPACE, 0, 0, 0);
+        rightPanel.add(createTextPanel("Chẩn đoán", diagnosisField), cell);
+        rightPanel.add(createTextPanel("Kết luận", conclusionField), cell);
         return rightPanel;
+    }
+
+    private JTextArea createTextArea() {
+        JTextArea textArea = new JTextArea(2, 10);
+        textArea.setFont(FIELD_FONT);
+        textArea.setLineWrap(true);
+        textArea.setWrapStyleWord(true);
+        setupTextAreaEditorKeyBindings(textArea);
+        return textArea;
+    }
+
+    private static JPanel createTextPanel(String title, JTextArea textArea) {
+        JPanel panel = Theme.transparent(new BorderLayout(0, 4));
+        panel.add(createFieldName(title), BorderLayout.NORTH);
+        panel.add(new JScrollPane(textArea), BorderLayout.CENTER);
+        return panel;
     }
 
     /** Builds the "Lịch sử khám bệnh" (patient history) table panel. */
     private JPanel buildHistoryPanel() {
-        JPanel historyPanel = new JPanel(new BorderLayout());
-        historyPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(5, 5, 5, 5),
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Lịch sử khám bệnh",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181)
-                )
-        ));
-        String historyColumns[] = {"Ngày khám", "Loại khám", "Kết luận", "Cao (cm)", "Nặng (kg)", "Nhịp tim", "Huyết áp"};
-        historyModel = new DefaultTableModel(this.history, historyColumns) {
+        historyModel = new DefaultTableModel(this.history, HISTORY_COLUMNS) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
         historyTable = new JTable(historyModel);
-        historyTable.getTableHeader().setFont(new Font("Arial", Font.BOLD, 14));
-        historyTable.setFont(new Font("Arial", Font.PLAIN, 12));
-        historyTable.setRowHeight(25);
+        historyTable.setRowHeight(34);
+        setHistoryColumnWidths();
         historyTable.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -1773,11 +1280,18 @@ public class CheckUpPage extends JPanel {
                 }
             }
         });
-        JScrollPane tableScroll2 = new JScrollPane(historyTable);
-        tableScroll2.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        historyPanel.add(tableScroll2, BorderLayout.CENTER);
-        historyPanel.setPreferredSize(new Dimension(0, 200)); // Set fixed height for history panel
+        JPanel historyPanel = Theme.transparent(new BorderLayout(0, 6));
+        historyPanel.add(createFieldName("Lịch sử khám bệnh"), BorderLayout.NORTH);
+        historyPanel.add(new JScrollPane(historyTable), BorderLayout.CENTER);
+        historyPanel.setPreferredSize(new Dimension(0, 175)); // or more, if there is room
         return historyPanel;
+    }
+
+    private void setHistoryColumnWidths() {
+        int[] widths = {110, 110, 330, 85, 95, 90, 95};
+        for (int i = 0; i < widths.length; i++) {
+            historyTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
     }
 
     private void addSelectAllOnFocus(JTextComponent textComponent) {
@@ -1795,25 +1309,7 @@ public class CheckUpPage extends JPanel {
         // Make sure the field is editable
         textField.setEditable(true);
         
-        // Improve focus behavior for better tab navigation
-        textField.addFocusListener(new FocusAdapter() {
-            @Override
-            public void focusGained(FocusEvent e) {
-                SwingUtilities.invokeLater(() -> {
-                    if (textField.getText().isEmpty()) {
-                        textField.setForeground(Color.BLACK);
-                    }
-                    textField.selectAll();
-                });
-            }
-
-            @Override
-            public void focusLost(FocusEvent e) {
-                if (textField.getText().isEmpty()) {
-                    textField.setForeground(Color.GRAY);
-                }
-            }
-        });
+        addSelectAllOnFocus(textField);
 
         // Add key listener for better input handling
         textField.addKeyListener(new KeyAdapter() {
@@ -1857,52 +1353,6 @@ public class CheckUpPage extends JPanel {
         };
     }
 
-    private JButton createActionButton(String iconName, String text, Color bgColor) {
-        JButton button = new JButton(text);
-        try {
-            ImageIcon icon = Assets.icon(iconName + ".png", 24);
-            if (icon == null) {
-                 // Create a placeholder icon if the file is missing
-                 BufferedImage placeholder = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
-                 Graphics2D g = placeholder.createGraphics();
-                 g.setPaint(Color.GRAY);
-                 g.fillRect(0, 0, 24, 24);
-                 g.dispose();
-                 icon = new ImageIcon(placeholder);
-            }
-            button.setIcon(icon);
-        } catch (Exception e) {
-            log.error("Failed to load icon for button: {}", iconName, e);
-        }
-        button.setVerticalTextPosition(SwingConstants.BOTTOM);
-        button.setHorizontalTextPosition(SwingConstants.CENTER);
-        button.setFont(new Font("Arial", Font.BOLD, 11));
-        button.setBackground(bgColor);
-        button.setForeground(Color.WHITE);
-        button.setFocusPainted(false);
-        button.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-
-        // Non-flickering hover effect
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                if (button.isEnabled()) {
-                    button.setBackground(bgColor.darker());
-                }
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                if (button.isEnabled()) {
-                    button.setBackground(bgColor);
-                }
-            }
-        });
-
-        return button;
-    }
-
     /**
      * Helper method to get the patient of the open visit: from the queue, which is newer, or as it was opened
      * @return The currently selected Patient object, or null if none selected
@@ -1929,7 +1379,7 @@ public class CheckUpPage extends JPanel {
     public void updateQrButton() {
         boolean on = isQrWanted();
         qrButton.setText(on ? "Drive + QR: BẬT" : "Drive + QR: TẮT");
-        qrButton.setBackground(on ? new Color(46, 125, 50) : new Color(117, 117, 117));
+        qrButton.setBackground(on ? Theme.GREEN : Theme.GRAY);
         qrButton.setEnabled(selectedCheckupId != null);
         boolean clearing = clearingVisits.contains(selectedCheckupId);
         clearDriveButton.setText(clearing ? "Đang xóa..." : "Xóa trên Drive");
@@ -2365,7 +1815,7 @@ public class CheckUpPage extends JPanel {
                 handleSave();
 
                 // Step 4: Finally, show the viewer with the pre-made object.
-                JasperViewer viewer = new JasperViewer(jasperPrintToView, false);
+                JasperViewer viewer = Preview.of(jasperPrintToView);
                 if (!viewQrUrl.isEmpty()) {
                     try {
                         afterPrintFrom(viewer, jasperPrintToView, shareAfterViewPrint);
@@ -2384,9 +1834,7 @@ public class CheckUpPage extends JPanel {
      * Updates the status label after a save-related action without clearing the form or opening dialogs.
      */
     private void showSaveStatusMessage(String message) {
-        callingStatusLabel.setText(message);
-        callingStatusLabel.setBackground(new Color(230, 255, 230));
-        callingStatusLabel.setForeground(new Color(0, 100, 0));
+        showStatus(message, Theme.GREEN);
     }
 
     /** Keeps the in-memory queue entry in sync with the form for the currently selected checkup. */
@@ -2494,8 +1942,8 @@ public class CheckUpPage extends JPanel {
             rootPrescriptionNode.add(servicesNode);
         }
         
-        totalMedCostLabel.setText("Tổng tiền thuốc: " + df.format(totalMedicineCost) + " VNĐ");
-        totalSerCostLabel.setText("Tổng tiền dịch vụ: " + df.format(totalServiceCost) + " VNĐ");
+        totalMedCostLabel.setText("Tiền thuốc: " + df.format(totalMedicineCost) + " VNĐ");
+        totalSerCostLabel.setText("Tiền dịch vụ: " + df.format(totalServiceCost) + " VNĐ");
         overallTotalCostLabel.setText("TỔNG CỘNG: " + df.format(totalMedicineCost + totalServiceCost) + " VNĐ");
 
         prescriptionTreeModel.reload();
@@ -2540,12 +1988,10 @@ public class CheckUpPage extends JPanel {
         openedPatient = selectedPatient;
 
         // Enable all action buttons when a patient is selected
-        for (Component comp : ((JPanel)((JPanel)rightContainer.getComponent(1))).getComponents()) {
-            if (comp instanceof JButton) {
-                comp.setEnabled(true);
-            }
+        for (JButton button : actionButtons) {
+            button.setEnabled(true);
         }
-        driveButton.setEnabled(true); // <-- ADD THIS LINE
+        driveButton.setEnabled(true);
         updateQrButton();
 
         savedForm = null; // until the new visit is on the form
@@ -2573,9 +2019,7 @@ public class CheckUpPage extends JPanel {
         }
         if (imageGalleryPanel != null) {
             imageGalleryPanel.removeAll();
-            JLabel loadingMsg = new JLabel("Đang tải hình ảnh (nếu có)...");
-            loadingMsg.setFont(new Font("Arial", Font.ITALIC, 12));
-            imageGalleryPanel.add(loadingMsg);
+            imageGalleryPanel.add(new JLabel("Đang tải hình ảnh (nếu có)..."));
             imageGalleryPanel.revalidate();
             imageGalleryPanel.repaint();
         }
@@ -2902,7 +2346,6 @@ public class CheckUpPage extends JPanel {
 
             if (this.history != null && this.history.length > 0) {
                 // Prepare data specifically for the 7-column table view
-                String[] historyColumns = {"Ngày khám", "Loại khám", "Kết luận", "Cao (cm)", "Nặng (kg)", "Nhịp tim", "Huyết áp"};
                 String[][] tableData = new String[this.history.length][7];
 
                 for (int i = 0; i < this.history.length; i++) {
@@ -2919,7 +2362,8 @@ public class CheckUpPage extends JPanel {
                         tableData[i][6] = HistoryViewDialog.reading(this.history[i][14]); // Huyết áp
                     }
                 }
-                historyModel.setDataVector(tableData, historyColumns);
+                historyModel.setDataVector(tableData, HISTORY_COLUMNS);
+                setHistoryColumnWidths(); // the columns are new
             } else {
                 // Clear the table if there is no history
                 historyModel.setRowCount(0);
@@ -2984,9 +2428,9 @@ public class CheckUpPage extends JPanel {
     private void showRoomStatus(int room, JPanel panel, JLabel label) {
         CallPatientResponse call = TvQueue.inRoom(room);
         if (call == null) {
-            styleRoomStatusPanel(panel, label, Color.GREEN.darker(), "TRỐNG");
+            styleRoomStatusPanel(panel, label, Theme.tint(Theme.GREEN), RoundedButtonUI.shade(Theme.GREEN, 0.25f), "TRỐNG");
         } else {
-            styleRoomStatusPanel(panel, label, Color.RED.darker(), "STT: " + call.getQueueNumber());
+            styleRoomStatusPanel(panel, label, Theme.RED, Color.WHITE, "STT: " + call.getQueueNumber());
         }
     }
 
@@ -2998,11 +2442,8 @@ public class CheckUpPage extends JPanel {
         }
         String selectedRoomName = callRoomComboBox.getSelectedItem().toString();
         int roomId = selectedRoomIndex + 1; 
-        String freeText = "<html><b>Trạng thái phòng:</b> Phòng " + selectedRoomName + " hiện đang trống</html>";
-        callingStatusLabel.setText(freeText);
-        callingStatusLabel.setForeground(new Color(0, 100, 0));
-        callingStatusLabel.setBackground(new Color(230, 255, 230)); 
-        JOptionPane.showMessageDialog(this, "Phòng " + selectedRoomName + " đã được đánh dấu là trống.", "Cập nhật trạng thái phòng", JOptionPane.INFORMATION_MESSAGE);
+        showStatus(selectedRoomName + " hiện đang trống", Theme.GREEN);
+        JOptionPane.showMessageDialog(this, selectedRoomName + " đã được đánh dấu là trống.", "Cập nhật trạng thái phòng", JOptionPane.INFORMATION_MESSAGE);
         log.info("Room {} marked as free", selectedRoomName);
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new CallPatientRequest(roomId, -1, "", Status.EMPTY));
     }
@@ -3037,9 +2478,7 @@ public class CheckUpPage extends JPanel {
         markAsSaved("status"); // set by the call, not a change the doctor could lose
         Status status = Status.PROCESSING;
 
-        callingStatusLabel.setText("Đang gọi bệnh nhân " + selectedPatient.getCustomerFirstName() + " (STT: " + queueNumber + ") vào phòng " + roomId);
-        callingStatusLabel.setForeground(Color.BLUE);
-        callingStatusLabel.setBackground(new Color(220, 230, 255));
+        showStatus("Đang gọi bệnh nhân " + selectedPatient.getCustomerFirstName() + " (STT: " + queueNumber + ") vào phòng " + roomId, Theme.ACCENT);
         
         CallPatientRequest request = new CallPatientRequest(roomId, patientId, queueNumber, status);
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), request);
@@ -3140,72 +2579,34 @@ public class CheckUpPage extends JPanel {
         });
     }
 
-    private JPanel createImageGalleryViewPanel() {
-        JPanel panel = new JPanel(new BorderLayout(5, 5));
-        panel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(5, 0, 0, 0), // Top margin for this section
-                BorderFactory.createTitledBorder(
-                        BorderFactory.createLineBorder(new Color(63, 81, 181), 1, true),
-                        "Thư viện Hình ảnh & Video",
-                        TitledBorder.LEADING, TitledBorder.TOP,
-                        new Font("Arial", Font.BOLD, 16), new Color(63, 81, 181))));
-        panel.setMinimumSize(new Dimension(300, 200)); // Ensure it has some minimum height
-        panel.setPreferredSize(new Dimension(450, 200)); // Give it a decent preferred size
-
-        JPanel imageDisplayContainer = createImageDisplayPanel();
-
-        panel.add(imageDisplayContainer, BorderLayout.CENTER);
-
-        // Initialize image refresh timer (if not already)
-        if (imageRefreshTimer == null) {
-            imageRefreshTimer = new javax.swing.Timer(2000, e -> { // Refresh every 2 seconds
-                if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
-                    loadAndDisplayImages(currentCheckupMediaPath);
-                    VisitImageSync.uploadCopied(currentCheckupIdForMedia);
-                }
-            });
-            imageRefreshTimer.setRepeats(true);
-        }
-        return panel;
+    private void createImageRefreshTimer() {
+        imageRefreshTimer = new javax.swing.Timer(2000, e -> { // Refresh every 2 seconds
+            if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
+                loadAndDisplayImages(currentCheckupMediaPath);
+                VisitImageSync.uploadCopied(currentCheckupIdForMedia);
+            }
+        });
+        imageRefreshTimer.setRepeats(true);
     }
 
+    /** Builds the card with the images of the visit. */
     private JPanel createImageDisplayPanel() {
-        JPanel panel = new JPanel(new BorderLayout(5, 5));
-        // Remove inner title to avoid duplicate "Thư viện Hình ảnh" header and save vertical space
-        panel.setBorder(BorderFactory.createEmptyBorder());
+        imageGalleryPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4)); // one row
+        imageGalleryPanel.add(new JLabel("Chọn bệnh nhân để xem media."));
+        imageGalleryScrollPane = new JScrollPane(imageGalleryPanel, JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        imageGalleryScrollPane.getHorizontalScrollBar().setUnitIncrement(36); // the mouse wheel moves it, too
+        imageGalleryScrollPane.setBorder(BorderFactory.createEmptyBorder());
 
-        imageGalleryPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10)); // Added more spacing
-        imageGalleryPanel.setBackground(Color.WHITE); // Set a background for the gallery
-
-        imageGalleryScrollPane = new JScrollPane(imageGalleryPanel);
-        imageGalleryScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        imageGalleryScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        imageGalleryScrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        imageGalleryScrollPane.setBorder(BorderFactory.createLineBorder(Color.LIGHT_GRAY)); // Border for scroll pane
-
-        panel.add(imageGalleryScrollPane, BorderLayout.CENTER);
-        panel.setPreferredSize(new Dimension(250, 0)); // Width preference, height will be determined by split
-        return panel;
+        JPanel card = createToolCard(new BorderLayout(), "Thư viện Hình ảnh", 180, 124);
+        card.add(imageGalleryScrollPane, BorderLayout.CENTER);
+        return card;
     }
 
+    /** Builds the card with the picture of the webcam and, beside it, everything one can do with it. */
     private JPanel createWebcamControlPanel() {
-        JPanel panel = new JPanel(new BorderLayout(5, 10));
-        panel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(), "Điều khiển Webcam",
-                TitledBorder.CENTER, TitledBorder.TOP,
-                new Font("Arial", Font.ITALIC, 14), new Color(50, 50, 50)));
-        panel.setBackground(Color.WHITE);
-
         // Initialize with placeholder - no automatic device search
         String[] initialWebcamNames = {"Chọn thiết bị..."};
-
-        // Panel for device selection
-        JPanel devicePanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        devicePanel.setOpaque(false);
-        devicePanel.add(new JLabel("Thiết bị:"));
-        
         webcamDeviceComboBox = new JComboBox<>(initialWebcamNames);
-        webcamDeviceComboBox.setPreferredSize(new Dimension(150, 25));
         webcamDeviceComboBox.addActionListener(e -> {
             String selectedDevice = (String) webcamDeviceComboBox.getSelectedItem();
             if (selectedDevice != null && !selectedDevice.equals("Chọn thiết bị...")) {
@@ -3215,51 +2616,32 @@ public class CheckUpPage extends JPanel {
                 showWebcamPlaceholder("Chọn thiết bị webcam");
             }
         });
-        devicePanel.add(webcamDeviceComboBox);
-        
-        // Add refresh button with reload icon
-        webcamRefreshButton = new JButton();
-        applyRefreshButtonIcon();
-        webcamRefreshButton.setPreferredSize(new Dimension(30, 25));
+        webcamRefreshButton = Theme.icon(Theme.plainButton(""), "refresh-cw", 20);
+        webcamRefreshButton.setBorder(BorderFactory.createEmptyBorder());
+        webcamRefreshButton.setPreferredSize(Theme.fieldSize(42));
         webcamRefreshButton.setToolTipText("Tìm kiếm thiết bị webcam (thay vì tự động tìm)");
-        webcamRefreshButton.setFocusPainted(false);
         webcamRefreshButton.addActionListener(e -> refreshWebcamDevices());
-        devicePanel.add(webcamRefreshButton);
+        JPanel devicePanel = Theme.transparent(new BorderLayout(6, 0));
+        devicePanel.add(webcamDeviceComboBox, BorderLayout.CENTER);
+        devicePanel.add(webcamRefreshButton, BorderLayout.EAST);
 
-        // Create webcam container panel
         webcamContainer = new JPanel(new BorderLayout());
-        webcamContainer.setPreferredSize(new Dimension(180, 140));
-        JLabel initialLabel = new JLabel("Chọn thiết bị webcam", SwingConstants.CENTER);
-        initialLabel.setPreferredSize(new Dimension(180, 140));
-        webcamContainer.add(initialLabel, BorderLayout.CENTER);
-        panel.add(webcamContainer, BorderLayout.CENTER);
+        webcamContainer.setBackground(Theme.HEADER);
+        showWebcamPlaceholder("Chọn thiết bị webcam");
 
         // Recording time label
-        recordingTimeLabel = new JLabel("00:00:00", SwingConstants.CENTER);
-        recordingTimeLabel.setFont(new Font("Monospaced", Font.BOLD, 14));
-        recordingTimeLabel.setForeground(Color.RED);
+        recordingTimeLabel = Theme.label("00:00:00", Font.BOLD, 20, Theme.RED);
+        recordingTimeLabel.setHorizontalAlignment(SwingConstants.CENTER);
         recordingTimeLabel.setVisible(false);
 
         // Initialize recording timer
         recordingTimer = new javax.swing.Timer(1000, e -> updateRecordingTime());
 
-        // Panel for buttons
-        JPanel buttonPanel = new JPanel(new GridLayout(1, 3, 5, 5));
-        buttonPanel.setOpaque(false);
-        
-        takePictureButton = new JButton("<html>Chụp ảnh <font color='red'><b>(F5)</b></font></html>");
-        takePictureButton.setIcon(Assets.icon("camera.png"));
+        takePictureButton = createWebcamButton("Chụp ảnh", "camera", "F5");
         takePictureButton.addActionListener(e -> handleTakePicture());
-        takePictureButton.setEnabled(false);
-        
-        recordVideoButton = new JButton("<html>Quay video <font color='red'><b>(F6)</b></font></html>");
-        recordVideoButton.setIcon(Assets.icon("video-camera.png"));
+        recordVideoButton = createWebcamButton("Quay video", "video", "F6");
         recordVideoButton.addActionListener(e -> handleRecordVideo());
-        recordVideoButton.setEnabled(false);
-
-        openFolderButton = new JButton("Mở thư mục ảnh");
-        openFolderButton.setIcon(Assets.icon("folder.png"));
-        openFolderButton.setEnabled(false); // Initially disabled
+        openFolderButton = createWebcamButton("Mở thư mục ảnh", "folder", null);
         openFolderButton.addActionListener(e -> {
             if (currentCheckupMediaPath != null && Files.exists(currentCheckupMediaPath)) {
                 try {
@@ -3279,65 +2661,58 @@ public class CheckUpPage extends JPanel {
                     JOptionPane.INFORMATION_MESSAGE);
             }
         });
-        
-        buttonPanel.add(takePictureButton);
-        buttonPanel.add(recordVideoButton);
-        buttonPanel.add(openFolderButton);
 
-        // Layout for webcam controls
-        JPanel southControls = new JPanel(new BorderLayout(5,5));
-        southControls.setOpaque(false);
-        southControls.add(devicePanel, BorderLayout.NORTH);
-        southControls.add(recordingTimeLabel, BorderLayout.CENTER);
-        southControls.add(buttonPanel, BorderLayout.SOUTH);
-        panel.add(southControls, BorderLayout.SOUTH);
+        JPanel previewPanel = Theme.transparent(new BorderLayout());
+        previewPanel.add(webcamContainer, BorderLayout.CENTER);
+        previewPanel.add(recordingTimeLabel, BorderLayout.SOUTH);
+        JPanel controlPanel = Theme.transparent(new GridLayout(4, 1, 0, SPACE / 2 + 1));
+        controlPanel.setPreferredSize(new Dimension(212, 0));
+        controlPanel.add(devicePanel);
+        controlPanel.add(takePictureButton);
+        controlPanel.add(recordVideoButton);
+        controlPanel.add(openFolderButton);
 
-        panel.setPreferredSize(new Dimension(200,0));
-        return panel;
-    }
-    
-    // Helper method to load and scale the reload icon
-    private ImageIcon getReloadIcon() {
-        try {
-            return Assets.icon("reload.png", 16);
-        } catch (Exception e) {
-            log.debug("Could not load reload icon: {}", e.getMessage());
-            return null;
-        }
+        JPanel card = createToolCard(new BorderLayout(10, 0), "Webcam", 220, 154);
+        card.add(previewPanel, BorderLayout.CENTER);
+        card.add(controlPanel, BorderLayout.EAST);
+        return card;
     }
 
-    // Applies the reload icon to the webcam refresh button, falling back to an emoji.
-    private void applyRefreshButtonIcon() {
-        ImageIcon reloadIcon = getReloadIcon();
-        if (reloadIcon != null) {
-            webcamRefreshButton.setText("");
-            webcamRefreshButton.setIcon(reloadIcon);
-        } else {
-            webcamRefreshButton.setText("🔄"); // Fallback to emoji
-            webcamRefreshButton.setIcon(null);
-            log.warn("Failed to load reload icon, using emoji fallback");
-        }
+    private static JButton createWebcamButton(String text, String icon, String key) {
+        JButton button = Theme.shortcut(Theme.icon(Theme.plainButton(text), icon, 20), key);
+        button.setBorder(BorderFactory.createEmptyBorder(2, 10, 2, 10));
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setEnabled(false); // until a visit is open
+        return button;
     }
 
-    // Shows a centered placeholder message in the webcam preview area.
+    /** While a video is recorded, its button is red and ends it. */
+    private void showRecording(boolean recording) {
+        Color textColor = recording ? Color.WHITE : Theme.INK;
+        recordVideoButton.setText(recording ? "Dừng" : "Quay video");
+        recordVideoButton.setIcon(Icons.of(recording ? "square" : "video", 20, textColor));
+        recordVideoButton.setForeground(textColor);
+        recordVideoButton.setBackground(recording ? Theme.RED : Theme.CARD);
+        recordingTimeLabel.setVisible(recording);
+    }
+
+    /** Shows a text in place of the picture of the webcam. */
     private void showWebcamPlaceholder(String text) {
-        if (webcamContainer == null) return;
         webcamContainer.removeAll();
-        JLabel label = new JLabel(text, SwingConstants.CENTER);
-        label.setPreferredSize(new Dimension(180, 140));
+        JLabel label = Theme.label(text, Font.PLAIN, 15, Theme.MUTED);
+        label.setHorizontalAlignment(SwingConstants.CENTER);
         webcamContainer.add(label);
         webcamContainer.revalidate();
         webcamContainer.repaint();
     }
-    
+
     // Manual webcam device refresh
     private void refreshWebcamDevices() {
         log.info("Manual webcam device refresh requested");
         
         // Disable button and show searching state
         webcamRefreshButton.setEnabled(false);
-        webcamRefreshButton.setText("⏳");
-        webcamRefreshButton.setIcon(null); // Remove icon during search
+        webcamRefreshButton.setIcon(Icons.of("clock", 20, Theme.INK));
         webcamDeviceComboBox.removeAllItems();
         webcamDeviceComboBox.addItem("Đang tìm thiết bị...");
         
@@ -3379,7 +2754,7 @@ public class CheckUpPage extends JPanel {
                     
                     // Restore button with icon
                     webcamRefreshButton.setEnabled(true);
-                    applyRefreshButtonIcon();
+                    webcamRefreshButton.setIcon(Icons.of("refresh-cw", 20, Theme.INK));
                     
                     if (webcams.isEmpty()) {
                         log.warn("No webcam devices found");
@@ -3396,7 +2771,7 @@ public class CheckUpPage extends JPanel {
                     webcamDeviceComboBox.addItem("Lỗi tìm thiết bị");
                     webcamRefreshButton.setEnabled(true);
                     // Restore reload icon on error
-                    applyRefreshButtonIcon();
+                    webcamRefreshButton.setIcon(Icons.of("refresh-cw", 20, Theme.INK));
                 });
             }
         });
@@ -4091,10 +3466,7 @@ public class CheckUpPage extends JPanel {
             log.info("Successfully deleted image from server: {} - {}", fileName, response.getMessage());
             SwingUtilities.invokeLater(() -> {
                 // Image already deleted locally, just log success
-                if (callingStatusLabel != null) {
-                    callingStatusLabel.setText("Đã xóa ảnh: " + fileName);
-                    callingStatusLabel.setForeground(new Color(0, 150, 0)); // Green color
-                }
+                showStatus("Đã xóa ảnh: " + fileName, Theme.GREEN);
             });
         } else {
             log.error("Failed to delete image from server: {} - {}", fileName, response.getMessage());
@@ -4113,10 +3485,7 @@ public class CheckUpPage extends JPanel {
     private void handleUploadPdfResponse(UploadCheckupPdfResponse response) {
         if (response.isSuccess()) {
             log.info("Successfully uploaded PDF: {} - {}", response.getPdfType(), response.getMessage());
-            SwingUtilities.invokeLater(() -> {
-                callingStatusLabel.setText("Đã lưu PDF thành công: " + response.getPdfType());
-                callingStatusLabel.setForeground(new Color(0, 100, 0));
-            });
+            SwingUtilities.invokeLater(() -> showStatus("Đã lưu PDF thành công: " + response.getPdfType(), Theme.GREEN));
         } else {
             log.error("Failed to upload PDF: {} - {}", response.getPdfType(), response.getMessage());
             SwingUtilities.invokeLater(() -> {
@@ -4135,9 +3504,8 @@ public class CheckUpPage extends JPanel {
                 return;
             }
             loadAndDisplayImages(currentCheckupMediaPath);
-            if (downloading > 0 && callingStatusLabel != null) {
-                callingStatusLabel.setText("Đang tải " + downloading + " hình ảnh từ server...");
-                callingStatusLabel.setForeground(new Color(0, 100, 0));
+            if (downloading > 0) {
+                showStatus("Đang tải " + downloading + " hình ảnh từ server...", Theme.GREEN);
             }
         });
     }
@@ -4145,12 +3513,7 @@ public class CheckUpPage extends JPanel {
     private void handleSyncImagesResponse(SyncCheckupImagesResponse response) {
         if (!response.isSuccess()) { // a list that could be read is handled by VisitImageSync
             log.warn("Image sync failed for checkup {}: {}", response.getCheckupId(), response.getMessage());
-            SwingUtilities.invokeLater(() -> {
-                if (callingStatusLabel != null) {
-                    callingStatusLabel.setText("Đồng bộ hình ảnh: " + response.getMessage());
-                    callingStatusLabel.setForeground(new Color(200, 100, 0)); // Orange for warning
-                }
-            });
+            SwingUtilities.invokeLater(() -> showStatus("Đồng bộ hình ảnh: " + response.getMessage(), WARNING));
         }
     }
 
@@ -4309,10 +3672,7 @@ public class CheckUpPage extends JPanel {
                     recordingThread.setPriority(Thread.MAX_PRIORITY);
 
                     isRecording = true;
-                    recordVideoButton.setText("<html>Dừng <font color='red'><b>(F6)</b></font></html>");
-                    recordVideoButton.setBackground(Color.RED);
-                    recordingTimeLabel.setVisible(true);
-                    recordingTimeLabel.setForeground(Color.RED);
+                    showRecording(true);
                     recordingTimer.start();
                     recordingThread.start();
 
@@ -4361,9 +3721,7 @@ public class CheckUpPage extends JPanel {
             frameConverter = null;
         }
 
-        recordVideoButton.setText("<html>Quay video <font color='red'><b>(F6)</b></font></html>");
-        recordVideoButton.setBackground(null);
-        recordingTimeLabel.setVisible(false);
+        showRecording(false);
         recordingTimer.stop();
 
         log.info("Stopped video recording");
@@ -4436,6 +3794,7 @@ public class CheckUpPage extends JPanel {
                         if (selectedImagesForPrint.contains(file)) {
                             selectCheckBox.setSelected(true);
                         }
+                        frameImage(imageLabel, selectCheckBox.isSelected());
 
                         final File imageFile = file;
                         selectCheckBox.addActionListener(e -> {
@@ -4446,6 +3805,7 @@ public class CheckUpPage extends JPanel {
                             } else {
                                 selectedImagesForPrint.remove(imageFile);
                             }
+                            frameImage(imageLabel, selectCheckBox.isSelected());
                             if (log.isInfoEnabled()) {
                                 log.info("Selected images for printing: {}", selectedImagesForPrint.stream().map(File::getName).collect(Collectors.toList()));
                             }
@@ -4454,13 +3814,12 @@ public class CheckUpPage extends JPanel {
                         // Use a JLayeredPane to overlay checkbox on the image
                         JLayeredPane layeredPane = new JLayeredPane();
                         layeredPane.setPreferredSize(new Dimension(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT));
-                        layeredPane.setBorder(BorderFactory.createLineBorder(Color.GRAY));
                         layeredPane.setCursor(new Cursor(Cursor.HAND_CURSOR)); // Set the hand cursor
 
                         // Create popup menu for right-click
                         JPopupMenu imagePopupMenu = new JPopupMenu();
                         JMenuItem deleteMenuItem = new JMenuItem("Xoá");
-                        deleteMenuItem.setIcon(UIManager.getIcon("FileView.fileIcon")); // Optional icon
+                        deleteMenuItem.setIcon(Icons.of("trash-2", 20, Theme.RED));
                         deleteMenuItem.addActionListener(ev -> {
                             int confirm = JOptionPane.showConfirmDialog(
                                 CheckUpPage.this,
@@ -4491,8 +3850,9 @@ public class CheckUpPage extends JPanel {
                         imageLabel.setBounds(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
 
                         // Position the checkbox at the top-right corner
-                        int checkboxSize = 20;
-                        selectCheckBox.setBounds(THUMBNAIL_WIDTH - checkboxSize - 2, 2, checkboxSize, checkboxSize); // 2px padding
+                        int checkboxSize = 32; // larger than its picture, so that it is easy to hit
+                        selectCheckBox.setHorizontalAlignment(SwingConstants.CENTER);
+                        selectCheckBox.setBounds(THUMBNAIL_WIDTH - checkboxSize, 0, checkboxSize, checkboxSize);
 
                         layeredPane.add(imageLabel, JLayeredPane.DEFAULT_LAYER);
                         layeredPane.add(selectCheckBox, JLayeredPane.PALETTE_LAYER); // PALETTE_LAYER is on top of DEFAULT_LAYER
@@ -4504,14 +3864,13 @@ public class CheckUpPage extends JPanel {
                         errorLabel.setPreferredSize(new Dimension(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT));
                         errorLabel.setHorizontalAlignment(SwingConstants.CENTER);
                         errorLabel.setOpaque(true);
-                        errorLabel.setForeground(Color.RED);
-                        errorLabel.setBackground(Color.LIGHT_GRAY);
+                        errorLabel.setForeground(Theme.RED);
+                        errorLabel.setBackground(Theme.FIELD_OFF);
                         imageGalleryPanel.add(errorLabel);
                     }
                 }
             } else {
                 JLabel noImagesLabel = new JLabel("Không có hình ảnh trong thư mục.");
-                noImagesLabel.setFont(new Font("Arial", Font.ITALIC, 12));
                 noImagesLabel.setHorizontalAlignment(SwingConstants.CENTER);
                 // Make label take up some space if gallery is empty
                 noImagesLabel.setPreferredSize(new Dimension(imageGalleryScrollPane.getViewport().getWidth() - 20 > 0 ? imageGalleryScrollPane.getViewport().getWidth() - 20 : 150, THUMBNAIL_HEIGHT));
@@ -4519,7 +3878,6 @@ public class CheckUpPage extends JPanel {
             }
         } else {
             JLabel noFolderLabel = new JLabel("Thư mục media không tồn tại hoặc không thể truy cập.");
-            noFolderLabel.setFont(new Font("Arial", Font.ITALIC, 12));
            noFolderLabel.setHorizontalAlignment(SwingConstants.CENTER);
             noFolderLabel.setPreferredSize(new Dimension(imageGalleryScrollPane.getViewport().getWidth() - 20 > 0 ? imageGalleryScrollPane.getViewport().getWidth() - 20 : 200, THUMBNAIL_HEIGHT));
             imageGalleryPanel.add(noFolderLabel);
@@ -4527,6 +3885,11 @@ public class CheckUpPage extends JPanel {
         }
         imageGalleryPanel.revalidate();
         imageGalleryPanel.repaint();
+    }
+
+    /** The images that will be printed have a thick blue frame. */
+    private static void frameImage(JLabel image, boolean chosen) {
+        image.setBorder(BorderFactory.createLineBorder(chosen ? Theme.ACCENT : Theme.LINE, chosen ? 4 : 1));
     }
 
     private void showFullImageDialog(File imageFile) {
@@ -4626,8 +3989,8 @@ public class CheckUpPage extends JPanel {
             super(mainFrame, "Danh sách chờ khám", true); // Set as modal dialog
             
             setIconImage(Assets.icon("database.png").getImage());
-            setSize(1200, 700); // Increased size to accommodate filters and new column
-            setLayout(new BorderLayout());
+            Theme.size(this, 1200, 700);
+            setContentPane(Theme.page(new BorderLayout(0, 12)));
             
             // Add window listener to handle minimize/restore events with parent
             addWindowListener(new WindowAdapter() {
@@ -4669,19 +4032,17 @@ public class CheckUpPage extends JPanel {
             
             queueTable = new JTable(queueTableModel);
             queueTable.setPreferredScrollableViewportSize(new Dimension(1000, 400)); // Increased width for new column
-            queueTable.getTableHeader().setFont(new Font("Arial", Font.BOLD, 18));
-            queueTable.setFont(new Font("Arial", Font.BOLD, 20));
-            queueTable.setRowHeight(35);
+            queueTable.getTableHeader().setFont(Theme.font(Font.BOLD, 18));
+            queueTable.setFont(Theme.font(Font.BOLD, 19));
+            queueTable.setRowHeight(46);
             queueTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             
 
-            queueTable.getColumnModel().getColumn(0).setPreferredWidth(50);
-            queueTable.getColumnModel().getColumn(1).setPreferredWidth(90);
-            queueTable.getColumnModel().getColumn(2).setPreferredWidth(250);
-            queueTable.getColumnModel().getColumn(3).setPreferredWidth(80);
-            queueTable.getColumnModel().getColumn(4).setPreferredWidth(220);
-            queueTable.getColumnModel().getColumn(5).setPreferredWidth(120);
-            queueTable.getColumnModel().getColumn(6).setPreferredWidth(120);
+            int[] widths = {84, 110, 280, 110, 235, 140, 170};
+            for (int i = 0; i < widths.length; i++) {
+                queueTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            }
+            queueTable.getColumnModel().getColumn(6).setCellRenderer(new StatusCell());
             // Create a row sorter for the table
             TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(queueTableModel);
             queueTable.setRowSorter(sorter);
@@ -4744,10 +4105,7 @@ public class CheckUpPage extends JPanel {
                 }
             });
 
-            JScrollPane scrollPane = new JScrollPane(queueTable);
-            scrollPane.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-
-            add(scrollPane, BorderLayout.CENTER);
+            add(new JScrollPane(queueTable), BorderLayout.CENTER);
             setLocationRelativeTo(mainFrame);
             setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
             
@@ -4812,36 +4170,21 @@ public class CheckUpPage extends JPanel {
         
 
         private JPanel createFilterPanel() {
-            JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 10));
-            filterPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createEtchedBorder(),
-                "Bộ lọc",
-                TitledBorder.LEADING, TitledBorder.TOP,
-                new Font("Arial", Font.BOLD, 16),
-                new Color(63, 81, 181)
-            ));
-            filterPanel.setBackground(Color.WHITE);
-
-            // Checkup Type Filter
-            JLabel checkupTypeLabel = new JLabel("Loại khám:");
-            checkupTypeLabel.setFont(new Font("Arial", Font.BOLD, 14));
-            filterPanel.add(checkupTypeLabel);
-
             checkupTypeFilter = new JComboBox<>(new String[]{"Tất cả", "PHỤ KHOA", "THAI", "KHÁC"});
-            checkupTypeFilter.setFont(new Font("Arial", Font.PLAIN, 14));
-            checkupTypeFilter.setPreferredSize(new Dimension(120, 30));
+            checkupTypeFilter.setFont(Theme.font(Font.BOLD, 17));
+            checkupTypeFilter.setPreferredSize(Theme.fieldSize(180));
             checkupTypeFilter.addActionListener(e -> {
                 LocalStorage.checkupQueueTypeFilter = (String) checkupTypeFilter.getSelectedItem();
                 applyFilters();
             });
-            filterPanel.add(checkupTypeFilter);
-
-            // Separator
-            filterPanel.add(Box.createHorizontalStrut(20));
-
-            // Clear Filter Button
-            filterPanel.add(Box.createHorizontalStrut(20));
-
+            JLabel hint = Theme.label("Bấm vào bệnh nhân để mở hồ sơ", Font.PLAIN, 16, Theme.MUTED);
+            hint.setHorizontalAlignment(SwingConstants.RIGHT);
+            JPanel filterPanel = Theme.transparent(new BorderLayout(10, 0));
+            filterPanel.add(Theme.label("Loại khám:", Font.BOLD, 17, Theme.INK), BorderLayout.WEST);
+            JPanel filterHolder = Theme.transparent(new BorderLayout());
+            filterHolder.add(checkupTypeFilter, BorderLayout.WEST);
+            filterHolder.add(hint, BorderLayout.CENTER);
+            filterPanel.add(filterHolder, BorderLayout.CENTER);
             return filterPanel;
         }
 
@@ -5664,9 +5007,7 @@ public class CheckUpPage extends JPanel {
             suggestionField.setText(template.getSuggestion());
         }
         
-        callingStatusLabel.setText("Đã áp dụng mẫu '" + template.getTemplateName() + "'.");
-        callingStatusLabel.setBackground(new Color(220, 230, 255));
-        callingStatusLabel.setForeground(new Color(0, 0, 139));
+        showStatus("Đã áp dụng mẫu '" + template.getTemplateName() + "'.", Theme.ACCENT);
     }
 
     private void handleGetAllTemplatesResponse(GetAllTemplatesRes response) {
@@ -5797,12 +5138,10 @@ public class CheckUpPage extends JPanel {
             historyModel.setRowCount(0); // Clear history table
 
             // Disable all action buttons
-            for (Component comp : ((JPanel)((JPanel)rightContainer.getComponent(1))).getComponents()) {
-                            if (comp instanceof JButton) {
-                comp.setEnabled(false);
+            for (JButton button : actionButtons) {
+                button.setEnabled(false);
             }
-        }
-        driveButton.setEnabled(false); // <-- ADD THIS LINE
+        driveButton.setEnabled(false);
         if (takePictureButton != null) takePictureButton.setEnabled(false);
         if (recordVideoButton != null) recordVideoButton.setEnabled(false);
         if (openFolderButton != null) openFolderButton.setEnabled(false);
@@ -6040,22 +5379,21 @@ public class CheckUpPage extends JPanel {
     }
 
     /**
-     * Styles the room status panels with appropriate background color, border, and text.
+     * Styles the room status panels with appropriate background color and text.
      * @param panel The JPanel to style.
      * @param label The JLabel inside the panel.
-     * @param bgColor The background color (e.g., red for busy, green for free).
+     * @param bgColor The background color (e.g., red for busy, pale green for free).
+     * @param textColor The color of the text on it.
      * @param statusText The text to display below the room name (e.g., "TRỐNG" or "STT: 123").
      */
-    private void styleRoomStatusPanel(JPanel panel, JLabel label, Color bgColor, String statusText) {
+    private void styleRoomStatusPanel(JPanel panel, JLabel label, Color bgColor, Color textColor, String statusText) {
         // Retrieves the base room name (e.g., "PHÒNG 1") stored in the label's properties
         String baseRoomText = (String) label.getClientProperty("baseText");
 
-        label.setFont(new Font("Arial", Font.BOLD, 12));
-        label.setForeground(Color.WHITE);
         // Uses HTML to center text and create a line break
         label.setText("<html><div style='text-align: center;'>" + baseRoomText + "<br>" + statusText + "</div></html>");
+        label.setForeground(textColor);
         panel.setBackground(bgColor);
-        panel.setBorder(BorderFactory.createLineBorder(Color.GRAY, 1));
     }
 }
 

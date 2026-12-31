@@ -1,5 +1,6 @@
 package BsK.client.ui.component.SummaryPage;
 
+import BsK.client.ui.component.common.Theme;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -9,6 +10,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.RowSorter;
@@ -17,6 +19,7 @@ import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
+import javax.swing.table.TableCellRenderer;
 
 /** Sortable read-only table in the style of the dashboard. */
 class ReportTable extends JScrollPane {
@@ -74,16 +77,24 @@ class ReportTable extends JScrollPane {
                         }
                         return size;
                     }
+
+                    @Override
+                    protected TableCellRenderer createDefaultRenderer() { // numbers are to the right, so are their titles
+                        TableCellRenderer renderer = super.createDefaultRenderer();
+                        return (table, title, selected, focused, row, column) -> {
+                            JLabel label = (JLabel) renderer.getTableCellRendererComponent(table, title, selected, focused, row, column);
+                            boolean text = columns[table.convertColumnIndexToModel(column)].type() == String.class;
+                            label.setHorizontalAlignment(text ? SwingConstants.LEFT : SwingConstants.RIGHT);
+                            return label;
+                        };
+                    }
                 };
             }
         };
-        table.setRowHeight(30);
-        table.setFont(Ui.font(Font.BOLD, 13));
-        table.getTableHeader().setFont(Ui.font(Font.BOLD, 12));
+        table.setRowHeight(34);
+        table.setFont(Theme.font(Font.BOLD, 15));
+        table.getTableHeader().setFont(Theme.font(Font.BOLD, 14));
         table.getTableHeader().setReorderingAllowed(false);
-        table.setSelectionBackground(new Color(219, 234, 254));
-        table.setSelectionForeground(Ui.INK);
-        table.setGridColor(Ui.LINE);
         table.setAutoCreateRowSorter(true);
         table.getRowSorter().setSortKeys(List.of(new RowSorter.SortKey(sortedColumn, SortOrder.DESCENDING)));
         for (Class<?> type : new Class<?>[] {Integer.class, Long.class, PlainNumber.class, LocalDate.class}) {
@@ -117,7 +128,6 @@ class ReportTable extends JScrollPane {
                 default -> value.toString();
             });
             setHorizontalAlignment(SwingConstants.RIGHT);
-            setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 10));
             return this;
         }
     }

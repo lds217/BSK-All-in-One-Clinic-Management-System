@@ -1,5 +1,6 @@
 package BsK.client.ui.component.common.AddDialog;
 
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.AddPatientRequest;
 import BsK.common.packet.res.PatientMatch;
 import BsK.common.util.date.DateUtils;
@@ -16,7 +17,9 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableColumn;
 
 /** Asks what to do when the new patient looks like one that already exists. */
 final class DuplicatePatientPrompt {
@@ -61,10 +64,11 @@ final class DuplicatePatientPrompt {
                 + (buttons(matches).contains(CREATE)
                         ? "<br>Nếu là người khác trùng họ tên và năm sinh, bấm <b>" + CREATE + "</b>." : "")
                 + "</html>");
-        text.setFont(new Font("Arial", Font.PLAIN, 15));
+        text.setFont(Theme.font(Font.PLAIN, 16));
         JScrollPane scroll = new JScrollPane(table);
-        scroll.setPreferredSize(new Dimension(1050, Math.min(260, 32 + table.getRowHeight() * table.getRowCount())));
-        JPanel panel = new JPanel(new BorderLayout(0, 12));
+        int height = table.getTableHeader().getPreferredSize().height + table.getRowHeight() * Math.min(7, table.getRowCount());
+        scroll.setPreferredSize(new Dimension(Math.min(1290, Theme.screen().width - 140), height + 4));
+        JPanel panel = Theme.transparent(new BorderLayout(0, 14));
         panel.add(text, BorderLayout.NORTH);
         panel.add(scroll, BorderLayout.CENTER);
         return panel;
@@ -86,8 +90,6 @@ final class DuplicatePatientPrompt {
                     m.getCccd(), m.getAddress(), reasons(m)});
         }
         JTable table = new JTable(model);
-        table.setFont(new Font("Arial", Font.PLAIN, 14));
-        table.setRowHeight(30);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         // Row 0 is only there to compare with, so it cannot be selected.
         table.setSelectionModel(new javax.swing.DefaultListSelectionModel() {
@@ -102,9 +104,23 @@ final class DuplicatePatientPrompt {
                 }
             }
         });
-        int[] widths = {70, 170, 90, 70, 100, 110, 260, 180};
+        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focused, int row, int column) {
+                super.getTableCellRendererComponent(t, value, selected, focused, row, column);
+                setFont(Theme.font(row == 0 && column == 0 ? Font.BOLD : Font.PLAIN, 15));
+                setBackground(row == 0 ? Theme.FIELD_OFF : selected ? Theme.SELECTED : Theme.CARD);
+                return this;
+            }
+        });
+        // On a narrow screen only the address may become shorter
+        int[] widths = {90, 246, 99, 84, 104, 118, 320, 222};
         for (int i = 0; i < widths.length; i++) {
-            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            TableColumn column = table.getColumnModel().getColumn(i);
+            column.setPreferredWidth(widths[i]);
+            if (i != 6) {
+                column.setMinWidth(widths[i]);
+            }
         }
         table.setRowSelectionInterval(1, 1);
         return table;

@@ -1,8 +1,8 @@
 package BsK.client.ui.component.LandingPage;
 
-import BsK.client.ui.component.common.Assets;
 import BsK.client.ui.component.MainFrame;
-import BsK.client.ui.component.common.RoundedButtonUI;
+import BsK.client.ui.component.common.PhotoPanel;
+import BsK.client.ui.component.common.Theme;
 
 import javax.swing.*;
 import java.awt.*;
@@ -11,85 +11,34 @@ public class LandingPage extends JPanel {
     public LandingPage(MainFrame mainFrame) {
         setLayout(new BorderLayout());
 
-        // Left and middle panel with background image and tint
-        JPanel leftMiddlePanel = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                Image image = Assets.background();
-                g2d.drawImage(image, 0, 0, getWidth(), getHeight(), this);
-                Color tint = new Color(0, 0, 0, 100); // Black tint with transparency
-                g2d.setColor(tint);
-                g2d.fillRect(0, 0, getWidth(), getHeight());
-            }
-        };
-        leftMiddlePanel.setLayout(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 10, 10, 10);
-        gbc.gridx = 0;
-        gbc.gridy = 0;
+        GridBagConstraints row = new GridBagConstraints();
+        row.gridx = 0;
+        PhotoPanel photo = new PhotoPanel();
+        photo.add(Theme.label("BSK", Font.BOLD, 72, Color.WHITE), row);
+        photo.add(Theme.label("by lds217 and miti99", Font.PLAIN, 15, Color.WHITE), row);
 
-        JLabel titleLabel = new JLabel("BSK");
-        titleLabel.setForeground(Color.WHITE);
-        titleLabel.setFont(new Font("Arial", Font.BOLD, 50));
-        leftMiddlePanel.add(titleLabel, gbc);
-
-        gbc.gridy++;
-        JLabel authorLabel = new JLabel("by lds217 and miti99");
-        authorLabel.setForeground(Color.WHITE);
-        authorLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-        leftMiddlePanel.add(authorLabel, gbc);
-
-        // Right panel with blue gradient and buttons
-        JPanel rightPanel = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                int width = getWidth();
-                int height = getHeight();
-                Color color1 = new Color(0, 0, 255);
-                Color color2 = new Color(173, 216, 230);
-                GradientPaint gp = new GradientPaint(0, 0, color1, width, height, color2);
-                g2d.setPaint(gp);
-                g2d.fillRect(0, 0, width, height);
-            }
-        };
-        rightPanel.setLayout(new GridBagLayout());
-        rightPanel.setPreferredSize(new Dimension(300, getHeight())); // Set preferred size for the right panel
-        gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 10, 10, 10);
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-
-        // --- BUTTONS UPDATED ---
-        Color primaryBlueText = new Color(13, 110, 253);
-
-        JButton loginButton = new JButton("Đăng nhập");
-        loginButton.setForeground(primaryBlueText); // Set text color
-        loginButton.setUI(new RoundedButtonUI(Color.WHITE, primaryBlueText, 10)); // White background
-        loginButton.setFont(new Font("Arial", Font.BOLD, 14));
-
-        JButton registerButton = new JButton("Đăng ký");
-        registerButton.setForeground(primaryBlueText); // Set text color
-        registerButton.setUI(new RoundedButtonUI(Color.WHITE, primaryBlueText, 10)); // White background
-        registerButton.setFont(new Font("Arial", Font.BOLD, 14));
-
-        // Set the same preferred size for both buttons
-        Dimension buttonSize = new Dimension(150, 40);
-        loginButton.setPreferredSize(buttonSize);
-        registerButton.setPreferredSize(buttonSize);
-
-        rightPanel.add(loginButton, gbc);
-        gbc.gridy++;
-        rightPanel.add(registerButton, gbc);
-
-        add(leftMiddlePanel, BorderLayout.CENTER);
-        add(rightPanel, BorderLayout.EAST);
-
-        // Action listeners for buttons
+        JButton loginButton = createButton(Theme.button("Đăng nhập", Theme.ACCENT), "log-in");
         loginButton.addActionListener(e -> mainFrame.showPage("LoginPage"));
+        JButton registerButton = createButton(Theme.plainButton("Đăng ký"), "user-plus");
         registerButton.addActionListener(e -> mainFrame.showPage("RegisterPage"));
+
+        JPanel rightPanel = new JPanel(new GridBagLayout());
+        rightPanel.setPreferredSize(new Dimension(360, 0));
+        row.insets = new Insets(0, 0, 28, 0);
+        rightPanel.add(Theme.label("Chào mừng!", Font.BOLD, 30, Theme.INK), row);
+        row.insets = new Insets(0, 0, 16, 0);
+        rightPanel.add(loginButton, row);
+        rightPanel.add(registerButton, row);
+
+        add(photo, BorderLayout.CENTER);
+        add(rightPanel, BorderLayout.EAST);
+    }
+
+    private static JButton createButton(JButton button, String icon) {
+        Theme.icon(button, icon, 26);
+        button.setFont(Theme.font(Font.BOLD, 20));
+        button.setIconTextGap(12);
+        button.setPreferredSize(new Dimension(280, 64));
+        return button;
     }
 }

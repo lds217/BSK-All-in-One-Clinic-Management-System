@@ -84,7 +84,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 | Language / build | Java 21, Maven, Lombok |
 | Networking | Netty 4 (WebSocket) |
 | Database | SQLite (`sqlite-jdbc`) + HikariCP |
-| UI | Swing, SwingX, JDatePicker |
+| UI | Swing with FlatLaf, SwingX, JDatePicker |
 | Imaging | webcam-capture, JavaCV (OpenCV + FFmpeg) |
 | Reports | JasperReports 7, Barcode4J, ZXing (QR) |
 | Export | Apache POI (Excel) |

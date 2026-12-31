@@ -19,7 +19,8 @@ public class MainFrame extends JFrame {
 
     public MainFrame() {
         setTitle("BSK");
-        setSize(800, 600);
+        setSize(800, 600); // only if it is made smaller by hand
+        setExtendedState(JFrame.MAXIMIZED_BOTH);
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         setLocationRelativeTo(null);
 

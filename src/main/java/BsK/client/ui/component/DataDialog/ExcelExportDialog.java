@@ -1,7 +1,9 @@
 package BsK.client.ui.component.DataDialog;
 
 import BsK.client.network.handler.ClientHandler;
+import BsK.client.ui.component.common.DateFields;
 import BsK.client.ui.component.common.DateLabelFormatter;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.GetExportDataRequest;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.date.DateUtils;
@@ -10,7 +12,6 @@ import org.jdatepicker.impl.JDatePickerImpl;
 import org.jdatepicker.impl.UtilDateModel;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.FocusAdapter;
@@ -46,18 +47,15 @@ public class ExcelExportDialog extends JDialog {
 
     private void initializeDialog() {
         setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        setSize(500, 460); // Increased height slightly
+        Theme.size(this, 540, 440);
         setLocationRelativeTo(getParent());
         setResizable(false);
 
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        JPanel mainPanel = Theme.page(new BorderLayout(12, 12));
 
         // Title
-        JLabel titleLabel = new JLabel("Cấu Hình Xuất Dữ Liệu Excel");
-        titleLabel.setFont(new Font("Arial", Font.BOLD, 18));
+        JLabel titleLabel = Theme.label("Cấu Hình Xuất Dữ Liệu Excel", Font.BOLD, 20, Theme.INK);
         titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        titleLabel.setBorder(new EmptyBorder(0, 0, 15, 0));
         mainPanel.add(titleLabel, BorderLayout.NORTH);
 
         // Form Panel
@@ -72,32 +70,22 @@ public class ExcelExportDialog extends JDialog {
     }
 
     private JPanel createFormPanel() {
-        JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createTitledBorder("Tùy Chọn Xuất"),
-                new EmptyBorder(15, 15, 15, 15)
-        ));
+        JPanel formPanel = Theme.card(new JPanel(new GridBagLayout()), "Tùy Chọn Xuất", 0, 10, 0, 10);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 5, 10, 5); // Increased vertical spacing
+        gbc.insets = new Insets(8, 5, 8, 5);
         gbc.anchor = GridBagConstraints.WEST;
         gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        Font labelFont = new Font("Arial", Font.BOLD, 13);
-        Font textFont = new Font("Arial", Font.PLAIN, 13);
 
         // --- Row 0: From Date ---
         gbc.gridx = 0;
         gbc.gridy = 0;
         gbc.weightx = 0;
-        JLabel fromLabel = new JLabel("Từ ngày:");
-        fromLabel.setFont(labelFont);
-        formPanel.add(fromLabel, gbc);
+        formPanel.add(Theme.fieldLabel("Từ ngày:"), gbc);
 
         gbc.gridx = 1;
         gbc.weightx = 1.0;
         fromDatePicker = createDatePicker();
-        // Remove fixed preferred size to let layout manager handle it
         // Set default to first day of current month
         Calendar cal = Calendar.getInstance(DateUtils.VIETNAM_TIMEZONE);
         cal.set(Calendar.DAY_OF_MONTH, 1);
@@ -109,9 +97,7 @@ public class ExcelExportDialog extends JDialog {
         gbc.gridx = 0;
         gbc.gridy = 1;
         gbc.weightx = 0;
-        JLabel toLabel = new JLabel("Đến ngày:");
-        toLabel.setFont(labelFont);
-        formPanel.add(toLabel, gbc);
+        formPanel.add(Theme.fieldLabel("Đến ngày:"), gbc);
 
         gbc.gridx = 1;
         gbc.weightx = 1.0;
@@ -147,34 +133,12 @@ public class ExcelExportDialog extends JDialog {
             }
         });
 
-        // --- Row 2: Doctor Filter (DISABLED - always exports all doctors) ---
-        // gbc.gridx = 0;
-        // gbc.gridy = 2;
-        // gbc.weightx = 0;
-        // JLabel doctorLabel = new JLabel("Bác sĩ:");
-        // doctorLabel.setFont(labelFont);
-        // formPanel.add(doctorLabel, gbc);
-
-        // gbc.gridx = 1;
-        // gbc.weightx = 1.0;
-        // doctorComboBox = new JComboBox<>();
-        // doctorComboBox.setFont(textFont);
-        // doctorComboBox.addItem("Tất cả");
-        // if (LocalStorage.doctorsName != null) {
-        //     for (DoctorItem doctor : LocalStorage.doctorsName) {
-        //         doctorComboBox.addItem(doctor.getName());
-        //     }
-        // }
-        // doctorComboBox.setPreferredSize(new Dimension(doctorComboBox.getPreferredSize().width, 30)); 
-        // formPanel.add(doctorComboBox, gbc);
-
         // --- Row 3: Include Medicine Checkbox ---
         gbc.gridx = 0;
         gbc.gridy = 3;
         gbc.gridwidth = 2;
         gbc.insets = new Insets(15, 5, 5, 5); // Add extra space before checkboxes
         includeMedicineCheckbox = new JCheckBox("Bao gồm thông tin thuốc (đơn thuốc)");
-        includeMedicineCheckbox.setFont(textFont);
         includeMedicineCheckbox.setSelected(false);
         formPanel.add(includeMedicineCheckbox, gbc);
 
@@ -184,7 +148,6 @@ public class ExcelExportDialog extends JDialog {
         gbc.gridwidth = 2;
         gbc.insets = new Insets(5, 5, 5, 5);
         includeServiceCheckbox = new JCheckBox("Bao gồm thông tin dịch vụ");
-        includeServiceCheckbox.setFont(textFont);
         includeServiceCheckbox.setSelected(false);
         formPanel.add(includeServiceCheckbox, gbc);
 
@@ -198,13 +161,7 @@ public class ExcelExportDialog extends JDialog {
         p.put("text.year", "Năm");
         p.put("text.today", "Hôm nay");
         JDatePanelImpl datePanel = new JDatePanelImpl(model, p);
-        JDatePickerImpl datePicker = new JDatePickerImpl(datePanel, new DateLabelFormatter());
-        
-        // Improve styling of the text field inside date picker
-        JFormattedTextField textField = datePicker.getJFormattedTextField();
-        textField.setFont(new Font("Arial", Font.PLAIN, 13));
-        textField.setPreferredSize(new Dimension(150, 30)); // Consistent height
-        
+        JDatePickerImpl datePicker = DateFields.style(new JDatePickerImpl(datePanel, new DateLabelFormatter()));
         setupDateFieldForDirectInput(datePicker);
         return datePicker;
     }
@@ -218,7 +175,7 @@ public class ExcelExportDialog extends JDialog {
             public void focusGained(FocusEvent e) {
                 SwingUtilities.invokeLater(() -> {
                     if (textField.getText().isEmpty()) {
-                        textField.setForeground(Color.BLACK);
+                        textField.setForeground(Theme.INK);
                     }
                     textField.selectAll();
                 });
@@ -227,27 +184,19 @@ public class ExcelExportDialog extends JDialog {
             @Override
             public void focusLost(FocusEvent e) {
                 if (textField.getText().isEmpty()) {
-                    textField.setForeground(Color.GRAY);
+                    textField.setForeground(Theme.GRAY);
                 }
             }
         });
     }
 
     private JPanel createButtonPanel() {
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 10));
-        buttonPanel.setBorder(new EmptyBorder(10, 0, 0, 0));
+        JPanel buttonPanel = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 12, 0));
 
-        exportButton = new JButton("Xuất Excel");
-        exportButton.setFont(new Font("Arial", Font.BOLD, 14));
-        exportButton.setBackground(new Color(66, 157, 21));
-        exportButton.setForeground(Color.WHITE);
-        exportButton.setPreferredSize(new Dimension(140, 40));
-        exportButton.setFocusPainted(false);
+        exportButton = Theme.icon(Theme.button("Xuất Excel", Theme.GREEN), "download", 20);
         exportButton.addActionListener(e -> handleExport());
 
-        cancelButton = new JButton("Hủy");
-        cancelButton.setFont(new Font("Arial", Font.BOLD, 14));
-        cancelButton.setPreferredSize(new Dimension(100, 40));
+        cancelButton = Theme.plainButton("Hủy");
         cancelButton.addActionListener(e -> dispose());
 
         buttonPanel.add(exportButton);

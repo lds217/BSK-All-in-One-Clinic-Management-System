@@ -20,11 +20,12 @@
     <build>
         <sourceDirectory>../src/main/java</sourceDirectory>
         <resources>
-            <!-- The clips of the spoken calls, for CallVoiceTest -->
+            <!-- The clips of the spoken calls, for CallVoiceTest, and the icons of the buttons -->
             <resource>
                 <directory>../src/main/resources</directory>
                 <includes>
                     <include>assets/audio/**</include>
+                    <include>assets/icon/**</include>
                 </includes>
             </resource>
         </resources>
@@ -56,8 +57,10 @@
                                 <include>BsK/client/ui/component/common/PrescriptionInput.java</include>
                                 <include>BsK/client/ui/component/CheckUpPage/VisitImages.java</include>
                                 <include>BsK/client/ui/component/QueueViewPage/CallVoice.java</include>
+                                <include>BsK/client/ui/component/common/Icons.java</include>
                                 <include>BsK/client/ui/component/common/RoundedButtonUI.java</include>
                                 <include>BsK/client/ui/component/common/RoundedPanel.java</include>
+                                <include>BsK/client/ui/component/common/Theme.java</include>
                             </includes>
                             <excludes>
                                 <exclude>BsK/server/test/**</exclude>
@@ -89,6 +92,7 @@
     </build>
     <!-- Same versions as ../pom.xml; only what the server and common packages need. -->
     <dependencies>
+        <dependency><groupId>com.formdev</groupId><artifactId>flatlaf</artifactId><version>3.4.1</version></dependency>
         <dependency><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId><version>2.11.0</version></dependency>
         <dependency><groupId>io.github.classgraph</groupId><artifactId>classgraph</artifactId><version>4.8.179</version></dependency>
         <dependency><groupId>io.netty</groupId><artifactId>netty-all</artifactId><version>4.1.116.Final</version></dependency>

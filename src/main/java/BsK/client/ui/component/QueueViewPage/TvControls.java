@@ -1,11 +1,11 @@
 package BsK.client.ui.component.QueueViewPage;
 
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.CallPatientRequest;
 import BsK.common.packet.res.CallPatientResponse;
 import BsK.common.util.RoomCalls;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -13,14 +13,10 @@ import java.util.List;
 
 /** Small window beside the program: switches the TV on and off, and calls ticket numbers into the rooms. */
 class TvControls extends JDialog {
-    private static final Color TEAL = new Color(0, 150, 136);
-    private static final Color BLUE = new Color(33, 150, 243);
-    private static final Color GREEN = new Color(46, 204, 113);
-    private static final Color GRAY = new Color(120, 120, 120);
     /** A double click must not call two patients. */
     private static final int CALL_PAUSE_MS = 1000;
 
-    private final JButton tvButton = button("", TEAL);
+    private final JButton tvButton = Theme.icon(button("", Theme.TEAL), "monitor", 22);
     private final JCheckBox sound = new JCheckBox("Đọc số bằng giọng nói", TvQueue.isSoundOn());
     private final JSpinner number = new JSpinner(new SpinnerNumberModel(1, 1, 999, 1));
     private int suggested = 1;
@@ -35,12 +31,9 @@ class TvControls extends JDialog {
         super(app, "Màn hình chờ TV", ModalityType.MODELESS);
         callPause.setRepeats(false);
 
-        JPanel content = new JPanel();
-        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        content.setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
-        content.add(tvPanel(app));
-        content.add(Box.createVerticalStrut(8));
-        content.add(callPanel());
+        JPanel content = Theme.page(new BorderLayout(0, 12));
+        content.add(tvPanel(app), BorderLayout.NORTH);
+        content.add(callPanel(), BorderLayout.CENTER);
         setContentPane(content);
 
         refresh();
@@ -52,70 +45,50 @@ class TvControls extends JDialog {
     private JPanel tvPanel(Window app) {
         tvButton.addActionListener(e -> TvQueue.toggleTv(app));
 
-        JPanel panel = section("Màn hình TV");
-        GridBagConstraints c = constraints();
-        panel.add(tvButton, c);
+        JPanel panel = Theme.card(new JPanel(new GridBagLayout()), "Màn hình TV");
+        panel.add(tvButton, at(0, 0, 3));
 
-        sound.setFont(new Font("Arial", Font.BOLD, 14));
-        sound.setFocusPainted(false);
+        sound.setFont(Theme.font(Font.BOLD, 16));
         sound.addActionListener(e -> TvQueue.setSoundOn(sound.isSelected()));
-        c.gridy = 1;
-        panel.add(sound, c);
+        panel.add(sound, at(0, 1, 3));
         return panel;
     }
 
     private JPanel callPanel() {
-        JPanel panel = section("Gọi số");
-        GridBagConstraints c = constraints();
+        JPanel panel = Theme.card(new JPanel(new GridBagLayout()), "Gọi số");
 
-        JLabel nextLabel = new JLabel("Số tiếp theo:", SwingConstants.RIGHT);
-        nextLabel.setFont(new Font("Arial", Font.BOLD, 16));
-        panel.add(nextLabel, c);
-        number.setFont(new Font("Arial", Font.BOLD, 34));
+        panel.add(Theme.label("Số tiếp theo:", Font.BOLD, 18, Theme.INK), at(0, 0, 1));
+        number.setFont(Theme.font(Font.BOLD, 34));
         ((JSpinner.DefaultEditor) number.getEditor()).getTextField().setHorizontalAlignment(SwingConstants.CENTER);
-        c.gridx = 1;
-        c.gridwidth = 2;
-        panel.add(number, c);
+        panel.add(number, at(1, 0, 2));
 
-        c.gridy = 1;
-        c.gridx = 0;
-        c.gridwidth = 3;
-        JPanel callRow = new JPanel(new GridLayout(1, TvQueue.ROOMS, 10, 0));
+        JPanel callRow = Theme.transparent(new GridLayout(1, TvQueue.ROOMS, 10, 0));
         for (int i = 1; i <= TvQueue.ROOMS; i++) {
             int room = i;
-            JButton call = button("Gọi vào Phòng " + room, BLUE);
-            call.setFont(new Font("Arial", Font.BOLD, 16));
-            call.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
+            JButton call = Theme.iconAbove(button("Gọi vào Phòng " + room, Theme.ACCENT), "volume-2", 28);
+            call.setPreferredSize(new Dimension(175, 86));
             call.addActionListener(e -> callNumber(room));
             callButtons.add(call);
             callRow.add(call);
         }
-        panel.add(callRow, c);
+        panel.add(callRow, at(0, 1, 3));
 
-        c.gridwidth = 1;
         for (int i = 0; i < TvQueue.ROOMS; i++) {
             int room = i + 1;
-            roomLabels[i] = new JLabel();
-            roomLabels[i].setFont(new Font("Arial", Font.BOLD, 16));
-            againButtons[i] = button("Gọi lại", BLUE);
+            roomLabels[i] = Theme.label("", Font.BOLD, 18, Theme.INK);
+            againButtons[i] = Theme.icon(button("Gọi lại", Theme.ACCENT), "volume-2", 22);
             againButtons[i].addActionListener(e -> callAgain(room));
-            freeButtons[i] = button("Phòng trống", GREEN);
+            freeButtons[i] = Theme.icon(button("Phòng trống", Theme.GREEN), "check", 22);
             freeButtons[i].addActionListener(e -> TvQueue.send(RoomCalls.free(room)));
-            c.gridy = 2 + i;
-            c.gridx = 0;
-            panel.add(roomLabels[i], c);
-            c.gridx = 1;
-            panel.add(againButtons[i], c);
-            c.gridx = 2;
-            panel.add(freeButtons[i], c);
+            roomLabels[i].setPreferredSize(againButtons[i].getPreferredSize()); // for three equal columns
+            panel.add(roomLabels[i], at(0, 2 + i, 1));
+            panel.add(againButtons[i], at(1, 2 + i, 1));
+            panel.add(freeButtons[i], at(2, 2 + i, 1));
         }
 
-        JButton startOver = button("Bắt đầu lại từ số 1", GRAY);
+        JButton startOver = Theme.icon(button("Bắt đầu lại từ số 1", Theme.GRAY), "refresh-cw", 22);
         startOver.addActionListener(e -> startOver());
-        c.gridx = 0;
-        c.gridy++;
-        c.gridwidth = 3;
-        panel.add(startOver, c);
+        panel.add(startOver, at(0, 2 + TvQueue.ROOMS, 3));
         return panel;
     }
 
@@ -171,30 +144,16 @@ class TvControls extends JDialog {
         }
     }
 
-    private static JPanel section(String title) {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(BorderFactory.createEtchedBorder(), title,
-                TitledBorder.LEADING, TitledBorder.TOP, new Font("Arial", Font.BOLD, 14), new Color(50, 50, 50)));
-        return panel;
-    }
-
-    private static GridBagConstraints constraints() {
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
-        c.gridy = 0;
-        c.weightx = 1;
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.insets = new Insets(5, 8, 5, 8);
-        return c;
+    /** A place in one of the rows, which all have three columns. */
+    private static GridBagConstraints at(int column, int row, int width) {
+        return new GridBagConstraints(column, row, width, 1, 1, 0, GridBagConstraints.CENTER, GridBagConstraints.HORIZONTAL,
+                new Insets(row == 0 ? 0 : 10, column == 0 ? 0 : 10, 0, 0), 0, 0);
     }
 
     private static JButton button(String text, Color color) {
-        JButton button = new JButton(text);
-        button.setFont(new Font("Arial", Font.BOLD, 14));
-        button.setBackground(color);
-        button.setForeground(Color.WHITE);
-        button.setFocusPainted(false);
-        button.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+        JButton button = Theme.button(text, color);
+        button.setFont(Theme.font(Font.BOLD, 16));
+        button.setPreferredSize(new Dimension(165, 46));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }

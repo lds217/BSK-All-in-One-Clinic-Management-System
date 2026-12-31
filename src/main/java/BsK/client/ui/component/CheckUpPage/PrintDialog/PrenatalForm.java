@@ -1,15 +1,13 @@
 package BsK.client.ui.component.CheckUpPage.PrintDialog;
 
 import BsK.client.LocalStorage;
-import BsK.client.ui.component.SummaryPage.Ui;
+import BsK.client.ui.component.common.DateFields;
 import BsK.client.ui.component.common.DateLabelFormatter;
+import BsK.client.ui.component.common.Theme;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -26,7 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
-import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -66,7 +64,7 @@ public class PrenatalForm extends JDialog {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
 
     private final Visit visit;
-    private final JTextField reason = field("Khám thai định kỳ", 20);
+    private final JTextField reason = new JTextField("Khám thai định kỳ", 20);
     private final JSpinner weeks = spinner(42);
     private final JSpinner days = spinner(6);
     private final JDatePickerImpl dueDate = datePicker(null);
@@ -75,7 +73,7 @@ public class PrenatalForm extends JDialog {
     private final JTextArea suggestion;
     private final JSpinner leaveDays = spinner(180);
     private final JDatePickerImpl leaveFrom;
-    private final JLabel leaveTo = Ui.label("", Font.PLAIN, 14, Ui.INK);
+    private final JLabel leaveTo = new JLabel();
     private final JDatePickerImpl reCheckupDate;
     private LocalDate calculatedDueDate;
 
@@ -89,27 +87,25 @@ public class PrenatalForm extends JDialog {
         leaveFrom = datePicker(date(visit.checkupDate()));
         reCheckupDate = datePicker(date(visit.reCheckupDate()));
 
-        JPanel form = Ui.transparent(new GridBagLayout());
+        JPanel form = Theme.card(new JPanel(new GridBagLayout()), visit.patientName());
         addRow(form, "Lý do khám", reason, 0);
-        addRow(form, "Tuổi thai", line(weeks, text("tuần"), days, text("ngày"), text("     Ngày dự sanh"), dueDate), 0);
+        addRow(form, "Tuổi thai", line(weeks, new JLabel("tuần"), days, new JLabel("ngày"), Box.createHorizontalStrut(20),
+                Theme.fieldLabel("Ngày dự sanh"), dueDate), 0);
         addRow(form, "Chẩn đoán", scroll(diagnosis), 1);
         addRow(form, "Kết luận", scroll(conclusion), 1);
         addRow(form, "Đề nghị", scroll(suggestion), 1);
-        addRow(form, "Số ngày nghỉ", line(leaveDays, text("ngày, từ ngày"), leaveFrom, leaveTo), 0);
+        addRow(form, "Số ngày nghỉ", line(leaveDays, new JLabel("ngày, từ ngày"), leaveFrom, leaveTo), 0);
         addRow(form, "Tái khám", line(reCheckupDate), 0);
 
-        JButton close = Ui.button("Đóng", Ui.UNSELECTED, Ui.INK);
+        JButton close = Theme.shortcut(Theme.plainButton("Đóng"), "Esc");
         close.addActionListener(e -> dispose());
-        JButton print = Ui.button("In phiếu", Ui.ACCENT, Color.WHITE);
+        JButton print = Theme.icon(Theme.button("In phiếu", Theme.PURPLE), "printer", 20);
         print.addActionListener(e -> print());
-        JPanel buttons = Ui.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.add(close);
         buttons.add(print);
 
-        JPanel content = new JPanel(new BorderLayout(0, 12));
-        content.setBackground(Color.WHITE);
-        content.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        content.add(Ui.label(visit.patientName(), Font.BOLD, 18, Ui.INK), BorderLayout.NORTH);
+        JPanel content = Theme.page(new BorderLayout(0, 12));
         content.add(form, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         setContentPane(content);
@@ -279,9 +275,9 @@ public class PrenatalForm extends JDialog {
     private static void addRow(JPanel form, String name, Component value, double height) {
         GridBagConstraints cell = new GridBagConstraints();
         cell.gridy = form.getComponentCount() / 2;
-        cell.insets = new Insets(5, 0, 5, 14);
+        cell.insets = new Insets(height > 0 ? 11 : 5, 0, 5, 14); // level with the first line of the text
         cell.anchor = height > 0 ? GridBagConstraints.NORTHWEST : GridBagConstraints.WEST;
-        form.add(Ui.label(name, Font.BOLD, 14, Ui.INK), cell);
+        form.add(Theme.fieldLabel(name), cell);
         cell.insets = new Insets(5, 0, 5, 0);
         cell.fill = GridBagConstraints.BOTH;
         cell.weightx = 1;
@@ -290,22 +286,13 @@ public class PrenatalForm extends JDialog {
     }
 
     private static JPanel line(Component... parts) {
-        JPanel line = Ui.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JPanel line = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
         for (Component part : parts) {
             line.add(part);
-            line.add(text("  "));
+            line.add(Box.createHorizontalStrut(8));
         }
+        line.setMinimumSize(line.getPreferredSize()); // else it loses its lower edge once a long text needs a scroll bar
         return line;
-    }
-
-    private static JLabel text(String text) {
-        return Ui.label(text, Font.PLAIN, 14, Ui.INK);
-    }
-
-    private static JTextField field(String text, int columns) {
-        JTextField field = new JTextField(text == null ? "" : text, columns);
-        field.setFont(Ui.font(Font.PLAIN, 14));
-        return field;
     }
 
     /** The same date picker as on the check-up page. */
@@ -314,27 +301,22 @@ public class PrenatalForm extends JDialog {
         words.put("text.month", "Tháng");
         words.put("text.year", "Năm");
         words.put("text.today", "Hôm nay");
-        JDatePickerImpl picker = new JDatePickerImpl(new JDatePanelImpl(new UtilDateModel(), words), new DateLabelFormatter());
+        JDatePickerImpl picker = DateFields.style(
+                new JDatePickerImpl(new JDatePanelImpl(new UtilDateModel(), words), new DateLabelFormatter()));
         picker.setTextEditable(true);
-        picker.setPreferredSize(new Dimension(150, 28));
-        picker.getJFormattedTextField().setFont(Ui.font(Font.PLAIN, 14));
         picker.getJFormattedTextField().setToolTipText("Nhập ngày theo định dạng dd/mm/yyyy");
         show(picker, date);
         return picker;
     }
 
     private static JSpinner spinner(int max) {
-        JSpinner spinner = new JSpinner(new SpinnerNumberModel(0, 0, max, 1));
-        spinner.setFont(Ui.font(Font.PLAIN, 14));
-        return spinner;
+        return new JSpinner(new SpinnerNumberModel(0, 0, max, 1));
     }
 
     private static JTextArea area(String text) {
         JTextArea area = new JTextArea(text == null ? "" : text.trim(), 3, 48);
-        area.setFont(Ui.font(Font.PLAIN, 14));
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
-        area.setMargin(new Insets(4, 6, 4, 6));
         area.setCaretPosition(0);
         return area;
     }

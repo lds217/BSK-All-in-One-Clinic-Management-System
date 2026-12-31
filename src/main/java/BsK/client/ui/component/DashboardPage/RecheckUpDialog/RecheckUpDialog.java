@@ -8,8 +8,6 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
 import javax.swing.*;
-import javax.swing.border.CompoundBorder;
-import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -25,6 +23,7 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.*;
 import BsK.client.network.handler.ClientHandler;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.util.network.NetworkUtil;
 import BsK.common.util.date.DateUtils;
 import BsK.common.packet.req.GetRecheckUpListRequest;
@@ -43,7 +42,6 @@ public class RecheckUpDialog extends JDialog {
     private JTextArea contentInputArea;
     private JTextArea previewMessageArea;
     private JCheckBox includeTemplateCheckbox;
-    private JTextArea deepLinkTextArea;
 
     private int currentCheckUpId = 0;
     
@@ -82,39 +80,32 @@ public class RecheckUpDialog extends JDialog {
 
     private void initializeDialog() {
         setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        setSize(1200, 800);
+        Theme.size(this, 1320, 860);
         setLocationRelativeTo(getParent());
-        setLayout(new BorderLayout());
-        getContentPane().setBackground(new Color(245, 247, 250));
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, createLeftPanel(), createRightPanel());
-        splitPane.setDividerLocation(750);
+        splitPane.setDividerLocation(730);
         splitPane.setResizeWeight(0.65);
-        splitPane.setBorder(null);
+        splitPane.setOpaque(false);
 
-        add(splitPane, BorderLayout.CENTER);
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(splitPane, BorderLayout.CENTER);
+        setContentPane(page);
     }
 
     // MODIFIED: The left panel now includes a filter panel at the top
     private JPanel createLeftPanel() {
-        JPanel leftPanel = new JPanel(new BorderLayout(10, 10));
-        leftPanel.setBorder(new EmptyBorder(15, 15, 15, 15));
-        leftPanel.setOpaque(false);
+        JPanel leftPanel = Theme.card(new JPanel(new BorderLayout(0, 10)), null);
 
         // NEW: Panel for the date filter ComboBox
-        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        filterPanel.setOpaque(false);
-        filterPanel.setBorder(new EmptyBorder(0, 0, 10, 0)); // Bottom padding
-
-        JLabel filterLabel = new JLabel("Lọc theo ngày tái khám: ");
-        filterLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        JPanel filterPanel = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
 
         String[] filterOptions = {"Hôm nay", "Ngày mai", "Trong 2 ngày tới", "Trong 3 ngày tới", "Trong 1 tuần tới"};
         dateFilterComboBox = new JComboBox<>(filterOptions);
-        dateFilterComboBox.setFont(new Font("Segoe UI", Font.PLAIN, 14));
         dateFilterComboBox.addActionListener(e -> filterAndDisplayTableData());
 
-        filterPanel.add(filterLabel);
+        filterPanel.add(Theme.fieldLabel("Lọc theo ngày tái khám:"));
+        filterPanel.add(Box.createHorizontalStrut(10));
         filterPanel.add(dateFilterComboBox);
         
         leftPanel.add(filterPanel, BorderLayout.NORTH); // Add filter to the top
@@ -122,9 +113,7 @@ public class RecheckUpDialog extends JDialog {
         return leftPanel;
     }
 
-    private JPanel createTablePanel() {
-        JPanel tablePanel = new JPanel(new BorderLayout());
-        tablePanel.setOpaque(false);
+    private JScrollPane createTablePanel() {
         String[] columnNames = {"Họ và tên", "Số điện thoại", "Ngày tái khám", "Ngày nhắc", "ID"};
         tableModel = new DefaultTableModel(columnNames, 0) {
             public boolean isCellEditable(int row, int column) { return false; }
@@ -135,10 +124,11 @@ public class RecheckUpDialog extends JDialog {
         recheckTable.getColumnModel().getColumn(4).setMinWidth(0);
         recheckTable.getColumnModel().getColumn(4).setMaxWidth(0);
         recheckTable.getColumnModel().getColumn(4).setWidth(0);
+        int[] widths = {280, 125, 138, 110};
+        for (int i = 0; i < widths.length; i++) {
+            recheckTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
 
-        recheckTable.setRowHeight(30);
-        recheckTable.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        recheckTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 14));
         recheckTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         recheckTable.getTableHeader().setReorderingAllowed(false);
 
@@ -148,90 +138,51 @@ public class RecheckUpDialog extends JDialog {
             }
         });
 
-        JScrollPane scrollPane = new JScrollPane(recheckTable);
-        tablePanel.add(scrollPane, BorderLayout.CENTER);
-        return tablePanel;
+        return new JScrollPane(recheckTable);
     }
 
     // MODIFIED: Updated the "Làm mới" button's action listener to be a full refresh
     private JPanel createRightPanel() {
-        JPanel rightPanel = new JPanel(new BorderLayout(10, 15));
-        rightPanel.setBorder(new EmptyBorder(15, 15, 15, 15));
-        rightPanel.setOpaque(false);
+        JPanel rightPanel = Theme.transparent(new BorderLayout(0, 12));
 
-        JPanel qrPanel = new JPanel(new GridBagLayout());
-        qrPanel.setBackground(Color.WHITE);
-        qrPanel.setBorder(BorderFactory.createTitledBorder("Mã QR"));
-        qrPanel.setPreferredSize(new Dimension(300, 300));
-        qrCodeLabel = new JLabel("Chọn bệnh nhân để tạo tin nhắn", SwingConstants.CENTER);
-        qrCodeLabel.setFont(new Font("Segoe UI", Font.ITALIC, 14));
+        JPanel qrPanel = Theme.card(new JPanel(new GridBagLayout()), "Mã QR", -25, 0, 0, 0); // the code is beside the title, not under it
+        qrCodeLabel = Theme.label("Chọn bệnh nhân để tạo tin nhắn", Font.PLAIN, 16, Theme.MUTED);
+        qrCodeLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        qrCodeLabel.setPreferredSize(new Dimension(280, 280)); // as large as the QR code
         qrPanel.add(qrCodeLabel);
         rightPanel.add(qrPanel, BorderLayout.NORTH);
 
-        JPanel centerContentPanel = new JPanel(new GridBagLayout());
-        centerContentPanel.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 0, 5, 0);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 1.0;
-
-        gbc.gridy = 0;
         sdtDisplayField = new JTextField();
         sdtDisplayField.setEditable(false);
-        sdtDisplayField.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        sdtDisplayField.setBackground(new Color(235, 235, 235));
-        sdtDisplayField.setBorder(createTitledCompoundBorder("SĐT (từ bảng)"));
-        centerContentPanel.add(sdtDisplayField, gbc);
-
-        gbc.gridy = 1; gbc.ipady = 0;
         includeTemplateCheckbox = new JCheckBox("Bao gồm mẫu tin nhắn", true);
-        includeTemplateCheckbox.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        includeTemplateCheckbox.setOpaque(false);
         includeTemplateCheckbox.addActionListener(e -> updatePreview());
-        centerContentPanel.add(includeTemplateCheckbox, gbc);
+        JPanel phonePanel = Theme.transparent(new BorderLayout(10, 0));
+        phonePanel.add(Theme.fieldLabel("SĐT (từ bảng):"), BorderLayout.WEST);
+        phonePanel.add(sdtDisplayField, BorderLayout.CENTER);
+        phonePanel.add(includeTemplateCheckbox, BorderLayout.EAST);
 
-        gbc.gridy = 2; gbc.ipady = 20;
         templateArea = new JTextArea();
         templateArea.setEditable(false);
-        templateArea.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        templateArea.setBackground(new Color(235, 235, 235));
-        templateArea.setLineWrap(true);
-        templateArea.setWrapStyleWord(true);
-        JScrollPane templateScrollPane = new JScrollPane(templateArea);
-        templateScrollPane.setBorder(createTitledCompoundBorder("Mẫu tin nhắn (tự động)"));
-        centerContentPanel.add(templateScrollPane, gbc);
-
-        gbc.gridy = 3; gbc.ipady = 40;
         contentInputArea = new JTextArea();
-        contentInputArea.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        contentInputArea.setLineWrap(true);
-        contentInputArea.setWrapStyleWord(true);
         contentInputArea.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { updatePreview(); }
             @Override public void removeUpdate(DocumentEvent e) { updatePreview(); }
             @Override public void changedUpdate(DocumentEvent e) { updatePreview(); }
         });
-        JScrollPane contentScrollPane = new JScrollPane(contentInputArea);
-        contentScrollPane.setBorder(createTitledCompoundBorder("Nội dung tin nhắn (tùy chọn)"));
-        centerContentPanel.add(contentScrollPane, gbc);
-
-        gbc.gridy = 4; gbc.ipady = 40;
         previewMessageArea = new JTextArea();
         previewMessageArea.setEditable(false);
-        previewMessageArea.setFont(new Font("Segoe UI", Font.ITALIC, 12));
-        previewMessageArea.setBackground(new Color(240, 240, 240));
-        previewMessageArea.setLineWrap(true);
-        previewMessageArea.setWrapStyleWord(true);
-        JScrollPane previewScrollPane = new JScrollPane(previewMessageArea);
-        previewScrollPane.setBorder(createTitledCompoundBorder("Xem trước tin nhắn (tổng hợp)"));
-        centerContentPanel.add(previewScrollPane, gbc);
 
+        JPanel messagePanel = Theme.transparent(new GridLayout(3, 1, 0, 8));
+        messagePanel.add(createTextPanel("Mẫu tin nhắn (tự động):", templateArea));
+        messagePanel.add(createTextPanel("Nội dung tin nhắn (tùy chọn):", contentInputArea));
+        messagePanel.add(createTextPanel("Xem trước tin nhắn (tổng hợp):", previewMessageArea));
+
+        JPanel centerContentPanel = Theme.card(new JPanel(new BorderLayout(0, 8)), null);
+        centerContentPanel.add(phonePanel, BorderLayout.NORTH);
+        centerContentPanel.add(messagePanel, BorderLayout.CENTER);
         rightPanel.add(centerContentPanel, BorderLayout.CENTER);
 
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-        buttonPanel.setOpaque(false);
-        JButton resetButton = new JButton("Làm mới");
-        resetButton.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        JButton resetButton = Theme.icon(Theme.plainButton("Làm mới"), "refresh-cw", 20);
         resetButton.addActionListener(e -> {
             // This action now fully refreshes the view and data
             dateFilterComboBox.setSelectedIndex(0); // Reset filter to "All"
@@ -240,13 +191,11 @@ public class RecheckUpDialog extends JDialog {
             // Request latest data from the server
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetRecheckUpListRequest());
         });
-        JButton generateButton = new JButton("Tạo Tin & QR");
-        generateButton.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        JButton generateButton = Theme.icon(Theme.button("Tạo Tin & QR", Theme.GREEN), "maximize", 20);
         generateButton.addActionListener(e -> {
             generateMessageAndQr();
         });
-        JButton addRemindDateButton = new JButton("Lưu ngày nhắc");
-        addRemindDateButton.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        JButton addRemindDateButton = Theme.icon(Theme.button("Lưu ngày nhắc", Theme.ACCENT), "save", 20);
         addRemindDateButton.addActionListener(e -> {
             if (currentCheckUpId != 0) {
                 NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new AddRemindDateRequest(String.valueOf(currentCheckUpId)));
@@ -255,12 +204,23 @@ public class RecheckUpDialog extends JDialog {
             }
         });
 
-        buttonPanel.add(resetButton);
-        buttonPanel.add(generateButton);
-        buttonPanel.add(addRemindDateButton);
+        JPanel buttonPanel = Theme.transparent(new GridLayout(1, 3, 10, 0));
+        for (JButton button : List.of(resetButton, generateButton, addRemindDateButton)) {
+            button.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            buttonPanel.add(button);
+        }
         rightPanel.add(buttonPanel, BorderLayout.SOUTH);
 
         return rightPanel;
+    }
+
+    private static JPanel createTextPanel(String name, JTextArea area) {
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        JPanel panel = Theme.transparent(new BorderLayout(0, 4));
+        panel.add(Theme.fieldLabel(name), BorderLayout.NORTH);
+        panel.add(new JScrollPane(area), BorderLayout.CENTER);
+        return panel;
     }
 
     // NEW: This method filters the master data list and populates the table
@@ -443,13 +403,5 @@ public class RecheckUpDialog extends JDialog {
         templateArea.setText("");
         contentInputArea.setText("");
         previewMessageArea.setText("");
-    }
-
-    private CompoundBorder createTitledCompoundBorder(String title) {
-        return new CompoundBorder(
-                BorderFactory.createTitledBorder(null, title, 0, 0,
-                        new Font("Segoe UI", Font.PLAIN, 12), new Color(60, 60, 60)),
-                new EmptyBorder(2, 5, 2, 5)
-        );
     }
 }

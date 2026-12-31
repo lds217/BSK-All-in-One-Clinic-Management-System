@@ -1,6 +1,9 @@
 package BsK.client.ui.component.common.TemplateDialog;
 
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.common.Icons;
+import BsK.client.ui.component.common.RoundedButtonUI;
+import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.AddTemplateReq;
 import BsK.common.packet.res.AddTemplateRes;
 import BsK.common.packet.req.DeleteTemplateReq;
@@ -14,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import BsK.common.entity.Template;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.rtf.RTFEditorKit;
 import javax.swing.text.StyledEditorKit;
@@ -22,18 +24,19 @@ import javax.swing.text.MutableAttributeSet;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.undo.UndoManager;
-import javax.swing.undo.UndoableEditSupport;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.font.TextAttribute;
+import java.awt.geom.Path2D;
 import java.io.ByteArrayOutputStream;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import java.io.StringReader;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Map;
 import javax.swing.SpinnerModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.JColorChooser;
@@ -42,7 +45,6 @@ import javax.swing.text.Document;
 
 @Slf4j
 public class TemplateDialog extends JDialog {
-    private MainFrame mainFrame;
     private final ResponseListener<AddTemplateRes> addTemplateResListener;
     private final ResponseListener<GetAllTemplatesRes> getAllTemplatesResListener;
     private final ResponseListener<EditTemplateRes> editTemplateResListener;
@@ -88,7 +90,6 @@ public class TemplateDialog extends JDialog {
 
     public TemplateDialog(MainFrame mainFrame) {
         super(mainFrame, "Quản lý mẫu", true);
-        this.mainFrame = mainFrame;
         
         this.getAllTemplatesResListener = this::handleGetAllTemplatesResponse;
         this.addTemplateResListener = this::handleAddTemplateResponse;
@@ -138,30 +139,27 @@ public class TemplateDialog extends JDialog {
         setupLayout();
         setupListeners();
         
-        setSize(900, 600);
+        Theme.size(this, 1280, 860);
         setLocationRelativeTo(mainFrame);
         setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
     }
     
     private void initializeComponents() {
         // Left panel components
-        idField = new JTextField(10);
+        idField = new JTextField(5);
         idField.setEditable(false);
-
         
         genderComboBox = new JComboBox<>(new String[]{"Chung", "Nam", "Nữ"});
         
         templateNameField = new JTextField(20);
         titleField = new JTextField(20);
         
-        diagnosisArea = new JTextArea(3, 20);
-        diagnosisArea.setLineWrap(true);
-        diagnosisArea.setWrapStyleWord(true);
+        diagnosisArea = createTextArea(3);
         
         imageCountComboBox = new JComboBox<>(new String[]{"0", "1", "2", "3", "4"});
         printTypeComboBox = new JComboBox<>(new String[]{"Ngang", "Dọc"});
         
-        sttField = new JTextField(10);
+        sttField = new JTextField(5);
         sttField.setToolTipText("Số thứ tự để sắp xếp mẫu (0 = mặc định)");
         
         visibleCheckBox = new JCheckBox("Ẩn");
@@ -177,11 +175,10 @@ public class TemplateDialog extends JDialog {
         };
         templateTable = new JTable(tableModel);
         templateTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        
-        // Set bigger font for better visibility
-        templateTable.setFont(new Font("Arial", Font.PLAIN, 14));
-        templateTable.getTableHeader().setFont(new Font("Arial", Font.BOLD, 14));
-        templateTable.setRowHeight(25); // Increase row height for better readability
+        for (int i = 0; i < 2; i++) { // the numbers need little space, the names get the rest
+            templateTable.getColumnModel().getColumn(i).setMinWidth(56);
+            templateTable.getColumnModel().getColumn(i).setMaxWidth(64);
+        }
         
         // Initialize recent colors if empty
         if (recentColors.isEmpty()) {
@@ -195,6 +192,7 @@ public class TemplateDialog extends JDialog {
         contentRTFField.setContentType("text/rtf");
         contentRTFField.setEditorKit(new RTFEditorKit());
         contentRTFField.setFont(new Font("Times New Roman", Font.PLAIN, 16)); // Set default font
+        contentRTFField.setForeground(new Color(51, 51, 51)); // stored and printed with the text, so it must stay as it was
         
         // Set up undo manager
         undoManager = new UndoManager();
@@ -204,38 +202,33 @@ public class TemplateDialog extends JDialog {
         // Add keyboard shortcuts for formatting and undo/redo
         setupRTFKeyboardShortcuts();
         
-        conclusionField = new JTextArea(5, 20);
-        conclusionField.setLineWrap(true);
-        conclusionField.setWrapStyleWord(true);
-        
-        suggestionField = new JTextArea(5, 20);
-        suggestionField.setLineWrap(true);
-        suggestionField.setWrapStyleWord(true);
+        conclusionField = createTextArea(5);
+        suggestionField = createTextArea(5);
         
         // Buttons
-        addNewButton = new JButton("Thêm mới");
-        cancelButton = new JButton("Làm mới");
-        saveButton = new JButton("Lưu");
-        deleteButton = new JButton("Xoá");
+        addNewButton = Theme.icon(Theme.button("Thêm mới", Theme.GREEN), "plus", 18);
+        cancelButton = Theme.icon(Theme.plainButton("Làm mới"), "refresh-cw", 18);
+        saveButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 18);
+        deleteButton = Theme.icon(Theme.button("Xoá", Theme.RED), "trash-2", 18);
+        saveButton.setEnabled(false);
+        deleteButton.setEnabled(false);
+    }
+    
+    private static JTextArea createTextArea(int rows) {
+        JTextArea area = new JTextArea(rows, 20);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        return area;
     }
     
     private void setupLayout() {
-        setLayout(new BorderLayout());
-        
-        // Create main split pane
-        JSplitPane mainSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        JSplitPane mainSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, createLeftPanel(), createRightPanel());
         mainSplitPane.setResizeWeight(0.3);
-        mainSplitPane.setDividerSize(3);
+        mainSplitPane.setOpaque(false);
         
-        // Left panel
-        JPanel leftPanel = createLeftPanel();
-        mainSplitPane.setLeftComponent(leftPanel);
-        
-        // Right panel
-        JPanel rightPanel = createRightPanel();
-        mainSplitPane.setRightComponent(rightPanel);
-        
-        add(mainSplitPane, BorderLayout.CENTER);
+        JPanel page = Theme.page(new BorderLayout());
+        page.add(mainSplitPane, BorderLayout.CENTER);
+        setContentPane(page);
 
         // Add Escape key listener to close dialog
         JRootPane rootPane = this.getRootPane();
@@ -251,190 +244,97 @@ public class TemplateDialog extends JDialog {
     }
     
     private JPanel createLeftPanel() {
-        JPanel leftPanel = new JPanel(new BorderLayout(3, 3));
-        leftPanel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-        
-        // Template info panel
-        JPanel infoPanel = new JPanel(new GridBagLayout());
-        infoPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Thông tin mẫu",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14),
-            new Color(63, 81, 181)
-        ));
-        
+        JPanel infoPanel = Theme.card(new JPanel(new GridBagLayout()), "Thông tin mẫu");
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(3, 3, 3, 3);
-        gbc.anchor = GridBagConstraints.WEST;
+        gbc.gridwidth = 4;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        infoPanel.add(createButtonPanel(), gbc);
         
-        // Row 1: Buttons
-        gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 4;
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
-        buttonPanel.add(addNewButton);
-        buttonPanel.add(cancelButton);
-        buttonPanel.add(saveButton);
-        buttonPanel.add(deleteButton);
-        infoPanel.add(buttonPanel, gbc);
-        
-        // Row 2: Id and Gender
-        gbc.gridwidth = 1;
-        gbc.gridx = 0; gbc.gridy = 1;
-        infoPanel.add(new JLabel("Id:"), gbc);
-        gbc.gridx = 1;
-        infoPanel.add(idField, gbc);
-
+        addField(infoPanel, "ID:", idField, 0, 1, 1);
+        addField(infoPanel, "Giới:", genderComboBox, 2, 1, 1);
+        addField(infoPanel, "Tên mẫu:", templateNameField, 0, 2, 3);
+        addField(infoPanel, "Tiêu đề:", titleField, 0, 3, 3);
+        addField(infoPanel, "Chẩn đoán:", new JScrollPane(diagnosisArea), 0, 4, 3);
+        addField(infoPanel, "Số lượng hình:", imageCountComboBox, 0, 5, 1);
+        addField(infoPanel, "Kiểu in:", printTypeComboBox, 2, 5, 1);
+        addField(infoPanel, "STT:", sttField, 0, 6, 1);
         gbc.gridx = 2;
-        infoPanel.add(new JLabel("Giới:"), gbc);
-        gbc.gridx = 3;
-        infoPanel.add(genderComboBox, gbc);
-
-        // Row 3: Tên mẫu
-        gbc.gridwidth = 1;
-        gbc.gridx = 0; gbc.gridy = 2;
-        infoPanel.add(new JLabel("Tên mẫu:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 3; gbc.fill = GridBagConstraints.HORIZONTAL;
-        infoPanel.add(templateNameField, gbc);
-        
-        // Row 4: Tiêu đề
-        gbc.gridwidth = 1; gbc.fill = GridBagConstraints.NONE;
-        gbc.gridx = 0; gbc.gridy = 3;
-        infoPanel.add(new JLabel("Tiêu đề:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 3; gbc.fill = GridBagConstraints.HORIZONTAL;
-        infoPanel.add(titleField, gbc);
-        
-        // Row 5: Chẩn đoán
-        gbc.gridwidth = 1; gbc.fill = GridBagConstraints.NONE;
-        gbc.gridx = 0; gbc.gridy = 4;
-        infoPanel.add(new JLabel("Chẩn đoán:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 3; gbc.gridheight = 2;
-        gbc.fill = GridBagConstraints.BOTH;
-        infoPanel.add(new JScrollPane(diagnosisArea), gbc);
-        
-        // Row 6: Số lượng hình, Kiểu in
-        gbc.gridheight = 1; gbc.fill = GridBagConstraints.NONE;
-        gbc.gridwidth = 1;
-        gbc.gridx = 0; gbc.gridy = 6;
-        infoPanel.add(new JLabel("Số lượng hình:"), gbc);
-        gbc.gridx = 1;
-        infoPanel.add(imageCountComboBox, gbc);
-        
-        gbc.gridx = 2;
-        infoPanel.add(new JLabel("Kiểu in:"), gbc);
-        gbc.gridx = 3;
-        infoPanel.add(printTypeComboBox, gbc);
-        
-        // Row 7: STT and Visible checkbox
-        gbc.gridx = 0; gbc.gridy = 7; gbc.gridwidth = 1;
-        infoPanel.add(new JLabel("STT:"), gbc);
-        gbc.gridx = 1;
-        infoPanel.add(sttField, gbc);
-        
-        gbc.gridx = 2; gbc.gridwidth = 2;
+        gbc.gridy = 6;
+        gbc.gridwidth = 2;
+        gbc.insets = new Insets(8, 14, 0, 0);
         infoPanel.add(visibleCheckBox, gbc);
-        
-        leftPanel.add(infoPanel, BorderLayout.CENTER);
-        
-        saveButton.setEnabled(false);
-        deleteButton.setEnabled(false);
-        
-        // Template table at bottom
-        JPanel tablePanel = new JPanel(new BorderLayout());
-        tablePanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Danh sách mẫu",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 12),
-            new Color(63, 81, 181)
-        ));
         
         JScrollPane tableScrollPane = new JScrollPane(templateTable);
         tableScrollPane.setPreferredSize(new Dimension(0, 150));
+        JPanel tablePanel = Theme.card(new JPanel(new BorderLayout()), "Danh sách mẫu");
         tablePanel.add(tableScrollPane, BorderLayout.CENTER);
         
-        leftPanel.add(tablePanel, BorderLayout.SOUTH);
-        
+        JPanel leftPanel = Theme.transparent(new BorderLayout(0, 12));
+        leftPanel.add(infoPanel, BorderLayout.NORTH);
+        leftPanel.add(tablePanel, BorderLayout.CENTER);
         return leftPanel;
     }
     
+    private JPanel createButtonPanel() {
+        JPanel buttonPanel = Theme.transparent(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1;
+        for (JButton button : List.of(addNewButton, cancelButton, saveButton, deleteButton)) {
+            button.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+            buttonPanel.add(button, gbc);
+            gbc.insets = new Insets(0, 8, 0, 0);
+        }
+        return buttonPanel;
+    }
+    
+    /** The name in this column, and beside it the field, which is one or three columns wide. */
+    private static void addField(JPanel panel, String name, JComponent field, int column, int row, int width) {
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = column;
+        gbc.gridy = row;
+        gbc.anchor = field instanceof JScrollPane ? GridBagConstraints.NORTHWEST : GridBagConstraints.WEST;
+        gbc.insets = new Insets(field instanceof JScrollPane ? 14 : 8, column == 0 ? 0 : 14, 0, 8);
+        panel.add(Theme.fieldLabel(name), gbc);
+        gbc.gridx = column + 1;
+        gbc.gridwidth = width;
+        gbc.weightx = 1;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.insets = new Insets(8, 0, 0, 0);
+        panel.add(field, gbc);
+    }
+    
     private JPanel createRightPanel() {
-        JPanel rightPanel = new JPanel(new BorderLayout(3, 3));
-        rightPanel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-        
-        // Top: RTF Content with toolbar
-        JPanel contentPanel = new JPanel(new BorderLayout());
-        contentPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Nội dung",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 14),
-            new Color(63, 81, 181)
-        ));
-        
-        // Add recommendation label
-        JLabel recommendLabel = new JLabel("Chú thích: Nên dùng font từ 20 đến 24, font chữ Times New Roman.");
-        recommendLabel.setFont(new Font("Arial", Font.ITALIC, 13));
-        recommendLabel.setForeground(new Color(200, 60, 60));
-        recommendLabel.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        contentPanel.add(recommendLabel, BorderLayout.SOUTH);
-
-        // Create formatting toolbar for RTF content
-        JToolBar contentToolbar = createContentToolbar();
-        contentPanel.add(contentToolbar, BorderLayout.NORTH);
-        
-        JScrollPane contentScrollPane = new JScrollPane(contentRTFField);
-        contentScrollPane.setPreferredSize(new Dimension(0, 250));
-        contentPanel.add(contentScrollPane, BorderLayout.CENTER);
-        
-        rightPanel.add(contentPanel, BorderLayout.CENTER);
+        JPanel contentPanel = Theme.card(new JPanel(new BorderLayout(0, 8)), "Nội dung");
+        contentPanel.add(createContentToolbar(), BorderLayout.NORTH);
+        contentPanel.add(new JScrollPane(contentRTFField), BorderLayout.CENTER);
+        contentPanel.add(Theme.label("Chú thích: Nên dùng font từ 20 đến 24, font chữ Times New Roman.", Font.BOLD, 14, Theme.RED),
+                BorderLayout.SOUTH);
         
         // Bottom: Conclusion and Suggestion side by side
-        JPanel bottomPanel = new JPanel(new GridLayout(1, 2, 5, 0));
+        JPanel bottomPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
+        bottomPanel.add(createTextPanel("Kết luận", conclusionField));
+        bottomPanel.add(createTextPanel("Đề nghị", suggestionField));
         
-        // Conclusion panel
-        JPanel conclusionPanel = new JPanel(new BorderLayout());
-        conclusionPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Kết luận",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 12),
-            new Color(50, 50, 50)
-        ));
-        conclusionPanel.add(new JScrollPane(conclusionField), BorderLayout.CENTER);
-        
-        // Suggestion panel
-        JPanel suggestionPanel = new JPanel(new BorderLayout());
-        suggestionPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(),
-            "Đề nghị",
-            TitledBorder.LEADING, TitledBorder.TOP,
-            new Font("Arial", Font.BOLD, 12),
-            new Color(50, 50, 50)
-        ));
-        suggestionPanel.add(new JScrollPane(suggestionField), BorderLayout.CENTER);
-        
-        bottomPanel.add(conclusionPanel);
-        bottomPanel.add(suggestionPanel);
-        bottomPanel.setPreferredSize(new Dimension(0, 150));
-        
+        JPanel rightPanel = Theme.transparent(new BorderLayout(0, 12));
+        rightPanel.add(contentPanel, BorderLayout.CENTER);
         rightPanel.add(bottomPanel, BorderLayout.SOUTH);
-        
         return rightPanel;
     }
     
+    private static JPanel createTextPanel(String title, JTextArea area) {
+        JPanel panel = Theme.card(new JPanel(new BorderLayout()), title);
+        panel.add(new JScrollPane(area), BorderLayout.CENTER);
+        return panel;
+    }
+    
     private JToolBar createContentToolbar() {
-        JToolBar contentToolbar = new JToolBar(JToolBar.HORIZONTAL);
-        contentToolbar.setFloatable(false);
-        contentToolbar.setBorder(BorderFactory.createEmptyBorder(3, 3, 3, 3));
-        contentToolbar.setBackground(new Color(245, 245, 245));
-
         // Font family selector
         String[] fontFamilies = {"Arial", "Times New Roman", "Verdana", "Courier New", "Tahoma", "Calibri"};
         JComboBox<String> fontFamilyComboBox = new JComboBox<>(fontFamilies);
         fontFamilyComboBox.setSelectedItem("Times New Roman");
-        fontFamilyComboBox.setFont(new Font("Arial", Font.PLAIN, 12));
         fontFamilyComboBox.setToolTipText("Phông chữ");
-        fontFamilyComboBox.setPreferredSize(new Dimension(120, 25));
+        fontFamilyComboBox.setPreferredSize(Theme.fieldSize(190));
         fontFamilyComboBox.addActionListener(e -> {
             String fontFamily = (String) fontFamilyComboBox.getSelectedItem();
             if (fontFamily != null) {
@@ -450,9 +350,7 @@ public class TemplateDialog extends JDialog {
         // Font size spinner
         SpinnerModel sizeModel = new SpinnerNumberModel(20, 8, 72, 2); // Default 20, min 8, max 72, step 2
         JSpinner sizeSpinner = new JSpinner(sizeModel);
-        sizeSpinner.setFont(new Font("Arial", Font.PLAIN, 12));
         sizeSpinner.setToolTipText("Cỡ chữ (Cỡ chữ JasperReport = giá trị / 2)");
-        sizeSpinner.setPreferredSize(new Dimension(60, 25));
         sizeSpinner.addChangeListener(e -> {
             int size = (int) sizeSpinner.getValue();
             MutableAttributeSet attr = new SimpleAttributeSet();
@@ -464,44 +362,21 @@ public class TemplateDialog extends JDialog {
         });
         
         // Style buttons
-        JButton boldButton = new JButton(new StyledEditorKit.BoldAction());
-        boldButton.setText("B");
-        boldButton.setFont(new Font("Arial", Font.BOLD, 12));
-        boldButton.setFocusPainted(false);
-        boldButton.setToolTipText("In đậm (Ctrl+B)");
-        boldButton.setPreferredSize(new Dimension(30, 25));
-        
-        JButton italicButton = new JButton(new StyledEditorKit.ItalicAction());
-        italicButton.setText("I");
-        italicButton.setFont(new Font("Arial", Font.ITALIC, 12));
-        italicButton.setFocusPainted(false);
-        italicButton.setToolTipText("In nghiêng (Ctrl+I)");
-        italicButton.setPreferredSize(new Dimension(30, 25));
-        
-        JButton underlineButton = new JButton(new StyledEditorKit.UnderlineAction());
-        underlineButton.setText("U");
-        underlineButton.setFont(new Font("Arial", Font.PLAIN, 12));
-        underlineButton.setFocusPainted(false);
-        underlineButton.setToolTipText("Gạch chân (Ctrl+U)");
-        underlineButton.setPreferredSize(new Dimension(30, 25));
+        JButton boldButton = createLetterButton(new StyledEditorKit.BoldAction(), "B", Map.of(), "In đậm (Ctrl+B)");
+        JButton italicButton = createLetterButton(new StyledEditorKit.ItalicAction(), "I",
+                Map.of(TextAttribute.POSTURE, TextAttribute.POSTURE_OBLIQUE), "In nghiêng (Ctrl+I)");
+        JButton underlineButton = createLetterButton(new StyledEditorKit.UnderlineAction(), "U",
+                Map.of(TextAttribute.UNDERLINE, TextAttribute.UNDERLINE_ON), "Gạch chân (Ctrl+U)");
 
         // Undo and Redo buttons
-        JButton undoButton = new JButton("↶");
-        undoButton.setFont(new Font("Arial", Font.BOLD, 14));
-        undoButton.setFocusPainted(false);
-        undoButton.setToolTipText("Hoàn tác (Ctrl+Z)");
-        undoButton.setPreferredSize(new Dimension(30, 25));
+        JButton undoButton = createToolButton(new JButton(new TurnArrow(true)), "Hoàn tác (Ctrl+Z)");
         undoButton.addActionListener(e -> {
             if (undoManager.canUndo()) {
                 undoManager.undo();
             }
         });
 
-        JButton redoButton = new JButton("↷");
-        redoButton.setFont(new Font("Arial", Font.BOLD, 14));
-        redoButton.setFocusPainted(false);
-        redoButton.setToolTipText("Làm lại (Ctrl+Y)");
-        redoButton.setPreferredSize(new Dimension(30, 25));
+        JButton redoButton = createToolButton(new JButton(new TurnArrow(false)), "Làm lại (Ctrl+Y)");
         redoButton.addActionListener(e -> {
             if (undoManager.canRedo()) {
                 undoManager.redo();
@@ -509,11 +384,8 @@ public class TemplateDialog extends JDialog {
         });
 
         // Color chooser button
-        JButton colorButton = new JButton("Màu");
-        colorButton.setFont(new Font("Arial", Font.PLAIN, 11));
-        colorButton.setFocusPainted(false);
-        colorButton.setToolTipText("Chọn màu chữ");
-        colorButton.setPreferredSize(new Dimension(50, 25));
+        JButton colorButton = createToolButton(new JButton("Màu", Icons.of("edit-3", 18, Theme.RED)), "Chọn màu chữ");
+        colorButton.setPreferredSize(Theme.fieldSize(86));
         colorButton.addActionListener(e -> {
             Color newColor = showCustomColorChooser();
             if (newColor != null) {
@@ -524,38 +396,81 @@ public class TemplateDialog extends JDialog {
             }
         });
 
-        // Add components to toolbar with spacing
-        contentToolbar.add(Box.createHorizontalStrut(3));
-        contentToolbar.add(undoButton);
-        contentToolbar.addSeparator(new Dimension(3, 0));
-        contentToolbar.add(redoButton);
-        contentToolbar.addSeparator(new Dimension(8, 0));
-        contentToolbar.add(fontFamilyComboBox);
-        contentToolbar.addSeparator(new Dimension(5, 0));
-        contentToolbar.add(sizeSpinner);
-        contentToolbar.addSeparator(new Dimension(8, 0));
-        contentToolbar.add(boldButton);
-        contentToolbar.addSeparator(new Dimension(3, 0));
-        contentToolbar.add(italicButton);
-        contentToolbar.addSeparator(new Dimension(3, 0));
-        contentToolbar.add(underlineButton);
-        contentToolbar.addSeparator(new Dimension(8, 0));
-        contentToolbar.add(colorButton);
-        contentToolbar.add(Box.createHorizontalStrut(3));
-
-        // Style the toolbar buttons
-        for (Component c : contentToolbar.getComponents()) {
-            if (c instanceof JButton) {
-                JButton b = (JButton) c;
-                b.setBackground(new Color(250, 250, 250));
-                b.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(new Color(200, 200, 200)),
-                    BorderFactory.createEmptyBorder(2, 4, 2, 4)
-                ));
-            }
-        }
-
+        JToolBar contentToolbar = new JToolBar();
+        contentToolbar.setFloatable(false);
+        contentToolbar.setOpaque(false);
+        contentToolbar.setBorder(null);
+        addTools(contentToolbar, undoButton, redoButton);
+        addTools(contentToolbar, fontFamilyComboBox, sizeSpinner);
+        addTools(contentToolbar, boldButton, italicButton, underlineButton);
+        addTools(contentToolbar, colorButton);
         return contentToolbar;
+    }
+    
+    /** Tools that belong together, with a wider gap after them. */
+    private static void addTools(JToolBar toolbar, JComponent... tools) {
+        for (JComponent tool : tools) {
+            tool.setMinimumSize(tool.getPreferredSize()); // otherwise the bar squeezes or stretches it
+            tool.setMaximumSize(tool.getPreferredSize());
+            toolbar.add(tool);
+            if (tool instanceof JButton) {
+                tool.setFocusable(true); // the bar has just taken it out of the Tab order
+            }
+            toolbar.add(Box.createHorizontalStrut(6));
+        }
+        toolbar.add(Box.createHorizontalStrut(10));
+    }
+    
+    private static JButton createToolButton(JButton button, String toolTip) {
+        Theme.paintPlain(button);
+        button.setBorder(BorderFactory.createEmptyBorder());
+        button.setPreferredSize(Theme.fieldSize(40));
+        button.setToolTipText(toolTip);
+        return button;
+    }
+    
+    /** The letter looks like what the button does to the text. In Times New Roman also a slanted I can be recognized. */
+    private static JButton createLetterButton(Action action, String letter, Map<TextAttribute, ?> style, String toolTip) {
+        JButton button = createToolButton(new JButton(action), toolTip);
+        button.setText(letter);
+        button.setFont(new Font("Times New Roman", Font.BOLD, 22).deriveFont(style));
+        return button;
+    }
+    
+    /** A bent arrow: to the left for undo, to the right for redo. */
+    private record TurnArrow(boolean left) implements Icon {
+        private static final int SIZE = 22;
+        
+        @Override
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Path2D arrow = new Path2D.Double();
+            arrow.moveTo(8, 3);
+            arrow.lineTo(3, 8);
+            arrow.lineTo(8, 13);
+            arrow.moveTo(3, 8);
+            arrow.lineTo(13.5, 8);
+            arrow.curveTo(20.8, 8, 20.8, 19, 13.5, 19);
+            arrow.lineTo(9, 19);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.translate(left ? x : x + SIZE, y);
+            g.scale(left ? 1 : -1, 1);
+            g.setColor(c.getForeground());
+            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(arrow);
+            g.dispose();
+        }
+        
+        @Override
+        public int getIconWidth() {
+            return SIZE;
+        }
+        
+        @Override
+        public int getIconHeight() {
+            return SIZE;
+        }
     }
     
     private void setupRTFKeyboardShortcuts() {
@@ -596,36 +511,23 @@ public class TemplateDialog extends JDialog {
     
     private Color showCustomColorChooser() {
         JDialog colorDialog = new JDialog(this, "Chọn màu chữ", true);
-        colorDialog.setSize(400, 300);
+        Theme.size(colorDialog, 460, 440);
         colorDialog.setLocationRelativeTo(this);
         colorDialog.setResizable(false);
         
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
-        
-        // Recent colors panel
-        JPanel recentPanel = new JPanel(new GridLayout(1, Math.min(recentColors.size(), 6), 5, 5));
-        recentPanel.setBorder(BorderFactory.createTitledBorder("Màu gần đây"));
-        
         final Color[] selectedColor = new Color[1];
         
+        JPanel recentPanel = Theme.card(new JPanel(new GridLayout(1, Math.min(recentColors.size(), 6), 8, 8)), "Màu gần đây");
         for (Color color : recentColors) {
-            JButton colorBtn = createColorButton(color, selectedColor, colorDialog);
-            recentPanel.add(colorBtn);
+            recentPanel.add(createColorButton(color, selectedColor, colorDialog));
         }
         
-        // Common colors panel
-        JPanel commonPanel = new JPanel(new GridLayout(3, 4, 5, 5));
-        commonPanel.setBorder(BorderFactory.createTitledBorder("Màu thông dụng"));
-        
+        JPanel commonPanel = Theme.card(new JPanel(new GridLayout(3, 4, 8, 8)), "Màu thông dụng");
         for (Color color : COMMON_COLORS) {
-            JButton colorBtn = createColorButton(color, selectedColor, colorDialog);
-            commonPanel.add(colorBtn);
+            commonPanel.add(createColorButton(color, selectedColor, colorDialog));
         }
         
-        // More colors button
-        JPanel buttonPanel = new JPanel(new FlowLayout());
-        JButton moreColorsBtn = new JButton("Màu khác...");
+        JButton moreColorsBtn = Theme.plainButton("Màu khác...");
         moreColorsBtn.addActionListener(e -> {
             Color customColor = JColorChooser.showDialog(colorDialog, "Chọn màu tùy chỉnh", Color.BLACK);
             if (customColor != null) {
@@ -633,20 +535,21 @@ public class TemplateDialog extends JDialog {
                 colorDialog.dispose();
             }
         });
-        buttonPanel.add(moreColorsBtn);
-        
-        JButton cancelBtn = new JButton("Hủy");
+        JButton cancelBtn = Theme.icon(Theme.plainButton("Hủy"), "x", 18);
         cancelBtn.addActionListener(e -> {
             selectedColor[0] = null;
             colorDialog.dispose();
         });
+        JPanel buttonPanel = Theme.transparent(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        buttonPanel.add(moreColorsBtn);
         buttonPanel.add(cancelBtn);
         
+        JPanel mainPanel = Theme.page(new BorderLayout(12, 12));
         mainPanel.add(recentPanel, BorderLayout.NORTH);
         mainPanel.add(commonPanel, BorderLayout.CENTER);
         mainPanel.add(buttonPanel, BorderLayout.SOUTH);
         
-        colorDialog.add(mainPanel);
+        colorDialog.setContentPane(mainPanel);
         colorDialog.setVisible(true);
         
         return selectedColor[0];
@@ -654,12 +557,8 @@ public class TemplateDialog extends JDialog {
     
     private JButton createColorButton(Color color, Color[] selectedColor, JDialog parentDialog) {
         JButton colorBtn = new JButton();
-        colorBtn.setBackground(color);
-        colorBtn.setPreferredSize(new Dimension(40, 30));
-        colorBtn.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(Color.GRAY, 1),
-            BorderFactory.createEmptyBorder(2, 2, 2, 2)
-        ));
+        colorBtn.setUI(new RoundedButtonUI(color, Theme.textOn(color), Theme.FIELD_LINE, 9)); // with a line around light colours
+        colorBtn.setPreferredSize(new Dimension(40, 40));
         colorBtn.setToolTipText(getColorName(color));
         colorBtn.addActionListener(e -> {
             selectedColor[0] = color;
@@ -768,25 +667,6 @@ public class TemplateDialog extends JDialog {
             for (Template template : templates) {
                 tableModel.addRow(new Object[]{template.getTemplateId(), template.getStt(), template.getTemplateName()});
             }
-            
-            // Set column widths after data is loaded - ID and STT much smaller
-            if (templateTable.getColumnCount() >= 3) {
-                templateTable.getColumnModel().getColumn(0).setPreferredWidth(50);  // ID column - much smaller
-                templateTable.getColumnModel().getColumn(0).setMaxWidth(60);
-                templateTable.getColumnModel().getColumn(0).setMinWidth(40);
-                
-                templateTable.getColumnModel().getColumn(1).setPreferredWidth(50);  // STT column - much smaller  
-                templateTable.getColumnModel().getColumn(1).setMaxWidth(60);
-                templateTable.getColumnModel().getColumn(1).setMinWidth(40);
-                
-                templateTable.getColumnModel().getColumn(2).setPreferredWidth(200); // Template name - larger
-                
-                // Center align ID and STT columns for better appearance
-                javax.swing.table.DefaultTableCellRenderer centerRenderer = new javax.swing.table.DefaultTableCellRenderer();
-                centerRenderer.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
-                templateTable.getColumnModel().getColumn(0).setCellRenderer(centerRenderer); // ID
-                templateTable.getColumnModel().getColumn(1).setCellRenderer(centerRenderer); // STT
-            }
         });
     }
 
@@ -827,7 +707,7 @@ public class TemplateDialog extends JDialog {
     
     private void saveTemplate() {
         if (idField.getText().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please select a template to edit.", "No Template Selected", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn mẫu cần sửa.", "Chưa chọn mẫu", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -863,11 +743,11 @@ public class TemplateDialog extends JDialog {
     
     private void deleteTemplate() {
         if (idField.getText().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please select a template to delete.", "No Template Selected", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn mẫu cần xóa.", "Chưa chọn mẫu", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        int response = JOptionPane.showConfirmDialog(this, "Are you sure you want to delete this template?", "Confirm Deletion", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        int response = JOptionPane.showConfirmDialog(this, "Bạn có chắc chắn muốn xóa mẫu này không?", "Xác nhận xóa", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (response == JOptionPane.YES_OPTION) {
             int templateId = Integer.parseInt(idField.getText());
 
@@ -877,7 +757,8 @@ public class TemplateDialog extends JDialog {
     
     private void handleAddTemplateResponse(AddTemplateRes response) {
         SwingUtilities.invokeLater(() -> {
-            JOptionPane.showMessageDialog(this, response.getMessage(), response.isSuccess() ? "Success" : "Error", response.isSuccess() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+            // The server only has this message in English
+            showResult(response.isSuccess(), response.isSuccess() ? "Thêm mẫu thành công." : response.getMessage());
             if (response.isSuccess()) {
                 loadTemplates();
             }
@@ -886,7 +767,7 @@ public class TemplateDialog extends JDialog {
 
     private void handleEditTemplateResponse(EditTemplateRes response) {
         SwingUtilities.invokeLater(() -> {
-            JOptionPane.showMessageDialog(this, response.getMessage(), response.isSuccess() ? "Success" : "Error", response.isSuccess() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+            showResult(response.isSuccess(), response.getMessage());
             if (response.isSuccess()) {
                 loadTemplates();
             }
@@ -895,12 +776,16 @@ public class TemplateDialog extends JDialog {
 
     private void handleDeleteTemplateResponse(DeleteTemplateRes response) {
         SwingUtilities.invokeLater(() -> {
-            JOptionPane.showMessageDialog(this, response.getMessage(), response.isSuccess() ? "Success" : "Error", response.isSuccess() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
+            showResult(response.isSuccess(), response.getMessage());
             if (response.isSuccess()) {
                 loadTemplates();
                 clearFields();
             }
         });
+    }
+
+    private void showResult(boolean success, String message) {
+        JOptionPane.showMessageDialog(this, message, success ? "Thành công" : "Lỗi", success ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
     }
 
     private void clearFields() {

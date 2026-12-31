@@ -20,28 +20,41 @@ import BsK.common.packet.res.ErrorResponse;
 import BsK.common.packet.res.SimpleMessageResponse;
 import BsK.common.packet.res.SetCounterResponse;
 import BsK.common.packet.res.GetCounterResponse;
+import BsK.common.util.date.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.awt.event.ActionListener;
-import java.util.Date;
+import java.awt.geom.Ellipse2D;
 import java.io.IOException;
-import BsK.common.util.date.DateUtils; // Added import
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Slf4j
 public class NavBar extends JPanel {
 
-    private JLabel activeNavItem = null;
+    private static final Color STATISTICS = new Color(30, 107, 180);
+    private static final Color CHECKUP = new Color(52, 125, 20);
+    private static final Color SETTINGS = new Color(91, 37, 167);
+    private static final Color INFO = new Color(196, 27, 36);
+    private static final int TILE_HEIGHT = 58;
+
     private final MainFrame mainFrame;
-    private JLabel unreadCountLabel; // NEW: Label to display unread count
-    private RoundedPanel messageButtonPanel; // NEW: Reference to message button panel for repainting
+    private final JPanel pageTiles;
+    private final JPanel userPanel;
+    private final JLabel titleLabel;
+    private final Map<JButton, int[]> tileWidths = new HashMap<>(); // in a wide and in a narrow window
+    private final int wideWidth; // what the bar needs to show everything in full size
+    private boolean narrow;
+    private JLabel shiftLabel;
+    private JButton userButton;
+    private JLabel unreadCountLabel;
     private int currentShift = 0; // 0 for morning, 1 for afternoon
 
     // Listener for incoming emergency alerts
@@ -62,260 +75,147 @@ public class NavBar extends JPanel {
         ClientHandler.addResponseListener(SetCounterResponse.class, setCounterResponseListener);
         ClientHandler.addResponseListener(GetCounterResponse.class, getCounterResponseListener);
         
-        this.setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-        this.setBackground(new Color(240, 240, 240));
-        boolean narrow = Toolkit.getDefaultToolkit().getScreenSize().width < 1530; // otherwise the last items do not fit
-        int margin = narrow ? 8 : 25;
-        this.setBorder(BorderFactory.createEmptyBorder(5, margin, 5, margin));
-
-        // Left section with navigation items
-        JPanel navItemsPanel = new JPanel();
-        navItemsPanel.setBackground(this.getBackground());
-        navItemsPanel.setLayout(new FlowLayout(FlowLayout.LEFT, narrow ? 3 : 8, 0));
-        navItemsPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
-
-        // Center section with current page title
-        JPanel titlePanel = new JPanel(new GridBagLayout());
-        titlePanel.setBackground(this.getBackground());
-        titlePanel.setAlignmentY(Component.CENTER_ALIGNMENT);
-
-        JLabel titleLabel = new JLabel(activePageTitle);
-        titleLabel.setFont(new Font("Arial", Font.BOLD, narrow ? 18 : 24));
-        titleLabel.setForeground(new Color(60, 60, 60));
-        titlePanel.add(titleLabel, new GridBagConstraints());
-
-        // Right section with user info, shift, message button, and emergency button
-        JPanel userPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, narrow ? 3 : 10, 0));
-        userPanel.setBackground(this.getBackground());
-        userPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
-
-        JLabel shiftLabel = new JLabel(LocalStorage.currentShift == 0 ? "Ca sáng" : "Ca chiều");
-        shiftLabel.setFont(new Font("Arial", Font.BOLD, 14));
-        shiftLabel.setForeground(new Color(60, 60, 60));
-        shiftLabel.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
-        userPanel.add(shiftLabel);
-
-        userPanel.add(createTvButton());
-
-        Component messageButton = createMessageButton();
-        userPanel.add(messageButton);
-        // --- END: NEW MESSAGE BUTTON ---
-
-        // Add the Emergency button
-        Component emergencyButton = createEmergencyButton();
-        userPanel.add(emergencyButton);
-
-        // Add welcome label with user info
-        JPanel welcomePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        welcomePanel.setBackground(this.getBackground());
-        JLabel welcomeLabel = new JLabel("Chào, " + LocalStorage.username);
-        welcomeLabel.setFont(new Font("Arial", Font.BOLD, 14));
-        welcomeLabel.setForeground(new Color(60, 60, 60));
-        welcomeLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        welcomeLabel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                showUserMenu(welcomeLabel);
-            }
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                welcomeLabel.setForeground(new Color(30, 30, 30));
-            }
-            @Override
-            public void mouseExited(MouseEvent e) {
-                welcomeLabel.setForeground(new Color(60, 60, 60));
-            }
-        });
-        welcomePanel.add(welcomeLabel);
-        userPanel.add(welcomePanel);
-
-        String[] navBarItems = {"Thống kê", "Thăm khám", "Báo cáo", "Dữ liệu", "Cài đặt", "Thông tin"};
-        String[] destination = {"DashboardPage", "CheckUpPage", "SummaryPage", "CheckUpPage", "SettingsPage", "InfoPage"};
-        String[] iconFiles = {"dashboard.png", "health-check.png", "report.png", "database.png","settings.png", "info.png"};
-        Color[] navItemColors = {
-                new Color(51, 135, 204),       // Darker Blue
-                new Color(66, 157, 21),        // Darker Green
-                new Color(13, 148, 136),       // Teal
-                new Color(200, 138, 16),       // Darker Orange
-                new Color(91, 37, 167),        // Darker Purple
-                new Color(196, 27, 36)         // Darker Red-Orange
-        };
-
-        final Color defaultTextColor = new Color(50, 50, 50);
-        final Color activeTextColor = Color.WHITE;
-
-        for (int i = 0; i < navBarItems.length; i++) {
-            final String itemText = navBarItems[i];
-            final String dest = destination[i];
-            String iconFileName = iconFiles[i];
-            final Color itemColor = navItemColors[i];
-            if ("SummaryPage".equals(dest) && !LocalStorage.isAdmin()) {
-                continue;
-            }
-
-            RoundedPanel itemPanel = new RoundedPanel(15, itemColor.brighter(), true);
-            itemPanel.setLayout(new BorderLayout(2, 2));
-            itemPanel.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createEmptyBorder(2, 2, 2, 2),
-                    BorderFactory.createEmptyBorder(5, 2, 5, 2)
-            ));
-            itemPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            itemPanel.setPreferredSize(new Dimension(narrow ? 80 : 82, 55));
-
-            final JLabel label = new JLabel(itemText);
-            label.setForeground(defaultTextColor);
-            label.setHorizontalAlignment(SwingConstants.CENTER);
-            label.setFont(new Font("Arial", Font.BOLD, 12));
-            label.setOpaque(false);
-
-            try {
-                label.setIcon(Assets.icon(iconFileName, 20));
-            } catch (Exception e) {
-                System.err.println("Error loading icon: " + iconFileName + " for nav item: " + itemText);
-                e.printStackTrace();
-            }
-
-            label.setVerticalTextPosition(SwingConstants.BOTTOM);
-            label.setHorizontalTextPosition(SwingConstants.CENTER);
-            itemPanel.add(label, BorderLayout.CENTER);
-
-            if (itemText.equals(activePageTitle)) {
-                itemPanel.setBackground(itemColor);
-                label.setForeground(activeTextColor);
-                activeNavItem = label;
-            }
-
-            itemPanel.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    if ("InfoPage".equals(dest)) {
-                        InfoDialog infoDialog = new InfoDialog();
-                        infoDialog.setVisible(true);
-                        return;
-                    }
-
-                    if ("SettingsPage".equals(dest)) {
-                        SettingsDialog settingsDialog = new SettingsDialog(mainFrame);
-                        settingsDialog.setVisible(true);
-                        return;
-                    }
-
-                    if ("Dữ liệu".equals(itemText)) {
-                        if (!(mainFrame.getCurrentPage() instanceof CheckUpPage)) {
-                            mainFrame.showPage("CheckUpPage");
-                            if (activeNavItem != null) {
-                                JPanel prevPanel = (JPanel) activeNavItem.getParent();
-                                prevPanel.setBackground(navItemColors[findNavItemIndex(activeNavItem.getText(), navBarItems)].brighter());
-                                activeNavItem.setForeground(defaultTextColor);
-                            }
-                            for (int j = 0; j < navBarItems.length; j++) {
-                                if ("Thăm khám".equals(navBarItems[j])) {
-                                    Component[] components = navItemsPanel.getComponents();
-                                    for(Component comp : components) {
-                                        if (comp instanceof JPanel && ((JPanel) comp).getComponentCount() > 0 && ((JPanel) comp).getComponent(0) instanceof JLabel) {
-                                            JLabel potentialLabel = (JLabel) ((JPanel) comp).getComponent(0);
-                                            if ("Thăm khám".equals(potentialLabel.getText())) {
-                                                activeNavItem = potentialLabel;
-                                                ((JPanel) comp).setBackground(navItemColors[j]);
-                                                potentialLabel.setForeground(activeTextColor);
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        SwingUtilities.invokeLater(() -> {
-                            // Get the current CheckUpPage instance from the main frame
-                            CheckUpPage checkUpPage = (CheckUpPage) mainFrame.getCurrentPage();
-                            
-                            // Pass this instance to the DataDialog
-                            DataDialog dataDialog = new DataDialog(mainFrame, checkUpPage); // <-- MODIFIED CONSTRUCTOR
-                            dataDialog.setVisible(true);
-                        });
-                        return;
-                    }
-
-                    if (!mainFrame.confirmLeavingPage()) {
-                        return;
-                    }
-                    if (activeNavItem != null && activeNavItem != label) {
-                        JPanel prevPanel = (JPanel) activeNavItem.getParent();
-                        prevPanel.setBackground(navItemColors[findNavItemIndex(activeNavItem.getText(), navBarItems)].brighter());
-                        activeNavItem.setForeground(defaultTextColor);
-                    }
-                    activeNavItem = label;
-                    itemPanel.setBackground(itemColor);
-                    label.setForeground(activeTextColor);
-                    mainFrame.showPage(dest);
-                }
-
-                @Override
-                public void mouseEntered(MouseEvent e) {
-                    if (label != activeNavItem) {
-                        itemPanel.setBackground(itemColor);
-                        label.setForeground(activeTextColor);
-                    }
-                }
-
-                @Override
-                public void mouseExited(MouseEvent e) {
-                    if (label != activeNavItem) {
-                        itemPanel.setBackground(itemColor.brighter());
-                        label.setForeground(defaultTextColor);
-                    }
-                }
-            });
-            navItemsPanel.add(itemPanel);
-
-            // --- MODIFIED SEPARATOR ---
-            if (i == 1) { // after "Thăm khám"
-                // Create the separator with a darker color
-                JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
-                separator.setForeground(new Color(150, 150, 150));
-
-                // Set a fixed size to make it thicker and taller
-                separator.setPreferredSize(new Dimension(2, 45));
-
-                // Create a panel to hold the separator and add some horizontal padding for spacing
-                JPanel separatorPanel = new JPanel();
-                separatorPanel.setBackground(this.getBackground()); // Match the navbar background
-                separatorPanel.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5)); // Add 5px padding left and right
-                separatorPanel.add(separator);
-
-                navItemsPanel.add(separatorPanel);
-            }
-            // --- END MODIFIED SEPARATOR ---
-        }
-
-        String version = getClientVersion();
-        if (narrow) {
-            welcomeLabel.setToolTipText("Phiên bản: " + version); // the logout menu needs the space more
-        } else if (!"N/A".equals(version)) {
-            JLabel versionLabel = new JLabel("Phiên bản: " + version);
-            versionLabel.setFont(new Font("Arial", Font.PLAIN, 10));
-            versionLabel.setForeground(new Color(120, 120, 120));
-            versionLabel.setBorder(BorderFactory.createEmptyBorder(0, 15, 0, 0)); 
-            navItemsPanel.add(versionLabel);
-        }
-
-        this.add(navItemsPanel);
-        this.add(Box.createHorizontalGlue());
-        this.add(titlePanel);
-        this.add(Box.createHorizontalGlue());
-        this.add(userPanel);
+        titleLabel = Theme.label(activePageTitle, Font.BOLD, 26, Theme.INK);
+        pageTiles = createPageTiles(activePageTitle);
+        userPanel = createUserPanel();
+        setBackground(Theme.CARD);
+        setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
+        add(pageTiles);
+        add(Box.createHorizontalGlue());
+        add(titleLabel);
+        add(Box.createHorizontalGlue());
+        add(userPanel);
+        setSizes();
+        wideWidth = getPreferredSize().width;
 
         // Determine current shift and request counter
         currentShift = LocalStorage.currentShift;
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetCounterRequest(currentShift));
     }
 
-    private int findNavItemIndex(String text, String[] items) {
-        for (int i = 0; i < items.length; i++) {
-            if (items[i].equals(text)) return i;
+    /** In a window that is too narrow everything gets a little smaller, otherwise the last items are cut off. */
+    @Override
+    public void doLayout() {
+        if (narrow != getWidth() < wideWidth) {
+            narrow = !narrow;
+            setSizes();
         }
-        return 0;
+        super.doLayout();
+    }
+
+    private void setSizes() {
+        int margin = narrow ? 6 : 20;
+        setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.LINE),
+                BorderFactory.createEmptyBorder(8, margin, 4, margin)));
+        ((FlowLayout) pageTiles.getLayout()).setHgap(narrow ? 4 : 8);
+        ((FlowLayout) userPanel.getLayout()).setHgap(narrow ? 4 : 10);
+        titleLabel.setFont(Theme.font(Font.BOLD, narrow ? 20 : 26));
+        tileWidths.forEach((tile, widths) -> {
+            tile.setFont(Theme.font(Font.BOLD, narrow ? 13 : 14));
+            tile.setPreferredSize(new Dimension(widths[narrow ? 1 : 0], TILE_HEIGHT));
+        });
+        boolean morning = LocalStorage.currentShift == 0;
+        shiftLabel.setIcon(narrow ? null : Icons.of(morning ? "sun" : "moon", 22, morning ? Theme.ORANGE : Theme.INDIGO));
+        userButton.setIcon(narrow ? null : Icons.of("user", 20, Theme.INK));
+    }
+
+    // ----- Left: the pages -----
+
+    private JPanel createPageTiles(String activePageTitle) {
+        JPanel tiles = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        addPageTile(tiles, "Thống kê", "dashboard", STATISTICS, activePageTitle, e -> showPage("DashboardPage"));
+        addPageTile(tiles, "Thăm khám", "health-check", CHECKUP, activePageTitle, e -> showPage("CheckUpPage"));
+
+        JPanel separator = new JPanel();
+        separator.setBackground(Theme.LINE);
+        separator.setPreferredSize(new Dimension(2, TILE_HEIGHT));
+        tiles.add(separator);
+
+        if (LocalStorage.isAdmin()) {
+            addPageTile(tiles, "Báo cáo", "report", Theme.TEAL, activePageTitle, e -> showPage("SummaryPage"));
+        }
+        addPageTile(tiles, "Dữ liệu", "database", Theme.GOLD, activePageTitle, e -> showData());
+        addPageTile(tiles, "Cài đặt", "settings", SETTINGS, activePageTitle, e -> new SettingsDialog(mainFrame).setVisible(true));
+        addPageTile(tiles, "Thông tin", "info", INFO, activePageTitle, e -> new InfoDialog().setVisible(true));
+        return tiles;
+    }
+
+    /** The tile of the page that is open has a bar below it. */
+    private void addPageTile(JPanel tiles, String text, String icon, Color color, String activePageTitle, ActionListener action) {
+        JButton tile = createTile(text, icon, color, 94, 78);
+        tile.addActionListener(action);
+        JPanel marker = text.equals(activePageTitle) ? new RoundedPanel(2, color) : Theme.transparent(null);
+        marker.setPreferredSize(new Dimension(0, 5));
+        JPanel item = Theme.transparent(new BorderLayout(0, 4));
+        item.add(tile, BorderLayout.CENTER);
+        item.add(marker, BorderLayout.SOUTH);
+        tiles.add(item);
+    }
+
+    /** A coloured button with its icon above the text. The Tab key stays among the fields of the page. */
+    private JButton createTile(String text, String icon, Color color, int width, int narrowWidth) {
+        JButton tile = Theme.iconAbove(Theme.button(text, color), icon, 24);
+        tileWidths.put(tile, new int[] {width, narrowWidth});
+        tile.setIconTextGap(2);
+        tile.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 2));
+        tile.setFocusable(false);
+        return tile;
+    }
+
+    private void showPage(String page) {
+        if (mainFrame.confirmLeavingPage()) {
+            mainFrame.showPage(page);
+        }
+    }
+
+    /** The data window works together with the check-up page, so that page is opened first. */
+    private void showData() {
+        if (!(mainFrame.getCurrentPage() instanceof CheckUpPage)) {
+            mainFrame.showPage("CheckUpPage");
+        }
+        SwingUtilities.invokeLater(() ->
+                new DataDialog(mainFrame, (CheckUpPage) mainFrame.getCurrentPage()).setVisible(true));
+    }
+
+    // ----- Right: the shift, the TV, messages, the alarm and the user -----
+
+    private JPanel createUserPanel() {
+        shiftLabel = Theme.label(LocalStorage.currentShift == 0 ? "Ca sáng" : "Ca chiều", Font.BOLD, 15, Theme.INK);
+        JPanel panel = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        panel.add(withTileHeight(shiftLabel, null));
+        panel.add(createTvButton());
+        panel.add(createMessageButton());
+        panel.add(createEmergencyButton());
+        panel.add(createUserButton());
+        return panel;
+    }
+
+    /** As high as the tiles, and as wide as the part needs. */
+    private static JPanel withTileHeight(JComponent part, JComponent below) {
+        JPanel panel = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            public Dimension getPreferredSize() {
+                return new Dimension(super.getPreferredSize().width, TILE_HEIGHT);
+            }
+        };
+        panel.setOpaque(false);
+        panel.add(part, BorderLayout.CENTER);
+        if (below != null) {
+            panel.add(below, BorderLayout.SOUTH);
+        }
+        return panel;
+    }
+
+    private JPanel createUserButton() {
+        userButton = Theme.plainButton("Chào, " + LocalStorage.username);
+        userButton.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        userButton.setFocusable(false);
+        userButton.addActionListener(e -> showUserMenu());
+
+        String version = getClientVersion();
+        JLabel versionLabel = Theme.label("Phiên bản " + version, Font.PLAIN, 12, Theme.MUTED);
+        versionLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        return withTileHeight(userButton, "N/A".equals(version) ? null : versionLabel);
     }
 
     private void handleSetCounterResponse(SetCounterResponse response) {
@@ -341,16 +241,13 @@ public class NavBar extends JPanel {
             LocalStorage.unreadMessageCnt++;
             updateUnreadCountDisplay();
             
-            // Create a borderless window for the notification
+            // A window without a frame
             JWindow notificationWindow = new JWindow(mainFrame);
             
-            // Create a styled panel for the content
-            JPanel panel = new JPanel(new BorderLayout(10, 5));
-            panel.setBackground(new Color(45, 45, 45));
-            panel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(0, 132, 255), 2),
-                BorderFactory.createEmptyBorder(10, 30, 10, 30)
-            ));
+            JPanel panel = new JPanel(new BorderLayout(14, 2));
+            panel.setBackground(Theme.INK);
+            panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 6, 0, 0, Theme.ACCENT),
+                    BorderFactory.createEmptyBorder(16, 18, 16, 28)));
 
             // Use Vietnam timezone for timestamp
             String timestamp = DateUtils.createVietnamDateFormat("HH:mm").format(new Date());
@@ -362,17 +259,11 @@ public class NavBar extends JPanel {
             // add message to local storage
             LocalStorage.chatHistory.add(formattedMessage);
 
-            // Create the message content
-            JLabel titleLabel = new JLabel("Tin nhắn mới từ: " + response.getSenderName());
-            titleLabel.setFont(new Font("Arial", Font.BOLD, 14));
-            titleLabel.setForeground(Color.WHITE);
-
-            JLabel messageLabel = new JLabel(response.getMessage());
-            messageLabel.setFont(new Font("Arial", Font.PLAIN, 12));
-            messageLabel.setForeground(Color.LIGHT_GRAY);
-
-            panel.add(titleLabel, BorderLayout.NORTH);
-            panel.add(messageLabel, BorderLayout.CENTER);
+            JPanel texts = Theme.transparent(new GridLayout(2, 1, 0, 2));
+            texts.add(Theme.label("Tin nhắn mới từ: " + response.getSenderName(), Font.BOLD, 16, Color.WHITE));
+            texts.add(Theme.label(response.getMessage(), Font.PLAIN, 16, Color.WHITE));
+            panel.add(new JLabel(Icons.of("chat", 32, Color.WHITE)), BorderLayout.WEST);
+            panel.add(texts, BorderLayout.CENTER);
 
             notificationWindow.add(panel);
             notificationWindow.pack();
@@ -403,97 +294,46 @@ public class NavBar extends JPanel {
         log.info("NavBar message listener re-enabled.");
     }
 
-    // NEW: Method to reset unread count when chat dialog opens
+    /** When the chat window opens. */
     public void resetUnreadMessageCount() {
         LocalStorage.unreadMessageCnt = 0;
         updateUnreadCountDisplay();
         log.info("Unread message count reset to 0.");
     }
 
-    // NEW: Method to update the unread count display
     private void updateUnreadCountDisplay() {
         SwingUtilities.invokeLater(() -> {
-            if (LocalStorage.unreadMessageCnt > 0) {
-                unreadCountLabel.setText(String.valueOf(LocalStorage.unreadMessageCnt));
-                unreadCountLabel.setVisible(true);
-            } else {
-                unreadCountLabel.setVisible(false);
-            }
-            messageButtonPanel.repaint();
+            unreadCountLabel.setText(String.valueOf(LocalStorage.unreadMessageCnt));
+            unreadCountLabel.setVisible(LocalStorage.unreadMessageCnt > 0);
         });
     }
 
-    private Component createEmergencyButton() {
-        Color emergencyColor = new Color(220, 38, 38);
-        RoundedPanel buttonPanel = new RoundedPanel(15, emergencyColor, true);
-        buttonPanel.setLayout(new BorderLayout(2, 2));
-        buttonPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-
-        buttonPanel.setPreferredSize(new Dimension(100, 55));
-        buttonPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(2, 2, 2, 2),
-                BorderFactory.createEmptyBorder(5, 10, 5, 10)
-        ));
-
-        JLabel buttonLabel = new JLabel("Khẩn cấp");
-        buttonLabel.setForeground(Color.WHITE);
-        buttonLabel.setFont(new Font("Arial", Font.BOLD, 12));
-        buttonLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        buttonLabel.setOpaque(false);
-
-        try {
-            buttonLabel.setIcon(Assets.icon("emergency.png", 20));
-        } catch (Exception e) {
-            System.err.println("Error loading icon: emergency.png. Using text fallback.");
-            buttonLabel.setText("Khẩn cấp");
-        }
-
-        buttonLabel.setVerticalTextPosition(SwingConstants.BOTTOM);
-        buttonLabel.setHorizontalTextPosition(SwingConstants.CENTER);
-        buttonPanel.add(buttonLabel, BorderLayout.CENTER);
-
-        buttonPanel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int response = JOptionPane.showConfirmDialog(
-                        mainFrame,
-                        "Bạn có chắc chắn muốn kích hoạt chế độ khẩn cấp không?",
-                        "XÁC NHẬN KHẨN CẤP",
-                        JOptionPane.YES_NO_OPTION,
-                        JOptionPane.WARNING_MESSAGE
-                );
-                if (response == JOptionPane.YES_OPTION) {
-                    NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new EmergencyRequest());
-                }
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                buttonPanel.setBackground(emergencyColor.darker());
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                buttonPanel.setBackground(emergencyColor);
+    private JButton createEmergencyButton() {
+        JButton button = createTile("Khẩn cấp", "alert-triangle", new Color(214, 31, 31), 94, 76);
+        button.addActionListener(e -> {
+            int response = JOptionPane.showConfirmDialog(
+                    mainFrame,
+                    "Bạn có chắc chắn muốn kích hoạt chế độ khẩn cấp không?",
+                    "XÁC NHẬN KHẨN CẤP",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE
+            );
+            if (response == JOptionPane.YES_OPTION) {
+                NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new EmergencyRequest());
             }
         });
-
-        return buttonPanel;
+        return button;
     }
 
-    private void showUserMenu(JLabel welcomeLabel) {
+    private void showUserMenu() {
         JPopupMenu popupMenu = new JPopupMenu();
-        popupMenu.setBorder(BorderFactory.createEmptyBorder());
 
-        JMenuItem profileItem = createMenuItem("Hồ sơ cá nhân", e ->
+        JMenuItem profileItem = createMenuItem("Hồ sơ cá nhân", "user", e ->
             JOptionPane.showMessageDialog(mainFrame, "Tính năng Hồ sơ cá nhân sắp ra mắt!", "Thông báo", JOptionPane.INFORMATION_MESSAGE));
 
-        JMenuItem settingsItem = createMenuItem("Cài đặt", e -> {
-            SettingsDialog settingsDialog = new SettingsDialog(mainFrame);
-            settingsDialog.setVisible(true);
-        });
+        JMenuItem settingsItem = createMenuItem("Cài đặt", "settings", e -> new SettingsDialog(mainFrame).setVisible(true));
 
-        JMenuItem logoutItem = createMenuItem("Đăng xuất", e -> {
+        JMenuItem logoutItem = createMenuItem("Đăng xuất", "log-out", e -> {
             if (!mainFrame.confirmLeavingPage()) {
                 return;
             }
@@ -509,120 +349,64 @@ public class NavBar extends JPanel {
         popupMenu.add(settingsItem);
         popupMenu.addSeparator();
         popupMenu.add(logoutItem);
-
-        popupMenu.setPreferredSize(new Dimension(180, popupMenu.getPreferredSize().height));
-        popupMenu.show(welcomeLabel, 0, welcomeLabel.getHeight());
+        popupMenu.show(userButton, userButton.getWidth() - popupMenu.getPreferredSize().width, userButton.getHeight() + 4);
     }
 
-    private JMenuItem createMenuItem(String text, ActionListener action) {
-        JMenuItem item = new JMenuItem(text);
-        item.setFont(new Font("Arial", Font.PLAIN, 12));
-        item.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+    private JMenuItem createMenuItem(String text, String icon, ActionListener action) {
+        JMenuItem item = new JMenuItem(text, Icons.of(icon, 20, Theme.INK));
         item.addActionListener(action);
         return item;
     }
 
     /** Calls ticket numbers and switches the TV on. Shows on every page which number is in which room. */
-    private Component createTvButton() {
-        Color color = new Color(63, 81, 181);
-        RoundedPanel button = new RoundedPanel(15, color, true);
+    private JButton createTvButton() {
+        JButton button = Theme.button(null, Theme.INDIGO);
+        tileWidths.put(button, new int[] {150, 126});
         button.setLayout(new GridLayout(2, 1));
-        button.setPreferredSize(new Dimension(130, 55));
         button.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setFocusable(false);
 
-        JLabel title = new JLabel("Màn hình TV", Assets.icon("tv.png", 18), SwingConstants.CENTER);
-        title.setFont(new Font("Arial", Font.BOLD, 12));
-        JLabel rooms = new JLabel("", SwingConstants.CENTER);
-        rooms.setFont(new Font("Arial", Font.BOLD, 12));
+        JLabel title = Theme.label("Màn hình TV", Font.BOLD, 14, Color.WHITE);
+        title.setIcon(Icons.of("tv", 19, Color.WHITE));
+        JLabel rooms = Theme.label("", Font.BOLD, 14, Color.WHITE);
         for (JLabel label : new JLabel[]{title, rooms}) {
-            label.setForeground(Color.WHITE);
+            label.setHorizontalAlignment(SwingConstants.CENTER);
             button.add(label);
         }
         ClientHandler.addResponseListener(CallPatientResponse.class,
                 call -> SwingUtilities.invokeLater(() -> rooms.setText(TvQueue.summary())));
         rooms.setText(TvQueue.summary());
-
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                TvQueue.showControls(mainFrame);
-            }
-        });
+        button.addActionListener(e -> TvQueue.showControls(mainFrame));
         return button;
     }
 
-    private Component createMessageButton() {
-        Color messageColor = new Color(150, 150, 150); // Muted gray color
-        messageButtonPanel = new RoundedPanel(15, messageColor, true); // Store reference
-        messageButtonPanel.setLayout(null); // Use null layout for absolute positioning
-        messageButtonPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        messageButtonPanel.setToolTipText("Tin nhắn"); // Add a tooltip
-
-        // Make the button smaller and square-like
-        messageButtonPanel.setPreferredSize(new Dimension(55, 55));
-        messageButtonPanel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(2, 2, 2, 2),
-                BorderFactory.createEmptyBorder(5, 10, 5, 10)
-        ));
-
-        // Create the main icon label
-        JLabel buttonLabel = new JLabel();
-        buttonLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        buttonLabel.setOpaque(false);
-        buttonLabel.setBounds(0, 0, 55, 55); // Position the main icon
-
-        try {
-            buttonLabel.setIcon(Assets.icon("chat.png", 24)); // Use a slightly smaller icon
-        } catch (Exception e) {
-            log.error("Error loading icon: chat.png. Using text fallback.");
-            buttonLabel.setText("Msg"); // Fallback text if icon fails
-        }
-
-        // Create the unread count badge
-        unreadCountLabel = new JLabel();
-        unreadCountLabel.setOpaque(true);
-        unreadCountLabel.setBackground(Color.RED);
-        unreadCountLabel.setForeground(Color.WHITE);
-        unreadCountLabel.setFont(new Font("Arial", Font.BOLD, 10));
-        unreadCountLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        unreadCountLabel.setBounds(35, 5, 18, 18); // Position in top-right corner
-        unreadCountLabel.setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
-        
-        // Make the badge circular
-        unreadCountLabel.setPreferredSize(new Dimension(18, 18));
-        unreadCountLabel.setMinimumSize(new Dimension(18, 18));
-        unreadCountLabel.setMaximumSize(new Dimension(18, 18));
-        
-        // Initially hide the badge
-        unreadCountLabel.setVisible(false);
-
-        messageButtonPanel.add(buttonLabel);
-        messageButtonPanel.add(unreadCountLabel);
-
-        messageButtonPanel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                // Reset unread count when opening chat
-                resetUnreadMessageCount();
-                
-                // Open the SimpleChatDialog
-                SimpleChatDialog chatDialog = new SimpleChatDialog(mainFrame, NavBar.this);
-                chatDialog.setVisible(true);
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                messageButtonPanel.setBackground(messageColor.darker());
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                messageButtonPanel.setBackground(messageColor);
-            }
+    private JButton createMessageButton() {
+        JButton button = createTile("Tin nhắn", "chat", Theme.SLATE, 88, 72);
+        button.addActionListener(e -> {
+            resetUnreadMessageCount();
+            new SimpleChatDialog(mainFrame, this).setVisible(true);
         });
 
-        return messageButtonPanel;
+        // The number of unread messages, in the corner
+        unreadCountLabel = new JLabel("", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Theme.RED);
+                g.fill(new Ellipse2D.Float(0, 0, getWidth(), getHeight()));
+                g.dispose();
+                super.paintComponent(graphics);
+            }
+        };
+        unreadCountLabel.setForeground(Color.WHITE);
+        unreadCountLabel.setFont(Theme.font(Font.BOLD, 13));
+        unreadCountLabel.setPreferredSize(new Dimension(25, 25));
+        button.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 3));
+        button.setLayout(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        button.add(unreadCountLabel);
+        updateUnreadCountDisplay(); // they are still unread when another page is opened
+        return button;
     }
 
     /**
@@ -634,8 +418,7 @@ public class NavBar extends JPanel {
         SwingUtilities.invokeLater(() -> {
             log.warn("Received EMERGENCY alert from: {}", response.getSenderName());
 
-            // Create enhanced visual components for the dialog
-            String htmlMessage = "<html><body style='width: 350px; text-align: center;'>"
+            String htmlMessage = "<html><body style='width: 380px; text-align: center;'>"
                     + "<h1><font color='#B22222'>CẢNH BÁO KHẨN CẤP!</font></h1>"
                     + "<p style='font-size: 14px;'>Nhận được tín hiệu khẩn cấp từ người dùng:</p>"
                     + "<h2 style='font-size: 24px; color: #8B0000;'>" + response.getSenderName() + "</h2>"
@@ -644,26 +427,25 @@ public class NavBar extends JPanel {
             JLabel messageLabel = new JLabel(htmlMessage);
 
             JCheckBox acknowledgementCheck = new JCheckBox("Tôi xác nhận đã đọc và hiểu rõ cảnh báo này.");
-            acknowledgementCheck.setFont(new Font("Arial", Font.ITALIC, 12));
+            acknowledgementCheck.setFont(Theme.font(Font.BOLD, 16));
             acknowledgementCheck.setOpaque(false);
 
-            JPanel contentPanel = new JPanel(new BorderLayout(0, 15));
-            contentPanel.setOpaque(false);
+            JPanel contentPanel = Theme.transparent(new BorderLayout(0, 20));
             contentPanel.add(messageLabel, BorderLayout.CENTER);
             contentPanel.add(acknowledgementCheck, BorderLayout.SOUTH);
 
             JPanel dialogPanel = new JPanel(new BorderLayout());
-            dialogPanel.setBackground(new Color(255, 220, 220));
-            dialogPanel.setBorder(BorderFactory.createLineBorder(Color.RED, 3));
+            dialogPanel.setBackground(new Color(255, 236, 236));
+            dialogPanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Theme.RED, 3),
+                    BorderFactory.createEmptyBorder(10, 24, 20, 24)));
             dialogPanel.add(contentPanel, BorderLayout.CENTER);
 
-            JButton confirmButton = new JButton("ĐÃ XỬ LÝ");
-            confirmButton.setFont(new Font("Arial", Font.BOLD, 14));
+            JButton confirmButton = Theme.button("ĐÃ XỬ LÝ", Theme.RED);
+            confirmButton.setFont(Theme.font(Font.BOLD, 18));
             confirmButton.setEnabled(false);
 
             acknowledgementCheck.addActionListener(e -> confirmButton.setEnabled(acknowledgementCheck.isSelected()));
 
-            // --- CORRECTED DIALOG CREATION ---
             // 1. Create a JOptionPane instance with our custom panel and button.
             JOptionPane optionPane = new JOptionPane(
                     dialogPanel,
