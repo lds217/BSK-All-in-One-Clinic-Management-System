@@ -350,6 +350,22 @@ public class GoogleDriveServiceOAuth {
             return "image/jpeg";
         } else if (lowerFileName.endsWith(".png")) {
             return "image/png";
+        } else if (lowerFileName.endsWith(".mp4") || lowerFileName.endsWith(".m4v")) {
+            return "video/mp4";
+        } else if (lowerFileName.endsWith(".avi")) {
+            return "video/x-msvideo";
+        } else if (lowerFileName.endsWith(".wmv")) {
+            return "video/x-ms-wmv";
+        } else if (lowerFileName.endsWith(".mov")) {
+            return "video/quicktime";
+        } else if (lowerFileName.endsWith(".mkv")) {
+            return "video/x-matroska";
+        } else if (lowerFileName.endsWith(".mpg") || lowerFileName.endsWith(".mpeg")) {
+            return "video/mpeg";
+        } else if (lowerFileName.endsWith(".webm")) {
+            return "video/webm";
+        } else if (lowerFileName.endsWith(".3gp")) {
+            return "video/3gpp";
         } else if (lowerFileName.endsWith(".txt")) {
             return "text/plain";
         } else if (lowerFileName.endsWith(".doc")) {

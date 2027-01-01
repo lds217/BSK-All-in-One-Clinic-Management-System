@@ -9,6 +9,7 @@ import BsK.common.Error;
 import BsK.common.Protocol;
 import BsK.common.util.RoomCalls;
 import BsK.common.entity.Status;
+import BsK.common.util.MediaFiles;
 import BsK.common.util.date.DateUtils;
 import BsK.common.util.network.NetworkUtil;
 import BsK.server.Server;
@@ -1484,6 +1485,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
 
         List<String> imageNames = new ArrayList<>();
         List<byte[]> imageDatas = new ArrayList<>();
+        List<String> videoNames = new ArrayList<>(); // only the names: all of them could be too much for one message
 
         // SECURITY: A non-numeric checkup ID could point at any folder, so it is treated as no images.
         Path checkupDir = checkupImageDir(checkupId);
@@ -1504,6 +1506,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
                         log.error("Failed to read image file: {}", imagePath, e);
                     }
                 }
+                imageNames(checkupDir).stream().filter(MediaFiles::isVideo).sorted().forEach(videoNames::add);
             } catch (IOException e) {
                 log.error("Failed to list images for checkupId: {}", checkupId, e);
             }
@@ -1511,7 +1514,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             log.warn("Image directory not found for checkupId: {}", checkupId);
         }
 
-        UserUtil.sendPacket(currentUser.getSessionId(), new GetImagesByCheckupIdRes(checkupId, imageNames, imageDatas));
+        UserUtil.sendPacket(currentUser.getSessionId(), new GetImagesByCheckupIdRes(checkupId, imageNames, imageDatas, videoNames));
         log.debug("Sent {} images for checkupId: {}", imageDatas.size(), checkupId);
       }
 
@@ -2859,9 +2862,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.info("Deleted image {}", file);
         return name;
     }
-    String key = name.replaceFirst("\\.\\w+$", "");
+    String key = MediaFiles.key(name);
     for (String stored : imageNames(file.getParent())) {
-        if (stored.replaceFirst("\\.\\w+$", "").equalsIgnoreCase(key)) {
+        if (MediaFiles.key(stored).equals(key)) {
             Files.deleteIfExists(file.resolveSibling(stored));
             log.info("Deleted image {}, asked for as {}", file.resolveSibling(stored), name);
             return stored;
@@ -2871,13 +2874,14 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     return name;
   }
 
+  /** The images and videos of a visit. */
   private static List<String> imageNames(Path dir) throws IOException {
     if (!Files.isDirectory(dir)) {
         return new ArrayList<>();
     }
     try (Stream<Path> files = Files.list(dir)) {
         return files.map(file -> file.getFileName().toString())
-            .filter(name -> name.toLowerCase().matches(".*\\.(jpg|jpeg|png|gif|bmp)"))
+            .filter(name -> name.toLowerCase().matches(".*\\.(jpg|jpeg|png|gif|bmp)") || MediaFiles.isVideo(name))
             .collect(Collectors.toCollection(ArrayList::new));
     }
   }

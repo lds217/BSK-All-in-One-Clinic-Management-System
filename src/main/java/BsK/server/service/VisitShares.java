@@ -3,6 +3,7 @@ package BsK.server.service;
 import BsK.common.packet.req.VisitShareRequest;
 import BsK.common.packet.req.VisitShareRequest.Action;
 import BsK.common.packet.res.VisitShareResponse;
+import BsK.common.util.MediaFiles;
 import BsK.server.Server;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.services.drive.model.File;
@@ -147,7 +148,7 @@ public final class VisitShares {
         if (missing == null) {
           return answer(request, true, "", "");
         }
-        reason = "Ảnh " + missing + " chưa có trên máy chủ.";
+        reason = (MediaFiles.isVideo(missing) ? "Video " : "Ảnh ") + missing + " chưa có trên máy chủ.";
         log.warn("Checkup {}, attempt {}: {} is not on the server", request.getCheckupId(), attempt, missing);
       } catch (NotPossible e) {
         reason = e.getMessage();
@@ -254,22 +255,19 @@ public final class VisitShares {
     return data != null && data.length > 4 && new String(data, 0, 4, StandardCharsets.US_ASCII).equals("%PDF");
   }
 
-  /** The image on the server; stations know every image as JPG, whatever it is stored as. */
+  /** The image or video on the server; stations know every image as JPG, whatever it is stored as. */
   private static Path stored(String checkupId, String name) throws IOException {
     Path dir = Path.of(Server.imageDbPath, checkupId);
     if (!Files.isDirectory(dir)) {
       return null;
     }
     try (Stream<Path> files = Files.list(dir)) {
-      List<Path> same = files.filter(file -> key(file.getFileName().toString()).equals(key(name))
-          && file.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|bmp)")).toList();
+      List<Path> same = files.filter(file -> MediaFiles.key(file.getFileName().toString()).equals(MediaFiles.key(name))
+          && (MediaFiles.isVideo(name)
+              || file.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|bmp)"))).toList();
       return same.stream().filter(file -> file.getFileName().toString().equals(name)).findFirst()
           .orElse(same.isEmpty() ? null : same.get(0));
     }
-  }
-
-  private static String key(String name) {
-    return name.replaceFirst("\\.\\w+$", "").toLowerCase(Locale.ROOT);
   }
 
   private static String md5(byte[] data) {

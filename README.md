@@ -25,7 +25,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 **Exam room**
 - One check-up screen holds patient info, vitals (weight, height, heart rate, blood pressure) and the visit history.
 - Rich-text exam notes with **report templates** (*mẫu*): general, gynecology, pregnancy trimesters, NT, 4D, thyroid, breast, and more. You can add your own templates from the app.
-- **Imaging:** take photos or record video from a webcam or capture card (JavaCV/OpenCV/FFmpeg). The app also scans the ultrasound machine's export folder (`ANH SIEU AM`) and picks up new images automatically.
+- **Imaging:** take photos or record video from a webcam or capture card (JavaCV/OpenCV/FFmpeg). The app also scans the ultrasound machine's export folder (`ANH SIEU AM`) and picks up new images and videos automatically. Videos are shared between the PCs like images and play inside the app; one over 30 MB stays on the PC it was made on. A file is moved out of the folder when it is filed under a patient. Each time the client starts, it clears what is older than 8 hours from the folder: empty exam folders are deleted, and files that were never filed go to the Windows Recycle Bin. Use the folder for the ultrasound machine only.
 - Prescriptions (*Đơn thuốc*) with morning/noon/evening dosing, plus billable services (*Dịch vụ*). Totals are calculated as you go.
 - *Gọi BN* calls the open patient into the room of this PC and updates the TV screen. The arrow beside it chooses the room.
 - Follow-up dates (*Tái khám*), with a recheck list on the dashboard.
@@ -42,7 +42,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Server**
 - A live dashboard: connected clients, RAM/CPU, DB size, logs, and quick access to the data folders. **Sao lưu dữ liệu** backs up the database when wanted to Google Drive.
-- Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. To send an image that is not on the result as well, right-click it in the gallery and choose **Gửi kèm lên Drive** before printing. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
+- Optional **Google Drive** integration: the ultrasound result (PDF) and its ticked images go to the folder of the visit only when the result is printed with the QR code. To send a video, or an image that is not on the result, as well, right-click it in the gallery and choose **Gửi kèm lên Drive** before printing. Printing again replaces them. **Xóa trên Drive** moves what was sent for the open visit to the trash of Drive. Also, the server can back up the database to Drive in one click.
 - SQLite in WAL mode with `synchronous=EXTRA` and a periodic checkpoint, so a power cut at the clinic doesn't lose data.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes. Any old plain-text passwords are converted automatically the first time the server starts.
 

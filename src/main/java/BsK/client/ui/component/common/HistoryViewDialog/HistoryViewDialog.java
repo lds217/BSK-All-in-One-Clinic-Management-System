@@ -3,9 +3,13 @@ package BsK.client.ui.component.common.HistoryViewDialog;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.SummaryPage.Ui;
+import BsK.client.ui.component.common.Icons;
 import BsK.client.ui.component.common.Theme;
+import BsK.client.ui.component.common.VideoPlayer;
+import BsK.common.packet.req.GetCheckupImageRequest;
 import BsK.common.packet.req.GetImagesByCheckupIdReq;
 import BsK.common.packet.req.GetOrderInfoByCheckupReq;
+import BsK.common.packet.res.GetCheckupImageResponse;
 import BsK.common.packet.res.GetImagesByCheckupIdRes;
 import BsK.common.packet.res.GetOrderInfoByCheckupRes;
 import BsK.common.util.date.DateUtils;
@@ -55,7 +59,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import lombok.extern.slf4j.Slf4j;
 
-/** One earlier visit of a patient, only to look at: images on the left, findings and prescription on the right. */
+/** One earlier visit of a patient, only to look at: images and videos on the left, findings and prescription on the right. */
 @Slf4j
 public class HistoryViewDialog extends JDialog {
 
@@ -69,12 +73,15 @@ public class HistoryViewDialog extends JDialog {
     private String[][] servicePrescription;
 
     private final List<BufferedImage> images = new ArrayList<>();
+    private final List<String> videos = new ArrayList<>(); // names; shown after the images, each loaded when it is chosen
     private final List<Thumbnail> thumbnails = new ArrayList<>();
+    private String awaitedVideo;
     private int selectedImage = -1;
     private boolean imagesAnswered;
     private boolean ordersAnswered;
 
     private final ImageView imageView = new ImageView();
+    private final JPanel imageArea = Theme.transparent(new BorderLayout()); // the image or a video player
     private final JPanel thumbnailPanel = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 4));
     private final JLabel imageListTitle = title("Danh sách hình ảnh");
     private final JLabel imageNumber = Theme.label("", Font.BOLD, 15, Theme.MUTED);
@@ -86,6 +93,8 @@ public class HistoryViewDialog extends JDialog {
     private final Timer noAnswer = new Timer(ANSWER_MILLIS, e -> showMissingAnswers());
     private final ResponseListener<GetOrderInfoByCheckupRes> orderInfoListener = this::handleGetOrderInfoResponse;
     private final ResponseListener<GetImagesByCheckupIdRes> imagesListener = this::handleGetImagesResponse;
+    private final ResponseListener<GetCheckupImageResponse> videoListener = this::handleVideoResponse;
+    private final Timer noVideo = new Timer(60_000, e -> showNoVideo("Không tải được video. Hãy chọn lại."));
 
     public HistoryViewDialog(Frame parent, String checkupId, String patientName, String checkupDate, String suggestion,
             String diagnosis, String conclusion, String notes, String reCheckupDate, String doctorName, String customerHeight,
@@ -123,6 +132,8 @@ public class HistoryViewDialog extends JDialog {
         showOrders();
         ClientHandler.addResponseListener(GetOrderInfoByCheckupRes.class, orderInfoListener);
         ClientHandler.addResponseListener(GetImagesByCheckupIdRes.class, imagesListener);
+        ClientHandler.addResponseListener(GetCheckupImageResponse.class, videoListener);
+        noVideo.setRepeats(false);
         try {
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(checkupId));
             NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetImagesByCheckupIdReq(checkupId));
@@ -136,8 +147,10 @@ public class HistoryViewDialog extends JDialog {
     @Override
     public void dispose() {
         noAnswer.stop();
+        noVideo.stop();
         ClientHandler.deleteListener(GetOrderInfoByCheckupRes.class, orderInfoListener);
         ClientHandler.deleteListener(GetImagesByCheckupIdRes.class, imagesListener);
+        ClientHandler.deleteListener(GetCheckupImageResponse.class, videoListener);
         super.dispose();
     }
 
@@ -211,7 +224,8 @@ public class HistoryViewDialog extends JDialog {
         JPanel top = Theme.transparent(new BorderLayout());
         top.add(title("Hình ảnh"), BorderLayout.WEST);
         top.add(buttons, BorderLayout.EAST);
-        return Ui.whitePanel(top, imageView);
+        imageArea.add(imageView);
+        return Ui.whitePanel(top, imageArea);
     }
 
     private JPanel createImageListPanel() {
@@ -246,8 +260,14 @@ public class HistoryViewDialog extends JDialog {
                 log.error("Could not read image {}", names.get(i), e);
             }
         }
+        List<String> videoNames = response.getVideoNames() == null ? List.of() : response.getVideoNames();
+        for (int i = 0; i < videoNames.size(); i++) {
+            small.add(new Thumbnail(null, "Video " + (i + 1)));
+        }
         SwingUtilities.invokeLater(() -> {
             imagesAnswered = true;
+            videos.clear();
+            videos.addAll(videoNames);
             images.clear();
             images.addAll(read);
             thumbnails.clear();
@@ -258,31 +278,83 @@ public class HistoryViewDialog extends JDialog {
                 small.get(i).addActionListener(e -> showImage(number));
                 thumbnailPanel.add(small.get(i));
             }
-            imageListTitle.setText("Danh sách hình ảnh" + (read.isEmpty() ? "" : " (" + read.size() + ")"));
+            imageListTitle.setText("Danh sách hình ảnh" + (read.isEmpty() ? "" : " (" + read.size() + ")")
+                    + (videos.isEmpty() ? "" : " và video (" + videos.size() + ")"));
             thumbnailPanel.revalidate();
             thumbnailPanel.repaint();
             selectedImage = -1;
-            showImage(read.isEmpty() ? -1 : 0);
+            showImage(small.isEmpty() ? -1 : 0);
         });
     }
 
     private void showImage(int number) {
-        if (!images.isEmpty() && (number < 0 || number >= images.size())) {
+        int count = images.size() + videos.size();
+        if (count > 0 && (number < 0 || number >= count)) {
             return;
         }
         selectedImage = number;
-        imageView.show(images.isEmpty() ? null : images.get(number), imagesAnswered ? "Lượt khám này không có hình ảnh" : "Đang tải hình ảnh...");
-        imageNumber.setText(images.isEmpty() ? "" : number + 1 + " / " + images.size());
-        previousImage.setVisible(images.size() > 1);
-        nextImage.setVisible(images.size() > 1);
+        awaitedVideo = null;
+        noVideo.stop();
+        showInImageArea(imageView);
+        if (number >= images.size()) {
+            askForVideo(videos.get(number - images.size()));
+        } else {
+            imageView.show(number < 0 ? null : images.get(number), imagesAnswered ? "Lượt khám này không có hình ảnh" : "Đang tải hình ảnh...");
+        }
+        imageNumber.setText(count == 0 ? "" : number + 1 + " / " + count);
+        previousImage.setVisible(count > 1);
+        nextImage.setVisible(count > 1);
         previousImage.setEnabled(number > 0);
-        nextImage.setEnabled(number < images.size() - 1);
+        nextImage.setEnabled(number < count - 1);
         for (int i = 0; i < thumbnails.size(); i++) {
             thumbnails.get(i).mark(i == number);
         }
         if (number >= 0) {
             thumbnailPanel.scrollRectToVisible(thumbnails.get(number).getBounds());
         }
+    }
+
+    private void showInImageArea(JComponent content) {
+        if (imageArea.getComponentCount() == 0 || imageArea.getComponent(0) != content) {
+            imageArea.removeAll(); // ends the video that is playing
+            imageArea.add(content);
+            imageArea.revalidate();
+            imageArea.repaint();
+        }
+    }
+
+    private void askForVideo(String name) {
+        awaitedVideo = name;
+        imageView.show(null, "Đang tải video...");
+        noVideo.restart();
+        try {
+            NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetCheckupImageRequest(checkupId, name));
+        } catch (RuntimeException e) {
+            log.error("Could not ask for video {} of checkup {}", name, checkupId, e);
+            showNoVideo("Không tải được video. Hãy chọn lại.");
+        }
+    }
+
+    private void handleVideoResponse(GetCheckupImageResponse response) {
+        SwingUtilities.invokeLater(() -> {
+            if (!checkupId.equals(response.getCheckupId()) || !response.getImageName().equals(awaitedVideo)) {
+                return; // another image was chosen meanwhile
+            }
+            if (!response.isSuccess() || response.getImageData() == null) {
+                log.warn("No video {} of checkup {}: {}", awaitedVideo, checkupId, response.getMessage());
+                showNoVideo("Không tải được video.");
+                return;
+            }
+            awaitedVideo = null;
+            noVideo.stop();
+            showInImageArea(new VideoPlayer(response.getImageData()));
+        });
+    }
+
+    private void showNoVideo(String message) {
+        awaitedVideo = null;
+        noVideo.stop();
+        imageView.show(null, message);
     }
 
     /** The image as large as fits, never stretched. Halving it step by step keeps thin lines of large images. */
@@ -347,11 +419,13 @@ public class HistoryViewDialog extends JDialog {
         static final int WIDTH = 100;
         static final int HEIGHT = 75;
 
-        private final BufferedImage small;
+        private final BufferedImage small; // null for a video
+        private final String name;
         private boolean marked;
 
         Thumbnail(BufferedImage small, String name) {
             this.small = small;
+            this.name = name;
             setToolTipText(name);
             setPreferredSize(new Dimension(WIDTH + 6, HEIGHT + 6));
             setBorder(null);
@@ -371,6 +445,14 @@ public class HistoryViewDialog extends JDialog {
             g.fillRect(0, 0, getWidth(), getHeight());
             g.setColor(SCREEN);
             g.fillRect(3, 3, WIDTH, HEIGHT);
+            if (small == null) {
+                Icons.of("play", 30, Color.WHITE).paintIcon(this, g, 3 + (WIDTH - 30) / 2, 12);
+                ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setFont(Theme.font(Font.BOLD, 13));
+                g.setColor(Color.WHITE);
+                g.drawString(name, 3 + (WIDTH - g.getFontMetrics().stringWidth(name)) / 2, HEIGHT - 8);
+                return;
+            }
             g.drawImage(small, 3 + (WIDTH - small.getWidth()) / 2, 3 + (HEIGHT - small.getHeight()) / 2, null);
         }
     }

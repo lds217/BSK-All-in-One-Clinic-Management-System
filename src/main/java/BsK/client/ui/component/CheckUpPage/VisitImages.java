@@ -1,5 +1,6 @@
 package BsK.client.ui.component.CheckUpPage;
 
+import BsK.common.util.MediaFiles;
 import BsK.common.util.date.DateUtils;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -19,7 +20,7 @@ import javax.imageio.ImageIO;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * This station's copies of the images of a visit. The server decides which images exist; the only ones it may not
+ * This station's copies of the images and videos of a visit; "image" means both here. The server decides which images exist; the only ones it may not
  * know are those still to be uploaded, which have an empty marker file next to them.
  */
 @Slf4j
@@ -50,11 +51,12 @@ public final class VisitImages {
   /**
    * Takes over images that somebody copied into the folder by hand, for example from another visit: they get a name of
    * this visit, because the server refuses others, and are marked for upload. Returns the new files.
+   * Webcam videos of older versions were never sent to the server and count as copied, too.
    */
   public static List<Path> takeOverCopied(Path dir, String checkupId, Collection<String> onServer) throws IOException {
     Set<String> serverKeys = keys(onServer);
     List<Path> copied = new ArrayList<>(images(dir));
-    copied.removeIf(file -> isNamedAfter(checkupId, file.getFileName().toString())
+    copied.removeIf(file -> !isCopied(checkupId, file.getFileName().toString())
         || serverKeys.contains(key(file.getFileName().toString())));
     copied.sort(null);
     List<Path> result = new ArrayList<>();
@@ -62,7 +64,7 @@ public final class VisitImages {
     var format = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss_SSS");
     for (Path file : copied) {
       String name = file.getFileName().toString();
-      String prefix = name.startsWith("ultrasound_") ? "ultrasound_" : "IMG_";
+      String prefix = name.startsWith("ultrasound_") ? "ultrasound_" : MediaFiles.isVideo(name) ? "VID_" : "IMG_";
       Path target;
       do {
         target = dir.resolve(prefix + checkupId + "_" + format.format(new Date(time++)) + name.substring(name.lastIndexOf('.')));
@@ -81,6 +83,10 @@ public final class VisitImages {
     return result;
   }
 
+  private static boolean isCopied(String checkupId, String name) {
+    return !isNamedAfter(checkupId, name) || name.matches("VID_\\d+_\\d{8}_\\d{6}\\.mp4"); // new ones have milliseconds
+  }
+
   /**
    * Compares the folder of a visit with the server's list. An image that is neither on the server nor waiting for its
    * upload was deleted there. It is moved to removedDir and not deleted: older versions did not mark their uploads,
@@ -96,12 +102,12 @@ public final class VisitImages {
       String name = file.getFileName().toString();
       if (serverKeys.contains(key(name))) {
         unmark(file);
-        if (name.toLowerCase(Locale.ROOT).matches(".*\\.(jpe?g|png|gif)") && Files.size(file) > 0) {
+        if ((name.toLowerCase(Locale.ROOT).matches(".*\\.(jpe?g|png|gif)") || MediaFiles.isVideo(name)) && Files.size(file) > 0) {
           shown.add(key(name));
         }
       } else if (Files.exists(marker(file))) {
         toUpload.add(file);
-      } else {
+      } else if (!isCopied(dir.getFileName().toString(), name)) { // else it was in use and is taken over later
         try {
           Files.createDirectories(removedDir);
           Files.move(file, removedDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
@@ -116,14 +122,28 @@ public final class VisitImages {
     return new Comparison(toDownload, toUpload, removed);
   }
 
-  /** Saves an image from the server as JPG. */
+  /** Saves an image from the server as JPG, a video as it is. */
   public static void save(Path dir, String serverName, byte[] data) throws IOException {
+    if (MediaFiles.isVideo(serverName)) {
+      if (data.length == 0) {
+        throw new IOException("Empty video: " + serverName);
+      }
+      Files.createDirectories(dir);
+      Path unfinished = dir.resolve(Path.of(serverName).getFileName() + ".tmp");
+      try {
+        Files.write(unfinished, data);
+        Files.move(unfinished, dir.resolve(Path.of(serverName).getFileName()), StandardCopyOption.REPLACE_EXISTING);
+      } finally {
+        Files.deleteIfExists(unfinished);
+      }
+      return;
+    }
     BufferedImage image = ImageIO.read(new ByteArrayInputStream(data));
     if (image == null) {
       throw new IOException("Unknown image format: " + serverName);
     }
     Files.createDirectories(dir);
-    String name = Path.of(jpgName(serverName)).getFileName().toString();
+    String name = Path.of(sharedName(serverName)).getFileName().toString();
     Path unfinished = dir.resolve(name + ".tmp");
     try {
       if (!ImageIO.write(image, "JPG", unfinished.toFile())) {
@@ -135,8 +155,9 @@ public final class VisitImages {
     }
   }
 
-  public static String jpgName(String name) {
-    return withoutExtension(name) + ".jpg";
+  /** The name a file has on all stations: an image is always sent and saved as JPG, a video stays what it is. */
+  public static String sharedName(String name) {
+    return MediaFiles.isVideo(name) ? name : withoutExtension(name) + ".jpg";
   }
 
   private static List<Path> images(Path dir) throws IOException {
@@ -144,7 +165,8 @@ public final class VisitImages {
     if (Files.isDirectory(dir)) {
       try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
         for (Path file : files) {
-          if (file.toString().toLowerCase(Locale.ROOT).matches("(?s).*\\.(jpe?g|png|gif|bmp|tiff?)")) {
+          if (file.toString().toLowerCase(Locale.ROOT).matches("(?s).*\\.(jpe?g|png|gif|bmp|tiff?)")
+              || MediaFiles.isVideo(file.toString())) {
             images.add(file);
           }
         }
@@ -157,9 +179,8 @@ public final class VisitImages {
     return image.resolveSibling(image.getFileName() + MARKER);
   }
 
-  /** The same image can be a PNG on one side and a JPG on the other. */
   private static String key(String name) {
-    return withoutExtension(name).toLowerCase(Locale.ROOT);
+    return MediaFiles.key(name);
   }
 
   private static Set<String> keys(Collection<String> names) {

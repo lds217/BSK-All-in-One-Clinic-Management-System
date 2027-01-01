@@ -5,6 +5,7 @@ import BsK.client.ui.component.common.Assets;
 import java.awt.Desktop;
 
 import BsK.client.LocalStorage;
+import BsK.client.UltrasoundFolder;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.common.AddDialog.AddDialog;
@@ -25,6 +26,8 @@ import BsK.client.ui.component.common.RoundedButtonUI;
 import BsK.client.ui.component.common.RoundedPanel;
 import BsK.client.ui.component.common.StatusCell;
 import BsK.client.ui.component.common.Theme;
+import BsK.client.ui.component.common.VideoPlayer;
+import BsK.client.ui.component.common.Videos;
 import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.common.entity.DoctorItem;
 import BsK.common.entity.Patient;
@@ -82,6 +85,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 import java.awt.image.BufferedImage;
 
@@ -141,6 +145,7 @@ import java.util.concurrent.TimeoutException;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.ResultPdf;
 
 // --- DateUtils Import ---
+import BsK.common.util.MediaFiles;
 import BsK.common.util.date.DateUtils;
 
 // --- JasperReports Imports ---
@@ -200,6 +205,13 @@ public class CheckUpPage extends JPanel {
     /** Images the doctor will decide on later: not asked about again until another patient is opened. */
     private static final Set<Path> postponedImages = ConcurrentHashMap.newKeySet();
     private static volatile boolean askingAboutImages;
+    /** Whether the videos in the ultrasound folder are finished. */
+    private static final Map<Path, VideoCheck> videoChecks = new ConcurrentHashMap<>();
+
+    private record VideoCheck(boolean isComplete, long since, long nextTry, boolean isReported) {}
+
+    /** An older video did not just arrive, so the doctor is asked whose it is. */
+    private static final long NEW_VIDEO_MILLIS = TimeUnit.MINUTES.toMillis(10);
 
     /**
      * An image that is not filed yet. It belongs to the visit that was open when it was first seen, whoever is open
@@ -355,6 +367,8 @@ public class CheckUpPage extends JPanel {
 
     // Video recording components
     private FFmpegFrameRecorder recorder;
+    private String recordingCheckupId;
+    private Path recordingFile; // of the video that is being recorded, else null
     private Java2DFrameConverter frameConverter;
 
     boolean returnCell = false;
@@ -2845,7 +2859,7 @@ public class CheckUpPage extends JPanel {
         
         // Stop recording immediately if active
         if (isRecording) {
-            isRecording = false; // Stop recording flag immediately
+            stopRecording(); // also finishes the file; without that it could not be played
         }
         
         // Quick webcam cleanup without blocking
@@ -2980,7 +2994,8 @@ public class CheckUpPage extends JPanel {
                lowercaseName.endsWith(".png") || 
                lowercaseName.endsWith(".bmp") || 
                lowercaseName.endsWith(".tiff") || 
-               lowercaseName.endsWith(".tif");
+               lowercaseName.endsWith(".tif") ||
+               MediaFiles.isVideo(fileName);
     }
 
     private List<Path> getFirstLevelFoldersSortedByDate(Path parentPath) {
@@ -3013,6 +3028,7 @@ public class CheckUpPage extends JPanel {
     private void cleanupStaleFileTracking(Path basePath) {
         waitingImages.keySet().removeIf(filePath -> !Files.exists(filePath) || !filePath.startsWith(basePath));
         postponedImages.retainAll(waitingImages.keySet());
+        videoChecks.keySet().retainAll(waitingImages.keySet());
     }
     
     private void scanDirectoryForImages(Path directory) {
@@ -3085,20 +3101,33 @@ public class CheckUpPage extends JPanel {
             }
             
             WaitingImage image = waitingImages.get(imagePath);
+            boolean isVideo = MediaFiles.isVideo(imagePath.toString());
             if (image == null) {
                 // First time seeing this file: it belongs to whoever is open now. File it once it is complete.
                 ImageOwner open = openVisit;
+                ImageOwner previous = open == null ? lastVisit : null;
+                long age = System.currentTimeMillis()
+                        - Math.max(attrs.creationTime().toMillis(), attrs.lastModifiedTime().toMillis());
+                if (age > UltrasoundFolder.OLD_MILLIS && (isVideo || UltrasoundFolder.isClearing())) {
+                    return;
+                }
+                // Old images are seen late when the folders above them in the list are cleared
+                if (age > (isVideo ? NEW_VIDEO_MILLIS : UltrasoundFolder.OLD_MILLIS)) {
+                    open = null;
+                    previous = null;
+                }
                 waitingImages.put(imagePath, new WaitingImage(attrs.size(), attrs.lastModifiedTime(), false,
-                        open, open == null ? lastVisit : null));
+                        open, previous));
                 return;
             }
             
             boolean wasStable = image.isStable();
             WaitingImage now = image.seen(attrs.size(), attrs.lastModifiedTime());
             if (!now.equals(image)) {
+                videoChecks.remove(imagePath);
                 waitingImages.computeIfPresent(imagePath, (path, latest) -> latest.seen(now.size(), now.lastModified()));
             }
-            if (!wasStable || !now.isStable()) {
+            if (!wasStable || !now.isStable() || isVideo && !isVideoComplete(imagePath)) {
                 return; // may still be being written
             }
             
@@ -3122,6 +3151,25 @@ public class CheckUpPage extends JPanel {
         }
     }
     
+    /** A video can have its full size long before the machine has finished it, so it must be possible to play it. */
+    private boolean isVideoComplete(Path video) {
+        long now = System.currentTimeMillis();
+        VideoCheck last = videoChecks.get(video);
+        if (last != null && (last.isComplete() || now < last.nextTry())) {
+            return last.isComplete();
+        }
+        long since = last == null ? now : last.since();
+        boolean isComplete = Videos.preview(video.toFile()) != null;
+        boolean isReported = last != null && last.isReported();
+        if (!isComplete && !isReported && now - since > 60_000) {
+            isReported = true;
+            log.warn("Ultrasound video {} cannot be played and stays where it is", video);
+            SwingUtilities.invokeLater(() -> showStatus("Có video siêu âm không đọc được.", WARNING));
+        }
+        videoChecks.put(video, new VideoCheck(isComplete, since, now + (isReported ? 60_000 : 3_000), isReported));
+        return isComplete;
+    }
+
     /** Moves the image to the folder of the visit and uploads it. False if it could not be moved. */
     private boolean fileUltrasoundImage(Path imagePath, ImageOwner owner) {
         try {
@@ -3173,7 +3221,8 @@ public class CheckUpPage extends JPanel {
         ImageOwner previous = null;
         for (Path path : new java.util.TreeSet<>(waitingImages.keySet())) {
             WaitingImage image = waitingImages.get(path);
-            if (image == null || image.owner() != null || !image.isStable() || postponedImages.contains(path)) {
+            if (image == null || image.owner() != null || !image.isStable() || postponedImages.contains(path)
+                    || MediaFiles.isVideo(path.toString()) && !isVideoComplete(path)) {
                 continue;
             }
             if (images.isEmpty()) {
@@ -3190,7 +3239,8 @@ public class CheckUpPage extends JPanel {
         JPanel pictures = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         for (Path path : images.subList(0, Math.min(3, images.size()))) {
             try {
-                BufferedImage image = ImageIO.read(path.toFile());
+                Videos.Preview video = MediaFiles.isVideo(path.toString()) ? Videos.preview(path.toFile()) : null;
+                BufferedImage image = video != null ? video.picture() : ImageIO.read(path.toFile());
                 if (image != null) {
                     pictures.add(new JLabel(new ImageIcon(image.getScaledInstance(240, -1, Image.SCALE_SMOOTH))));
                 }
@@ -3222,7 +3272,9 @@ public class CheckUpPage extends JPanel {
         }
         options.add(open.patientName() + " (đang mở)");
         options.add(later);
-        Object[] message = {"Có " + images.size() + " ảnh siêu âm đến khi chưa mở bệnh nhân nào. Ảnh này của ai?", pictures};
+        boolean videos = images.stream().anyMatch(path -> MediaFiles.isVideo(path.toString()));
+        Object[] message = {"Có " + images.size() + (videos ? " ảnh/video siêu âm. Của ai?"
+                : " ảnh siêu âm đến khi chưa mở bệnh nhân nào. Ảnh này của ai?"), pictures};
         // "Để sau" is preselected, so a key pressed while typing in the form cannot file the images.
         int answer = JOptionPane.showOptionDialog(this, message, "Ảnh siêu âm", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.QUESTION_MESSAGE, null, options.toArray(), later);
@@ -3542,7 +3594,7 @@ public class CheckUpPage extends JPanel {
 
             if (!isRecording) {
                 // Start recording - Use Vietnam timezone (UTC+7) for consistent timestamp
-                String timestamp = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss").format(new Date());
+                String timestamp = DateUtils.createVietnamDateFormat("yyyyMMdd_HHmmss_SSS").format(new Date());
                 String fileName = "VID_" + capturedCheckupId + "_" + timestamp + ".mp4";
                 Path filePath = capturedMediaPath.resolve(fileName);
                 
@@ -3576,6 +3628,9 @@ public class CheckUpPage extends JPanel {
                     log.info("Setting recorder frame rate to: {} (Corrected from webcam's reported FPS of {})", String.format("%.2f", recorderFrameRate), String.format("%.2f", webcamFPS));
                 
                     // Initialize the recorder with optimized settings
+                    VisitImageSync.prepareUpload(filePath);
+                    recordingCheckupId = capturedCheckupId;
+                    recordingFile = filePath;
                     try {
                         Dimension size = selectedWebcam.getViewSize();
                         recorder = new FFmpegFrameRecorder(filePath.toString(), size.width, size.height);
@@ -3727,6 +3782,14 @@ public class CheckUpPage extends JPanel {
         showRecording(false);
         recordingTimer.stop();
 
+        if (recordingFile != null) {
+            Path file = recordingFile;
+            recordingFile = null;
+            VisitImageSync.upload(recordingCheckupId, file, null);
+            if (file.getParent().equals(currentCheckupMediaPath)) {
+                loadAndDisplayImages(currentCheckupMediaPath);
+            }
+        }
         log.info("Stopped video recording");
     }
 
@@ -3752,13 +3815,22 @@ public class CheckUpPage extends JPanel {
                 return lowerName.endsWith(".png") ||
                        lowerName.endsWith(".jpg") ||
                        lowerName.endsWith(".jpeg") ||
-                       lowerName.endsWith(".gif");
+                       lowerName.endsWith(".gif") ||
+                       MediaFiles.isVideo(name) && (recordingFile == null || !name.equals(recordingFile.getFileName().toString()));
             });
 
             if (files != null && files.length > 0) {
                 for (File file : files) {
                     try {
-                        ImageIcon originalIcon = new ImageIcon(file.toURI().toURL()); // Use URL to avoid caching issues
+                        boolean isVideo = MediaFiles.isVideo(file.getName());
+                        Optional<Videos.Preview> video = isVideo ? Videos.previewLater(file, () -> {
+                            if (isOfOpenVisit(file)) {
+                                loadAndDisplayImages(mediaPath);
+                            }
+                        }) : null;
+                        ImageIcon originalIcon = !isVideo ? new ImageIcon(file.toURI().toURL()) // Use URL to avoid caching issues
+                                : new ImageIcon(video != null && video.isPresent() ? video.get().picture()
+                                        : new BufferedImage(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, BufferedImage.TYPE_INT_RGB));
                         Image image = originalIcon.getImage();
 
                         int originalWidth = originalIcon.getIconWidth();
@@ -3785,7 +3857,7 @@ public class CheckUpPage extends JPanel {
 
                         Image scaledImage = image.getScaledInstance(newWidth, newHeight, Image.SCALE_SMOOTH);
                         JLabel imageLabel = new JLabel(new ImageIcon(scaledImage));
-                        imageLabel.setToolTipText(file.getName());
+                        imageLabel.setToolTipText(file.getName() + (isTooLarge(file) ? " (trên 30 MB)" : ""));
                         // These are important to center the image if it's smaller than the thumbnail bounds
                         imageLabel.setHorizontalAlignment(SwingConstants.CENTER);
                         imageLabel.setVerticalAlignment(SwingConstants.CENTER);
@@ -3830,7 +3902,7 @@ public class CheckUpPage extends JPanel {
                         deleteMenuItem.addActionListener(ev -> {
                             int confirm = JOptionPane.showConfirmDialog(
                                 CheckUpPage.this,
-                                "Bạn có chắc chắn muốn xoá ảnh này không?\n" + imageFile.getName(),
+                                "Bạn có chắc chắn muốn xoá " + (isVideo ? "video" : "ảnh") + " này không?\n" + imageFile.getName(),
                                 "Xác nhận xoá",
                                 JOptionPane.YES_NO_OPTION,
                                 JOptionPane.WARNING_MESSAGE);
@@ -3852,7 +3924,11 @@ public class CheckUpPage extends JPanel {
                                     showDriveChoice(driveMenuItem, imageFile);
                                     imagePopupMenu.show(e.getComponent(), e.getX(), e.getY());
                                 } else if (SwingUtilities.isLeftMouseButton(e)) {
-                                    showFullImageDialog(imageFile);
+                                    if (isVideo) {
+                                        VideoPlayer.show(mainFrame, imageFile);
+                                    } else {
+                                        showFullImageDialog(imageFile);
+                                    }
                                 }
                             }
                         });
@@ -3866,7 +3942,14 @@ public class CheckUpPage extends JPanel {
                         selectCheckBox.setBounds(THUMBNAIL_WIDTH - checkboxSize, 0, checkboxSize, checkboxSize);
 
                         layeredPane.add(imageLabel, JLayeredPane.DEFAULT_LAYER);
-                        layeredPane.add(selectCheckBox, JLayeredPane.PALETTE_LAYER); // PALETTE_LAYER is on top of DEFAULT_LAYER
+                        if (isVideo) { // it cannot be printed
+                            JComponent mark = new VideoMark(video == null ? "..." : video.isEmpty() ? "Lỗi video"
+                                    : isTooLarge(file) ? "Chỉ máy này" : Videos.time(video.get().micros()));
+                            mark.setBounds(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+                            layeredPane.add(mark, JLayeredPane.PALETTE_LAYER);
+                        } else {
+                            layeredPane.add(selectCheckBox, JLayeredPane.PALETTE_LAYER); // PALETTE_LAYER is on top of DEFAULT_LAYER
+                        }
                         if (driveOnlyImages.contains(file)) {
                             JPanel mark = createDriveMark(isQrWanted());
                             mark.setBounds(5, 5, 26, 26);
@@ -3903,14 +3986,49 @@ public class CheckUpPage extends JPanel {
         imageGalleryPanel.repaint();
     }
 
-    // ----- Images that go to Google Drive without being on the result -----
+    /** Such a video cannot be sent to the server. */
+    private static boolean isTooLarge(File file) {
+        return MediaFiles.isVideo(file.getName()) && file.length() > MediaFiles.MAX_VIDEO_BYTES;
+    }
+
+    /** A play sign and the length, over the first picture of a video. Clicks go through it to the picture. */
+    private static final class VideoMark extends JComponent {
+        private final String text;
+
+        VideoMark(String text) {
+            this.text = text;
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int x = getWidth() / 2;
+            int y = getHeight() / 2;
+            g.setColor(new Color(0, 0, 0, 150));
+            g.fillOval(x - 17, y - 17, 34, 34);
+            g.setColor(Color.WHITE);
+            g.fillPolygon(new int[] {x - 5, x - 5, x + 9}, new int[] {y - 9, y + 9, y}, 3);
+            g.setFont(Theme.font(Font.BOLD, 12));
+            int width = g.getFontMetrics().stringWidth(text) + 8;
+            g.setColor(new Color(0, 0, 0, 150));
+            g.fillRoundRect(getWidth() - width - 5, getHeight() - 22, width, 17, 6, 6);
+            g.setColor(Color.WHITE);
+            g.drawString(text, getWidth() - width - 1, getHeight() - 9);
+            g.dispose();
+        }
+    }
+
+    // ----- Images and videos that go to Google Drive without being on the result -----
 
     private void showDriveChoice(JMenuItem item, File image) {
         boolean ticked = selectedImagesForPrint.contains(image);
         boolean marked = driveOnlyImages.contains(image);
-        item.setText(ticked ? "Ảnh trên phiếu luôn được gửi kèm" : marked ? "Bỏ gửi lên Drive" : "Gửi kèm lên Drive");
-        item.setIcon(Icons.of(marked ? "x" : "upload-cloud", 20, ticked ? Theme.GRAY : Theme.INK));
-        item.setEnabled(!ticked);
+        boolean tooLarge = isTooLarge(image);
+        item.setText(ticked ? "Ảnh trên phiếu luôn được gửi kèm" : tooLarge ? "Video quá lớn" : marked ? "Bỏ gửi lên Drive" : "Gửi kèm lên Drive");
+        item.setIcon(Icons.of(marked ? "x" : "upload-cloud", 20, ticked || tooLarge ? Theme.GRAY : Theme.INK));
+        item.setEnabled(!ticked && !tooLarge);
     }
 
     private void toggleDriveOnly(File image) {
@@ -3920,7 +4038,7 @@ public class CheckUpPage extends JPanel {
         if (!driveOnlyImages.remove(image)) {
             driveOnlyImages.add(image);
             if (!isQrWanted()) {
-                showSaveStatusMessage("Ảnh chỉ được gửi lên Drive khi in với Drive + QR: BẬT.");
+                showSaveStatusMessage("Bật Drive + QR để gửi khi in.");
             }
         }
         log.info("Images only for Google Drive: {}", driveOnlyImages.stream().map(File::getName).toList());
@@ -5130,6 +5248,9 @@ public class CheckUpPage extends JPanel {
             }
             selectedImagesForPrint.clear();
             driveOnlyImages.clear();
+            if (isRecording) {
+                stopRecording(); // the button is off until the next visit
+            }
 
             // SAFETY: Clear patient IDs FIRST to prevent ultrasound image mix-ups
             String previousPatientId = currentCheckupIdForMedia;

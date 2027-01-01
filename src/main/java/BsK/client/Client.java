@@ -136,6 +136,7 @@ public class Client {
             } else {
                 log.info("Using default ultrasound folder: {}", LocalStorage.ULTRASOUND_FOLDER_PATH);
             }
+            UltrasoundFolder.clearLater();
             
             // Load auto change status setting into LocalStorage
             if (config.getProperty("app.auto_change_status_to_finished") != null) {

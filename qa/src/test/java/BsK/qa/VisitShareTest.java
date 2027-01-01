@@ -228,6 +228,23 @@ class VisitShareTest extends ServerTestBase {
   }
 
   @Test
+  @DisplayName("a marked video goes to Drive with the result, and never its image in place of it")
+  void video() throws Exception {
+    TestClient station = user();
+    int checkup = visit("V");
+    String image = upload(station, checkup, 1);
+    String video = image.replace(".jpg", ".mp4");
+    assertFalse(send(station, Action.SHARE, checkup, video).isSuccess(), "not on the server yet");
+    assertFalse(drive.names("V").contains(image));
+    assertTrue(station.request(new UploadCheckupImageRequest("" + checkup, new byte[] {7, 7}, video),
+        UploadCheckupImageResponse.class).isSuccess());
+    assertTrue(send(station, Action.SHARE, checkup, image, video).isSuccess());
+    assertEquals(Set.of(image, video, PDF), drive.names("V"));
+    assertTrue(send(station, Action.SHARE, checkup, image).isSuccess());
+    assertEquals(Set.of(image, PDF), drive.names("V"), "printed again without the video");
+  }
+
+  @Test
   @DisplayName("deleting an image or a visit at the clinic does not touch Drive")
   void deletingLeavesDrive() throws Exception {
     TestClient admin = admin();

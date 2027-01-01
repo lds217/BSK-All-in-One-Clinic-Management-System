@@ -11,4 +11,5 @@ public class GetImagesByCheckupIdRes implements Packet {
     private String checkupId;
     private List<String> imageNames;
     private List<byte[]> imageDatas;
+    private List<String> videoNames; // each is asked for with GetCheckupImageRequest; null from an older server
 } 

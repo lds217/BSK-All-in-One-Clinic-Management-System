@@ -9,7 +9,7 @@ MVN="${MVN:-mvn}"
 tests=(
   [1]='QueueTest,!QueueTest#lastBroadcastIsCurrent,DurabilityTest,TransactionTest'
   [2]='QueueTest#lastBroadcastIsCurrent,DeleteAndImageTest,VisitImagesTest,PatientTest,PatientSearchTest,DuplicatePatientPromptTest,NameSearchSyncTest'
-  [3]='SaveCheckupTest,SecurityTest,VisitShareTest'
+  [3]='SaveCheckupTest,SecurityTest,VisitShareTest,UltrasoundFolderTest'
   [4]='SessionTest,AdminDataTest,SummaryTest,DateRangeTest,TemplateTest,PrescriptionInputTest,RoomCallsTest,CallVoiceTest'
 )
 groups=("${!tests[@]}")

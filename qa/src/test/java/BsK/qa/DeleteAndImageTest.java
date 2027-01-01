@@ -174,6 +174,53 @@ class DeleteAndImageTest extends ServerTestBase {
   }
 
   @Test
+  @DisplayName("a video is stored, listed, sent and deleted like an image, and never confused with the image of its name")
+  void videos() throws Exception {
+    TestClient station = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    Path jpg = image(checkup);
+    String image = jpg.getFileName().toString();
+    String video = image.replace(".jpg", ".mp4");
+    byte[] data = new byte[1_000_003];
+    new java.util.Random(2).nextBytes(data);
+    assertTrue(station.request(new UploadCheckupImageRequest("" + checkup, data, video),
+        UploadCheckupImageResponse.class).isSuccess());
+    assertEquals(java.util.Set.of(image, video), java.util.Set.copyOf(imageList(station, checkup)));
+    assertArrayEquals(data, station.request(new GetCheckupImageRequest("" + checkup, video),
+        GetCheckupImageResponse.class).getImageData());
+
+    var all = station.request(new GetImagesByCheckupIdReq("" + checkup), GetImagesByCheckupIdRes.class);
+    assertEquals(List.of(image), all.getImageNames());
+    assertEquals(1, all.getImageDatas().size(), "videos are not sent with all images");
+    assertEquals(List.of(video), all.getVideoNames());
+
+    var delete = new DeleteCheckupImageRequest("" + checkup, video);
+    assertTrue(station.request(delete, DeleteCheckupImageResponse.class).isSuccess());
+    assertFalse(Files.exists(jpg.resolveSibling(video)));
+    assertTrue(station.request(delete, DeleteCheckupImageResponse.class).isSuccess());
+    assertTrue(Files.exists(jpg), "deleting the video again must not delete the image");
+    Files.write(jpg.resolveSibling(video), data);
+    for (int i = 0; i < 2; i++) {
+      station.request(new DeleteCheckupImageRequest("" + checkup, image), DeleteCheckupImageResponse.class);
+    }
+    assertTrue(Files.exists(jpg.resolveSibling(video)), "nor the other way round");
+  }
+
+  @Test
+  @DisplayName("the largest video a station may send arrives unchanged both ways and the connection stays open")
+  void largestVideo() throws Exception {
+    TestClient station = user();
+    int checkup = TestServer.addCheckup(TestServer.addPatient("P", "0900000001"));
+    String name = "ultrasound_" + checkup + "_20260101_080000_000.mp4";
+    byte[] data = new byte[(int) BsK.common.util.MediaFiles.MAX_VIDEO_BYTES];
+    new java.util.Random(3).nextBytes(data);
+    assertTrue(station.request(new UploadCheckupImageRequest("" + checkup, data, name),
+        UploadCheckupImageResponse.class).isSuccess());
+    assertArrayEquals(data, station.request(new GetCheckupImageRequest("" + checkup, name),
+        GetCheckupImageResponse.class).getImageData());
+  }
+
+  @Test
   @DisplayName("a missing image disk is an error, not a visit without images")
   void missingImageDisk() throws Exception {
     TestClient station = user();

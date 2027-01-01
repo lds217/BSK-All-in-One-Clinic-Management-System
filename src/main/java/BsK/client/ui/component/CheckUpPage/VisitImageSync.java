@@ -2,6 +2,7 @@ package BsK.client.ui.component.CheckUpPage;
 
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
+import BsK.client.ui.component.common.Videos;
 import BsK.common.packet.Packet;
 import BsK.common.packet.req.DeleteCheckupImageRequest;
 import BsK.common.packet.req.GetCheckupImageRequest;
@@ -10,6 +11,7 @@ import BsK.common.packet.req.UploadCheckupImageRequest;
 import BsK.common.packet.res.GetCheckupImageResponse;
 import BsK.common.packet.res.SyncCheckupImagesResponse;
 import BsK.common.packet.res.UploadCheckupImageResponse;
+import BsK.common.util.MediaFiles;
 import BsK.common.util.network.NetworkUtil;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -26,9 +28,9 @@ import javax.imageio.ImageIO;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Keeps the images on this station the same as on the server. The server sends the list of a visit when the visit is
- * opened, and to every station when one of its images is added or deleted. Works for the whole app, whichever screen
- * is shown.
+ * Keeps the images and videos on this station the same as on the server; "image" means both here. The server sends the
+ * list of a visit when the visit is opened, and to every station when one of its images is added or deleted. Works for
+ * the whole app, whichever screen is shown.
  */
 @Slf4j
 public final class VisitImageSync {
@@ -184,26 +186,46 @@ public final class VisitImageSync {
     sent.remove(name); // if this fails, it is tried again with the next list
     if (!Files.exists(file)) {
       log.info("Image {} was deleted before its upload", file);
+      VisitImages.unmark(file);
       return;
     }
-    BufferedImage content = image != null ? image : ImageIO.read(file.toFile());
-    if (content == null) {
-      log.warn("Could not read image for upload: {}", file);
-      return;
+    byte[] data = MediaFiles.isVideo(name) ? readVideo(file) : readAsJpg(file, image);
+    if (data == null) {
+      return; // stays on this station and is never taken for one the server has deleted
     }
-    ByteArrayOutputStream jpg = new ByteArrayOutputStream();
-    if (!ImageIO.write(content, "jpg", jpg)) {
-      log.warn("Could not convert image to JPG for upload: {}", file);
-      return;
-    }
-    send(new UploadCheckupImageRequest(checkupId, jpg.toByteArray(), name));
+    send(new UploadCheckupImageRequest(checkupId, data, name));
     sent.add(name);
     log.info("Sent image {} for checkup {}", name, checkupId);
   }
 
-  /** The content is always sent as JPG, whatever the ultrasound machine saved. */
+  private static byte[] readVideo(Path file) throws IOException {
+    if (Files.size(file) > MediaFiles.MAX_VIDEO_BYTES) {
+      log.warn("Video {} is too large for the server: {} bytes", file, Files.size(file));
+      return null;
+    }
+    if (Videos.preview(file.toFile()) == null) { // for example the app was closed while recording
+      log.warn("Video {} cannot be played, not uploaded", file);
+      return null;
+    }
+    return Files.readAllBytes(file);
+  }
+
+  private static byte[] readAsJpg(Path file, BufferedImage image) throws IOException {
+    BufferedImage content = image != null ? image : ImageIO.read(file.toFile());
+    if (content == null) {
+      log.warn("Could not read image for upload: {}", file);
+      return null;
+    }
+    ByteArrayOutputStream jpg = new ByteArrayOutputStream();
+    if (!ImageIO.write(content, "jpg", jpg)) {
+      log.warn("Could not convert image to JPG for upload: {}", file);
+      return null;
+    }
+    return jpg.toByteArray();
+  }
+
   private static String uploadName(Path file) {
-    return VisitImages.jpgName(file.getFileName().toString());
+    return VisitImages.sharedName(file.getFileName().toString());
   }
 
   private static Path folder(String checkupId) {
