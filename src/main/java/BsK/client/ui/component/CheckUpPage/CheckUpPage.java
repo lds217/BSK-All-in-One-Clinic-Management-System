@@ -44,6 +44,8 @@ import org.jdatepicker.impl.JDatePickerImpl;
 import org.jdatepicker.impl.UtilDateModel;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
@@ -311,6 +313,7 @@ public class CheckUpPage extends JPanel {
     private JButton visitDriveButton;
     private JButton clearDriveButton; // removes what was sent for this visit
     private final Set<String> clearingVisits = new HashSet<>();
+    private JButton prenatalFormButton;
     private JButton qrButton; // for this visit: share the images on Drive, with a QR code on the result
     
     // Template info labels
@@ -586,11 +589,12 @@ public class CheckUpPage extends JPanel {
         patientPanel.add(buildHistoryPanel(), BorderLayout.CENTER);
 
         JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.setFont(Theme.font(Font.BOLD, 14));
-        tabbedPane.putClientProperty("JTabbedPane.tabHeight", 32);
-        tabbedPane.putClientProperty("JTabbedPane.tabInsets", new Insets(2, 12, 2, 12));
+        tabbedPane.setFont(Theme.font(Font.BOLD, 15));
+        tabbedPane.putClientProperty("JTabbedPane.tabHeight", 36);
+        tabbedPane.putClientProperty("JTabbedPane.tabInsets", new Insets(2, 16, 2, 16));
         tabbedPane.addTab("Thông tin bệnh nhân", Icons.of("user", 16, Theme.ACCENT), createTabContent(patientPanel));
         tabbedPane.addTab("Thông tin khám bệnh", Icons.of("health-check", 16, Theme.ACCENT), createTabContent(buildCheckupPanel(mainFrame)));
+        tabbedPane.putClientProperty("JTabbedPane.trailingComponent", createPatientLabel(tabbedPane));
 
         JPanel card = Theme.card(new JPanel(new BorderLayout()), null);
         card.add(tabbedPane, BorderLayout.CENTER);
@@ -603,6 +607,48 @@ public class CheckUpPage extends JPanel {
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getVerticalScrollBar().setUnitIncrement(16);
         return scrollPane;
+    }
+
+    /** Whose visit it is, beside the tabs while the half without the fields of the patient is open. */
+    private JLabel createPatientLabel(JTabbedPane tabs) {
+        JLabel label = Theme.label("", Font.BOLD, 17, Theme.ACCENT);
+        label.putClientProperty("html.disable", true);
+        label.setHorizontalAlignment(SwingConstants.RIGHT);
+        label.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 6));
+        label.setPreferredSize(new Dimension(60, 0)); // it gets what the tabs leave
+        JTextField birthday = dobPicker.getJFormattedTextField();
+        Runnable update = () -> {
+            String name = (customerLastNameField.getText().trim() + " " + customerFirstNameField.getText().trim()).trim();
+            String date = birthday.getText();
+            String number = queueNumberField.getText();
+            String text = tabs.getSelectedIndex() == 0 || name.isEmpty() ? "" : Stream.of(name,
+                            java.util.Objects.toString(genderComboBox.getSelectedItem(), ""),
+                            date.length() == 10 ? date.substring(6) : "", number.isEmpty() ? "" : "STT " + number)
+                    .filter(part -> !part.isEmpty()).collect(Collectors.joining("  ·  "));
+            label.setText(text);
+            label.setToolTipText(text.isEmpty() ? null : text); // when there is no room for all of it
+        };
+        DocumentListener typed = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                update.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                update.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+            }
+        };
+        for (JTextField field : new JTextField[] {queueNumberField, customerLastNameField, customerFirstNameField, birthday}) {
+            field.getDocument().addDocumentListener(typed);
+        }
+        genderComboBox.addItemListener(e -> update.run());
+        tabs.addChangeListener(e -> update.run());
+        return label;
     }
 
     private static JButton createDriveButton(String text, String toolTip) {
@@ -909,9 +955,9 @@ public class CheckUpPage extends JPanel {
                 loadAndDisplayImages(currentCheckupMediaPath); // the Drive marks show whether it is on
             }
         });
-        updateQrButton();
-        JButton prenatalFormButton = createUtilityButton("Phiếu khám thai", "clipboard", Theme.SLATE);
+        prenatalFormButton = createUtilityButton("Phiếu khám thai", "clipboard", Theme.SLATE);
         prenatalFormButton.addActionListener(e -> openPrenatalForm());
+        updateQrButton();
         JPanel utilities = Theme.transparent(new GridLayout(1, 3, SPACE, 0));
         utilities.add(clearDriveButton);
         utilities.add(qrButton);
@@ -919,7 +965,7 @@ public class CheckUpPage extends JPanel {
 
         JPanel actionPanel = Theme.transparent(new BorderLayout(0, SPACE));
         actionPanel.add(actions, BorderLayout.CENTER);
-        actionPanel.add(utilities, BorderLayout.SOUTH);
+        actionPanel.add(utilities, BorderLayout.NORTH); // above, so that the big buttons stay where they always were
         return actionPanel;
     }
 
@@ -1415,6 +1461,7 @@ public class CheckUpPage extends JPanel {
         boolean clearing = clearingVisits.contains(selectedCheckupId);
         clearDriveButton.setText(clearing ? "Đang xóa..." : "Xóa trên Drive");
         clearDriveButton.setEnabled(selectedCheckupId != null && !clearing);
+        prenatalFormButton.setEnabled(selectedCheckupId != null);
     }
 
     /** After a warning, removes the result and images of the open visit from Google Drive, not from the program. */
@@ -5545,11 +5592,13 @@ public class CheckUpPage extends JPanel {
         if (savedForm == null || savedForm.equals(formContent())) {
             return true;
         }
-        return JOptionPane.showConfirmDialog(parent,
+        String[] options = {"Có", "Không"};
+        return JOptionPane.showOptionDialog(parent,
                 "Các thay đổi chưa được lưu sẽ bị mất. Bạn có chắc chắn muốn tiếp tục không?",
                 "Thay đổi chưa được lưu",
                 JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+                JOptionPane.WARNING_MESSAGE,
+                null, options, options[1]) == JOptionPane.YES_OPTION; // Enter must not lose anything
     }
 
     public void loadPatientByCheckupId(Patient patient) {

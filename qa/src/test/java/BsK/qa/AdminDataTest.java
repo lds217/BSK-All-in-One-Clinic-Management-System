@@ -67,6 +67,54 @@ class AdminDataTest extends ServerTestBase {
     assertEquals(NAME_TAKEN, answer(admin), request.toString());
   }
 
+  // ---- the clinic ----
+
+  @Test
+  @DisplayName("the clinic's details saved by an admin reach all stations and stay one row")
+  void saveClinic() throws Exception {
+    TestClient admin = admin();
+    TestClient other = user();
+    TestServer.insert("DELETE FROM Clinic");
+    TestServer.insert("INSERT INTO Clinic(name,address,phone,prefix) VALUES ('Old','Old','1','P')");
+    for (String name : List.of("BS. Nguyễn Thị Mẫu", "O'Brien; DROP TABLE Clinic")) {
+      admin.send(new SaveClinicInfoRequest(" " + name + " ", "1 Đường Hòa", "0911111111", ""));
+      ClinicInfoResponse saved = new ClinicInfoResponse(name, "1 Đường Hòa", "0911111111", "");
+      assertEquals(saved, other.await(ClinicInfoResponse.class, REPLY));
+      assertEquals(saved, admin.await(ClinicInfoResponse.class, REPLY));
+      assertEquals(new SaveClinicInfoResponse(true, null), admin.await(SaveClinicInfoResponse.class, REPLY));
+      assertEquals(1, TestServer.count("SELECT COUNT(*) FROM Clinic"));
+      other.send(new ClinicInfoRequest()); // as at the next login
+      assertEquals(saved, other.await(ClinicInfoResponse.class, REPLY));
+    }
+  }
+
+  @Test
+  @DisplayName("a new database without clinic gets its row")
+  void firstClinic() throws Exception {
+    TestClient admin = admin();
+    TestServer.insert("DELETE FROM Clinic");
+    admin.send(new SaveClinicInfoRequest("New", "", "", ""));
+    assertTrue(admin.await(SaveClinicInfoResponse.class, REPLY).isSuccess());
+    assertEquals("New", TestServer.query("SELECT name FROM Clinic"));
+    assertEquals(1, TestServer.count("SELECT COUNT(*) FROM Clinic"));
+  }
+
+  @Test
+  @DisplayName("the clinic cannot be changed by other accounts, nor lose its name")
+  void clinicRefused() throws Exception {
+    TestServer.insert("DELETE FROM Clinic");
+    TestServer.insert("INSERT INTO Clinic(name,address,phone,prefix) VALUES ('Old','A','1','P')");
+    TestClient user = user();
+    user.send(new SaveClinicInfoRequest("X", "", "", ""));
+    assertFalse(user.await(SaveClinicInfoResponse.class, REPLY).isSuccess());
+    TestClient admin = admin();
+    for (String name : new String[] {"  ", null, "x".repeat(201)}) {
+      admin.send(new SaveClinicInfoRequest(name, "", "", ""));
+      assertFalse(admin.await(SaveClinicInfoResponse.class, REPLY).isSuccess());
+    }
+    assertEquals("Old/A/1/P", TestServer.query("SELECT name||'/'||address||'/'||phone||'/'||prefix FROM Clinic"));
+  }
+
   // ---- user names ----
 
   @Test

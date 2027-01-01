@@ -94,6 +94,7 @@ public class DataDialog extends JDialog {
         setLayout(new BorderLayout());
 
         JTabbedPane tabbedPane = new JTabbedPane();
+        tabbedPane.putClientProperty("JTabbedPane.tabAreaInsets", new Insets(6, 16, 0, 16));
 
         // --- Tab 1: Patient Checkup Data (Existing UI) ---
         JPanel mainPanel = new JPanel(new BorderLayout(12, 12));

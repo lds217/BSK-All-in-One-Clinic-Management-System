@@ -32,7 +32,7 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 **Printing**
 - JasperReports templates for the **ultrasound result** (landscape or portrait) and the **medicine/service invoice** (A4 or A5).
-- Each printout carries a Code-128 barcode of the visit ID. The ultrasound result can also carry a QR code that links to this visit's Google Drive folder (default in **Cài đặt**, changed per visit with **Drive + QR** below the print buttons).
+- Each printout carries a Code-128 barcode of the visit ID. The ultrasound result can also carry a QR code that links to this visit's Google Drive folder (default in **Cài đặt**, changed per visit with **Drive + QR** above the print buttons).
 
 **Admin & data**
 - Manage visits, medicines, services, users and doctors (*Quản Lý Dữ Liệu*), with filtering and **Excel export** (Apache POI).
@@ -118,14 +118,12 @@ Run with `java -jar target/release/server.jar` or `java -jar target/release/clie
 
 ### 2. Configure
 
-Copy `config/config.properties.example` to `config/config.properties` and fill in your clinic's details. The real file is git-ignored so clinic details never get committed. The server and the client both read it from the working directory:
+Copy `config/config.properties.example` to `config/config.properties` and adjust it. The clinic's name, address and phone are not in this file: they are in the database, an admin changes them in **Cài đặt**, and the server sends them to all clients. The real file is git-ignored so clinic details never get committed. The server and the client both read it from the working directory:
 
 | Key | Meaning | Example |
 |---|---|---|
 | `server.address` | Server IP that clients connect to | `127.0.0.1` or `192.168.1.10` |
 | `server.port` | WebSocket port | `1999` |
-| `clinic.name` / `clinic.prefix` | Printed on reports and the TV screen | `BS. ...` / `PHÒNG KHÁM ...` |
-| `clinic.address`, `clinic.phone` | Printed on reports | |
 | `google.drive.enabled` | Turn the Drive integration on or off | `false` for local testing |
 | `google.drive.root.folder` | Root folder name on Drive | `BSK_Clinic_Patient_Files` |
 | `storage.checkup_media_base_dir` | Where photos and videos are stored | `image/checkup_media` |

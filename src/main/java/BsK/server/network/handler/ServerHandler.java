@@ -377,6 +377,12 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         getSerInfo(currentUser.getSessionId());
       }
 
+      if (packet instanceof SaveClinicInfoRequest saveClinicInfoRequest) {
+        String problem = currentUser.getRole() == Role.ADMIN ? saveClinicInfo(saveClinicInfoRequest)
+            : "Chỉ quản trị viên được sửa thông tin phòng khám.";
+        UserUtil.sendPacket(currentUser.getSessionId(), new SaveClinicInfoResponse(problem == null, problem));
+      }
+
       if (packet instanceof ClinicInfoRequest clinicInfoRequest) {
         log.debug("Received ClinicInfoRequest");
         
@@ -2903,6 +2909,41 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         log.error("Failed to list images for checkupId: {}", checkupId, e);
         return new SyncCheckupImagesResponse(checkupId, new ArrayList<>(), false, "Không đọc được danh sách ảnh trên máy chủ.");
     }
+  }
+
+  /** Saves the clinic's details and sends them to all stations. Returns why that was not possible, or null. */
+  private static String saveClinicInfo(SaveClinicInfoRequest request) {
+    String[] values = {request.getClinicName(), request.getClinicAddress(), request.getClinicPhone(), request.getClinicPrefix()};
+    for (int i = 0; i < values.length; i++) {
+        values[i] = values[i] == null ? "" : values[i].trim();
+        if (values[i].length() > 200) {
+            return "Thông tin phòng khám quá dài (tối đa 200 ký tự mỗi ô).";
+        }
+    }
+    if (values[0].isEmpty()) {
+        return "Tên phòng khám không được để trống.";
+    }
+    try (Connection conn = DatabaseManager.getConnection()) {
+        // The table has one row; only a new database has none
+        for (String sql : new String[] {
+            "UPDATE Clinic SET name = ?, address = ?, phone = ?, prefix = ? WHERE rowid = (SELECT rowid FROM Clinic LIMIT 1)",
+            "INSERT INTO Clinic (name, address, phone, prefix) VALUES (?, ?, ?, ?)"}) {
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                for (int i = 0; i < values.length; i++) {
+                    stmt.setString(i + 1, values[i]);
+                }
+                if (stmt.executeUpdate() > 0) {
+                    break;
+                }
+            }
+        }
+    } catch (SQLException e) {
+        log.error("Could not save the clinic's details", e);
+        return "Lỗi cơ sở dữ liệu, chưa lưu được thông tin phòng khám.";
+    }
+    log.info("The clinic's details were changed");
+    UserUtil.broadcastToAuthenticated(new ClinicInfoResponse(values[0], values[1], values[2], values[3]));
+    return null;
   }
 
   /** Sends the images of the visit to all stations, soon, from the broadcast thread. */

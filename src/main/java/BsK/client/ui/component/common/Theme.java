@@ -187,14 +187,9 @@ public final class Theme {
         UIManager.put("TabbedPane.tabHeight", isLowScreen() ? 40 : 46);
         UIManager.put("TabbedPane.tabInsets", new InsetsUIResource(4, 20, 4, 20));
         UIManager.put("TabbedPane.textIconGap", 8);
-        UIManager.put("TabbedPane.tabSelectionHeight", 4);
-        UIManager.put("TabbedPane.underlineColor", color(ACCENT));
-        UIManager.put("TabbedPane.inactiveUnderlineColor", color(ACCENT));
-        UIManager.put("TabbedPane.selectedForeground", color(ACCENT));
-        UIManager.put("TabbedPane.selectedBackground", color(new Color(232, 240, 254)));
-        UIManager.put("TabbedPane.focusColor", color(new Color(232, 240, 254)));
-        UIManager.put("TabbedPane.hoverColor", color(HEADER));
-        UIManager.put("TabbedPane.contentAreaColor", color(LINE));
+        UIManager.put("TabbedPaneUI", TabsUI.class.getName());
+        UIManager.put("TabbedPane.contentSeparatorHeight", 2); // the line the tabs stand on
+        UIManager.put("TabbedPane.contentAreaColor", color(ACCENT));
 
         UIManager.put("ScrollBar.width", 16);
         UIManager.put("ScrollBar.thumbArc", 16);

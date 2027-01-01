@@ -64,6 +64,7 @@
                                 <include>BsK/client/ui/component/common/RoundedButtonUI.java</include>
                                 <include>BsK/client/ui/component/common/RoundedPanel.java</include>
                                 <include>BsK/client/ui/component/common/Theme.java</include>
+                                <include>BsK/client/ui/component/common/TabsUI.java</include>
                             </includes>
                             <excludes>
                                 <exclude>BsK/server/test/**</exclude>

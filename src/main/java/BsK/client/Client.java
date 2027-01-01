@@ -234,11 +234,6 @@ public class Client {
         setConfigString(config, "server.address", "server_address", v -> LocalStorage.serverAddress = v, LocalStorage.serverAddress);
         setConfigString(config, "server.port", null, v -> LocalStorage.serverPort = v, LocalStorage.serverPort);
 
-        setConfigString(config, "clinic.name", null, v -> LocalStorage.ClinicName = v, LocalStorage.ClinicName);
-        setConfigString(config, "clinic.address", null, v -> LocalStorage.ClinicAddress = v, LocalStorage.ClinicAddress);
-        setConfigString(config, "clinic.phone", null, v -> LocalStorage.ClinicPhone = v, LocalStorage.ClinicPhone);
-        setConfigString(config, "clinic.prefix", null, v -> LocalStorage.ClinicPrefix = v, LocalStorage.ClinicPrefix);
-
         setConfigString(config, "storage.checkup_media_base_dir", null, v -> LocalStorage.checkupMediaBaseDir = v, LocalStorage.checkupMediaBaseDir);
         setConfigString(config, "storage.ultrasound_folder_path", null, v -> LocalStorage.ULTRASOUND_FOLDER_PATH = v, LocalStorage.ULTRASOUND_FOLDER_PATH);
 

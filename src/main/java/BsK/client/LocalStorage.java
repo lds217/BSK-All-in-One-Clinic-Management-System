@@ -53,6 +53,7 @@ public class LocalStorage {
     // need restart
     public static String checkupMediaBaseDir = "image/checkup_media";
     public static String ULTRASOUND_FOLDER_PATH = "ANH SIEU AM";
+    // The clinic is the same on all computers: the server sends it from the database at the login
     public static String ClinicName = "Phòng khám BSK";
     public static String ClinicAddress = "Số ABC, Đường XYZ, Quận 1, TP.HCM";
     public static String ClinicPhone = "0123456789";

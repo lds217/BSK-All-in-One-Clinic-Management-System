@@ -2,9 +2,14 @@ package BsK.client.ui.component.SettingsPage;
 
 import BsK.client.Client;
 import BsK.client.LocalStorage;
+import BsK.client.network.handler.ClientHandler;
+import BsK.client.network.handler.ResponseListener;
 import BsK.client.ui.component.CheckUpPage.CheckUpPage;
 import BsK.client.ui.component.MainFrame;
 import BsK.client.ui.component.common.Theme;
+import BsK.common.packet.req.SaveClinicInfoRequest;
+import BsK.common.packet.res.SaveClinicInfoResponse;
+import BsK.common.util.network.NetworkUtil;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
@@ -14,6 +19,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Objects;
 import java.util.Properties;
 
 @Slf4j
@@ -36,6 +42,16 @@ public class SettingsDialog extends JDialog {
 
     private Properties originalProps;
     private boolean hasChanges = false;
+    private final javax.swing.event.DocumentListener changeListener = new javax.swing.event.DocumentListener() {
+        public void insertUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
+        public void removeUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
+        public void changedUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
+    };
+
+    private JButton saveButton;
+    private final ResponseListener<SaveClinicInfoResponse> clinicListener = response -> SwingUtilities.invokeLater(
+            () -> clinicSaved(response.isSuccess() ? null : response.getMessage()));
+    private final Timer noAnswer = new Timer(10_000, e -> clinicSaved("Máy chủ không trả lời. Hãy mở lại Cài đặt để xem thông tin đã được lưu chưa."));
     
     public SettingsDialog(JFrame parent) {
         super(parent, "Cài đặt hệ thống", true); // Modal dialog
@@ -44,10 +60,13 @@ public class SettingsDialog extends JDialog {
         
         // Create two main sections
         JPanel normalSettingsPanel = Theme.card(new JPanel(new GridBagLayout()), "Cài đặt");
+        JPanel clinicPanel = Theme.card(new JPanel(new GridBagLayout()), "Phòng khám (chung cho tất cả các máy)");
         JPanel restartSettingsPanel = Theme.card(new JPanel(new GridBagLayout()), "Cài đặt cần khởi động lại");
         
         // Add normal settings (no restart required)
         addNormalSettings(normalSettingsPanel);
+        
+        addClinicSettings(clinicPanel);
         
         // Add restart-required settings
         addRestartSettings(restartSettingsPanel);
@@ -56,7 +75,10 @@ public class SettingsDialog extends JDialog {
         loadSettings();
         
         JPanel contentPanel = Theme.transparent(new BorderLayout(0, 12));
-        contentPanel.add(normalSettingsPanel, BorderLayout.NORTH);
+        JPanel noRestart = Theme.transparent(new BorderLayout(0, 12));
+        noRestart.add(normalSettingsPanel, BorderLayout.NORTH);
+        noRestart.add(clinicPanel, BorderLayout.CENTER);
+        contentPanel.add(noRestart, BorderLayout.NORTH);
         contentPanel.add(restartSettingsPanel, BorderLayout.CENTER);
         JScrollPane scrollPane = Theme.scroll(contentPanel);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED); // if the window is made narrower by hand
@@ -78,8 +100,10 @@ public class SettingsDialog extends JDialog {
             }
         });
         
-        JButton saveButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 20);
+        saveButton = Theme.icon(Theme.button("Lưu", Theme.ACCENT), "save", 20);
         saveButton.addActionListener(e -> saveSettings());
+        noAnswer.setRepeats(false);
+        ClientHandler.addResponseListener(SaveClinicInfoResponse.class, clinicListener);
         
         JPanel buttonPanel = Theme.transparent(new GridLayout(1, 2, 12, 0));
         buttonPanel.setPreferredSize(new Dimension(300, 46));
@@ -112,24 +136,72 @@ public class SettingsDialog extends JDialog {
         parent.add(printUltrasoundQrCheckBox, gbc);
     }
     
+    @Override
+    public void dispose() {
+        noAnswer.stop();
+        ClientHandler.deleteListener(SaveClinicInfoResponse.class, clinicListener);
+        super.dispose();
+    }
+
+    /** These are in the database, not in the file of this computer. */
+    private void addClinicSettings(JPanel parent) {
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.weightx = 1.0;
+        clinicPrefixField = addTextFieldSetting(parent, gbc, 0, "Dòng trên tên phòng khám:", LocalStorage.ClinicPrefix, null, changeListener);
+        clinicNameField = addTextFieldSetting(parent, gbc, 1, "Tên phòng khám:", LocalStorage.ClinicName, null, changeListener);
+        clinicAddressField = addTextFieldSetting(parent, gbc, 2, "Địa chỉ phòng khám:", LocalStorage.ClinicAddress, null, changeListener);
+        clinicPhoneField = addTextFieldSetting(parent, gbc, 3, "SĐT phòng khám:", LocalStorage.ClinicPhone, LocalStorage.isAdmin()
+                ? "Lưu vào cơ sở dữ liệu, dùng cho phiếu in và màn hình TV." : "Chỉ quản trị viên được sửa.", changeListener);
+        for (JTextField field : new JTextField[] {clinicNameField, clinicAddressField, clinicPhoneField, clinicPrefixField}) {
+            field.setEditable(LocalStorage.isAdmin());
+        }
+    }
+
+    private boolean isClinicChanged() {
+        return !clinicNameField.getText().trim().equals(Objects.toString(LocalStorage.ClinicName, "").trim())
+                || !clinicAddressField.getText().trim().equals(Objects.toString(LocalStorage.ClinicAddress, "").trim())
+                || !clinicPhoneField.getText().trim().equals(Objects.toString(LocalStorage.ClinicPhone, "").trim())
+                || !clinicPrefixField.getText().trim().equals(Objects.toString(LocalStorage.ClinicPrefix, "").trim());
+    }
+
+    /** The clinic goes to the server first; the settings of this computer are saved once the server has it. */
+    private void saveSettings() {
+        if (!isClinicChanged()) {
+            saveLocalSettings(false);
+            return;
+        }
+        if (clinicNameField.getText().isBlank()) {
+            JOptionPane.showMessageDialog(this, "Tên phòng khám không được để trống.", "Thiếu thông tin", JOptionPane.WARNING_MESSAGE);
+            clinicNameField.requestFocusInWindow();
+            return;
+        }
+        saveButton.setEnabled(false);
+        noAnswer.restart();
+        NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new SaveClinicInfoRequest(clinicNameField.getText().trim(),
+                clinicAddressField.getText().trim(), clinicPhoneField.getText().trim(), clinicPrefixField.getText().trim()));
+    }
+
+    private void clinicSaved(String problem) {
+        if (saveButton.isEnabled()) {
+            return; // the answer came after the message that there was none
+        }
+        noAnswer.stop();
+        saveButton.setEnabled(true);
+        if (problem != null) {
+            JOptionPane.showMessageDialog(this, problem, "Chưa lưu được", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        saveLocalSettings(true);
+    }
+
     private void addRestartSettings(JPanel parent) {
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.weightx = 1.0;
         int y = 0;
 
-        javax.swing.event.DocumentListener changeListener = new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) { hasChanges = true; }
-        };
         
-        // --- Clinic Info ---
-        clinicNameField = addTextFieldSetting(parent, gbc, y++, "Tên phòng khám:", LocalStorage.ClinicName, "Tên sẽ hiển thị trên các phiếu in.", changeListener);
-        clinicAddressField = addTextFieldSetting(parent, gbc, y++, "Địa chỉ phòng khám:", LocalStorage.ClinicAddress, "Địa chỉ sẽ hiển thị trên các phiếu in.", changeListener);
-        clinicPhoneField = addTextFieldSetting(parent, gbc, y++, "SĐT phòng khám:", LocalStorage.ClinicPhone, "Số điện thoại sẽ hiển thị trên các phiếu in.", changeListener);
-        clinicPrefixField = addTextFieldSetting(parent, gbc, y++, "Tiền tố mã:", LocalStorage.ClinicPrefix, "Tiền tố cho mã bệnh nhân và các mã khác (ví dụ: BSK).", changeListener);
-
         // --- Server Connection ---
         serverAddressField = addTextFieldSetting(parent, gbc, y++, "Địa chỉ máy chủ:", LocalStorage.serverAddress, "Địa chỉ IP hoặc tên miền của máy chủ.", changeListener);
         serverPortField = addTextFieldSetting(parent, gbc, y++, "Cổng máy chủ (Port):", LocalStorage.serverPort, "Cổng kết nối tới máy chủ.", changeListener);
@@ -157,7 +229,9 @@ public class SettingsDialog extends JDialog {
         parent.add(textField, gbc);
 
         gbc.gridy = yPos * 3 + 2;
-        parent.add(createHint(description), gbc);
+        if (description != null) {
+            parent.add(createHint(description), gbc);
+        }
         
         return textField;
     }
@@ -222,10 +296,6 @@ public class SettingsDialog extends JDialog {
 
         applyFieldFromConfig(serverAddressField, "server.address", "server_address", LocalStorage.serverAddress);
         applyFieldFromConfig(serverPortField, "server.port", null, LocalStorage.serverPort);
-        applyFieldFromConfig(clinicNameField, "clinic.name", null, LocalStorage.ClinicName);
-        applyFieldFromConfig(clinicAddressField, "clinic.address", null, LocalStorage.ClinicAddress);
-        applyFieldFromConfig(clinicPhoneField, "clinic.phone", null, LocalStorage.ClinicPhone);
-        applyFieldFromConfig(clinicPrefixField, "clinic.prefix", null, LocalStorage.ClinicPrefix);
         applyFieldFromConfig(mediaDirectoryField, "storage.checkup_media_base_dir", null, LocalStorage.checkupMediaBaseDir);
         applyFieldFromConfig(ultrasoundFolderField, "storage.ultrasound_folder_path", null, LocalStorage.ULTRASOUND_FOLDER_PATH);
 
@@ -253,21 +323,22 @@ public class SettingsDialog extends JDialog {
         }
     }
     
-    private void saveSettings() {
+    private void saveLocalSettings(boolean isClinicSaved) {
         // <<< MODIFIED: Removed Google Drive fields from change detection
         boolean restartRequiredChanges = 
             !mediaDirectoryField.getText().trim().equals(LocalStorage.checkupMediaBaseDir) ||
             !ultrasoundFolderField.getText().trim().equals(LocalStorage.ULTRASOUND_FOLDER_PATH) ||
-            !clinicNameField.getText().trim().equals(LocalStorage.ClinicName) ||
-            !clinicAddressField.getText().trim().equals(LocalStorage.ClinicAddress) ||
-            !clinicPhoneField.getText().trim().equals(LocalStorage.ClinicPhone) ||
-            !clinicPrefixField.getText().trim().equals(LocalStorage.ClinicPrefix) ||
             !serverAddressField.getText().trim().equals(LocalStorage.serverAddress) ||
             !serverPortField.getText().trim().equals(LocalStorage.serverPort);
             
         boolean noRestartChanges = autoChangeStatusCheckBox.isSelected() != LocalStorage.autoChangeStatusToFinished
                 || printUltrasoundQrCheckBox.isSelected() != LocalStorage.printUltrasoundQr;
 
+        if (!restartRequiredChanges && !noRestartChanges && isClinicSaved) {
+            JOptionPane.showMessageDialog(this, "Đã lưu thông tin phòng khám cho tất cả các máy.", "Thành công", JOptionPane.INFORMATION_MESSAGE);
+            dispose();
+            return;
+        }
         if (!restartRequiredChanges && !noRestartChanges) {
             JOptionPane.showMessageDialog(this, "Không có thay đổi nào để lưu.", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -278,12 +349,6 @@ public class SettingsDialog extends JDialog {
             if (originalProps != null) {
                 props.putAll(originalProps);
             }
-            
-            // Clinic Info
-            props.setProperty("clinic.name", clinicNameField.getText().trim());
-            props.setProperty("clinic.address", clinicAddressField.getText().trim());
-            props.setProperty("clinic.phone", clinicPhoneField.getText().trim());
-            props.setProperty("clinic.prefix", clinicPrefixField.getText().trim());
             
             // Server
             props.setProperty("server.address", serverAddressField.getText().trim());

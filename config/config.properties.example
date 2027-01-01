@@ -1,13 +1,9 @@
 # BSK Clinic Management System configuration
-# Copy this file to config/config.properties and fill in your clinic's details.
-# config/config.properties is git-ignored so real clinic details are never committed.
+# Copy this file to config/config.properties and adjust it. The clinic's name, address and phone are in the database.
+# config/config.properties is git-ignored so your own settings are never committed.
 # Save this file as UTF-8. The Settings dialog writes Vietnamese letters as \uXXXX, which works too.
 app.auto_change_status_to_finished=false
 app.print_ultrasound_qr=false
-clinic.address=Số ABC, Đường XYZ, Quận 1, TP.HCM
-clinic.name=Phòng khám BSK
-clinic.phone=0900000000
-clinic.prefix=PHÒNG KHÁM
 google.drive.enabled=false
 google.drive.root.folder=BSK_Clinic_Patient_Files
 server.address=127.0.0.1
