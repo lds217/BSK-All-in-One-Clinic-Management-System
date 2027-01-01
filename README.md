@@ -6,11 +6,11 @@ It covers the whole visit: registering the patient, the waiting queue, the TV ca
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-> The UI is in Vietnamese. All screenshots in this README come from a demo database with made-up patients, doctors and clinic details.
+> The UI is in Vietnamese. **No real patient data is shown in this README:** all screenshots come from a demo database with made-up patients, doctors and clinic details, and the report in the photo below is a test print.
 
 <p align="center">
   <img src="docs/screenshots/clinic-in-use.jpg" width="640" alt="BSK running next to an ultrasound machine in a real clinic, with a printed ultrasound report in front">
-  <br><em>BSK in daily use at a clinic: the check-up screen next to the ultrasound machine, and a printed report.</em>
+  <br><em>BSK in daily use at a clinic: the check-up screen next to the ultrasound machine, and a printed report (a test print with fake data, not a real patient).</em>
 </p>
 
 ---
