@@ -171,7 +171,7 @@ Then, on the client, click **Đăng nhập**, enter the username and password, c
 
 A room whose PC cannot run the client (Windows 7, for example) can call numbers from a browser: Internet Explorer 11, Chrome or Firefox.
 
-Open `http://<server IP>:1999/goi` on that PC and choose the room. The browser remembers it. Nothing has to be set up on the server.
+Open `http://<server IP>:1999/goi` on that PC and choose the room. The small button **Trang gọi số** at the bottom of the server window shows this address and its QR code. The browser remembers it. Nothing has to be set up on the server.
 
 The page is `web/goi.html`, answered by `CallPage.java` on the server's normal port. It uses the same calls as the client, so the TV shows and reads them as usual. It gets room and ticket numbers only, never patient details. It has no password: everybody in the clinic's network who knows the address can call numbers, so keep patients on a separate guest Wi-Fi. Addresses outside the local network are refused.
 

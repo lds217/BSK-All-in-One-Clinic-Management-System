@@ -5,7 +5,10 @@ import BsK.client.ui.component.common.RoundedPanel;
 import BsK.client.ui.component.common.Theme;
 import BsK.common.util.date.DateUtils;
 import BsK.server.network.entity.ClientConnection;
+import BsK.server.network.handler.CallPage;
 import BsK.server.network.manager.SessionManager;
+import BsK.server.util.QRCodeGenerator;
+import com.google.zxing.WriterException;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -35,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
@@ -131,7 +135,7 @@ public class ServerDashboard extends JFrame {
         JPanel content = Theme.page(new BorderLayout(0, 12));
         content.add(top, BorderLayout.NORTH);
         content.add(createTabs(), BorderLayout.CENTER);
-        content.add(systemLabel, BorderLayout.SOUTH);
+        content.add(createFooter(), BorderLayout.SOUTH);
         setContentPane(content);
 
         Theme.size(this, 1000, 700);
@@ -264,6 +268,18 @@ public class ServerDashboard extends JFrame {
         table.getTableHeader().setReorderingAllowed(false);
         table.getColumnModel().getColumn(0).setMaxWidth(100);
         return table;
+    }
+
+    private JPanel createFooter() {
+        JButton callPage = Theme.plainButton("Trang gọi số");
+        callPage.setFont(Theme.font(Font.PLAIN, 14));
+        callPage.setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 10));
+        callPage.setToolTipText("Địa chỉ và mã QR của trang gọi số, cho máy không cài BSK");
+        callPage.addActionListener(e -> showCallPage());
+        JPanel footer = Theme.transparent(new BorderLayout());
+        footer.add(systemLabel, BorderLayout.CENTER);
+        footer.add(callPage, BorderLayout.EAST);
+        return footer;
     }
 
     private void showTab(boolean showLog) {
@@ -446,6 +462,36 @@ public class ServerDashboard extends JFrame {
                 SwingUtilities.invokeLater(() -> driveButton.setEnabled(true));
             }
         }, "drive-reconnect").start();
+    }
+
+    // --- Page that calls numbers from a PC without the client ---
+
+    private void showCallPage() {
+        List<String> links = CallPage.links(port); // every time anew: the router may have given another address
+        if (links.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Máy chủ chưa kết nối mạng nội bộ.", "Trang gọi số", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        JTextField link = new JTextField(links.get(0)); // can be copied
+        link.setEditable(false);
+        link.setFont(Theme.font(Font.BOLD, 20));
+        link.setHorizontalAlignment(JTextField.CENTER);
+        JPanel content = Theme.transparent(new BorderLayout(0, 10));
+        content.add(Theme.label("Mở địa chỉ này trên máy cần gọi số, hoặc quét mã QR:", Font.PLAIN, 15, Theme.INK), BorderLayout.NORTH);
+        content.add(link, BorderLayout.CENTER);
+        JPanel below = Theme.transparent(new BorderLayout(0, 8));
+        try {
+            below.add(new JLabel(new ImageIcon(QRCodeGenerator.generateQRCodeImage(links.get(0), 220, 220))), BorderLayout.NORTH);
+        } catch (WriterException e) {
+            log.error("Could not draw the QR code", e); // the address is enough
+        }
+        below.add(Theme.label("Máy hoặc điện thoại phải dùng chung mạng với máy chủ.", Font.PLAIN, 14, Theme.MUTED), BorderLayout.CENTER);
+        if (links.size() > 1) {
+            below.add(Theme.label("<html>Nếu không mở được, hãy thử:<br>" + String.join("<br>", links.subList(1, links.size())) + "</html>",
+                    Font.PLAIN, 14, Theme.MUTED), BorderLayout.SOUTH);
+        }
+        content.add(below, BorderLayout.SOUTH);
+        JOptionPane.showMessageDialog(this, content, "Trang gọi số", JOptionPane.PLAIN_MESSAGE);
     }
 
     // --- Folders ---

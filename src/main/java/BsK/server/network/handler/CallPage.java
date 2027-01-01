@@ -19,10 +19,14 @@ import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -69,6 +73,44 @@ public final class CallPage extends ChannelInboundHandlerAdapter {
   public static boolean isLocal(InetAddress address) {
     boolean uniqueLocalIpv6 = address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC;
     return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress() || uniqueLocalIpv6;
+  }
+
+  /**
+   * Where other PCs of the local network find the page, the most likely address first. A PC can have several, e.g. one
+   * for virtual machines. Empty without a network.
+   */
+  public static List<String> links(int port) {
+    InetAddress main = mainAddress();
+    try {
+      return NetworkInterface.networkInterfaces()
+          .filter(CallPage::isUp)
+          .flatMap(NetworkInterface::inetAddresses)
+          .filter(address -> address instanceof Inet4Address && address.isSiteLocalAddress())
+          .sorted(Comparator.comparing(address -> !address.equals(main)))
+          .map(address -> "http://" + address.getHostAddress() + ":" + port + PATH)
+          .toList();
+    } catch (IOException e) {
+      log.warn("Call page: the network addresses cannot be read", e);
+      return List.of();
+    }
+  }
+
+  private static boolean isUp(NetworkInterface network) {
+    try {
+      return network.isUp();
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
+  /** The address this PC uses for connections to the outside, or null. Nothing is sent to find out. */
+  private static InetAddress mainAddress() {
+    try (DatagramSocket socket = new DatagramSocket()) {
+      socket.connect(new InetSocketAddress("192.0.2.1", 9)); // reserved for examples, belongs to nobody
+      return socket.getLocalAddress();
+    } catch (IOException | java.io.UncheckedIOException e) {
+      return null;
+    }
   }
 
   @Override

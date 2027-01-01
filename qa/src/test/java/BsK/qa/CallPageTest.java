@@ -136,6 +136,17 @@ class CallPageTest extends ServerTestBase {
   }
 
   @Test
+  @DisplayName("the links shown on the server lead to addresses that the page accepts")
+  void links() throws Exception {
+    for (String link : CallPage.links(1999)) {
+      URI uri = URI.create(link);
+      assertEquals(1999, uri.getPort());
+      assertEquals("/goi", uri.getPath());
+      assertTrue(CallPage.isLocal(InetAddress.getByName(uri.getHost())) && !uri.getHost().startsWith("127."), link);
+    }
+  }
+
+  @Test
   @DisplayName("requests that the page never sends are refused")
   void nonsense() throws Exception {
     for (String form : List.of("", "room=3", "action=next", "room=0&action=next", "room=4&action=next",

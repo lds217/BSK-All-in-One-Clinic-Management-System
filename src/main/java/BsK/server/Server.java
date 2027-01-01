@@ -377,7 +377,7 @@ public class Server {
           // Update dashboard status to running
           dashboard.updateStatus("Đang chạy", Color.GREEN);
           dashboard.addLog("Máy chủ đã khởi động thành công trên cổng " + PORT);
-          dashboard.addLog("Trang gọi số: http://<địa chỉ IP máy chủ>:" + PORT + CallPage.PATH);
+          CallPage.links(PORT).stream().findFirst().ifPresent(link -> dashboard.addLog("Trang gọi số: " + link));
           if (isGoogleDriveConnected()) {
               dashboard.addLog("Google Drive: đã kết nối.");
           } else {
