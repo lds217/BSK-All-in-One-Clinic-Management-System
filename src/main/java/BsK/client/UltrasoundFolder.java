@@ -32,6 +32,9 @@ public final class UltrasoundFolder {
   private static final Set<String> PERSONAL =
       Set.of("desktop", "documents", "downloads", "pictures", "videos", "music", "onedrive");
 
+  /** The saved images of BSK, also those of another computer. */
+  private static final Set<String> SAVED_IMAGES = Set.of("img_db", "checkup_media");
+
   private static volatile boolean clearing;
 
   private UltrasoundFolder() {}
@@ -41,15 +44,19 @@ public final class UltrasoundFolder {
     return clearing;
   }
 
-  /** In the background, as the first time there can be very many folders. */
-  static void clearLater() {
+  /**
+   * In the background, as the first time there can be very many folders.
+   *
+   * @param serverImages the image folder of the server, if it runs on this computer
+   */
+  static void clearLater(String serverImages) {
     clearing = true; // before the exam page can look into the folder
     Thread thread = new Thread(() -> {
       try { // a setting that is not a valid path must not keep the app from starting
         Path folder = Path.of(LocalStorage.ULTRASOUND_FOLDER_PATH);
-        List<Path> keep = List.of(Path.of(""), Path.of(System.getProperty("user.home")),
-            Path.of(LocalStorage.checkupMediaBaseDir));
-        clear(folder, keep, System.currentTimeMillis() - OLD_MILLIS, UltrasoundFolder::toRecycleBin);
+        List<Path> keep = List.of(Path.of(""), Path.of(System.getProperty("user.home")));
+        List<Path> data = List.of(Path.of("database"), Path.of(serverImages), Path.of(LocalStorage.checkupMediaBaseDir));
+        clear(folder, keep, data, System.currentTimeMillis() - OLD_MILLIS, UltrasoundFolder::toRecycleBin);
       } catch (Exception e) {
         log.error("Could not clear the ultrasound folder {}", LocalStorage.ULTRASOUND_FOLDER_PATH, e);
       } finally {
@@ -65,14 +72,16 @@ public final class UltrasoundFolder {
    * filed under a patient, so it goes to the recycle bin, and stays if that is not possible.
    *
    * @param keep folders that must not be inside the cleared one
+   * @param data folders that must not be inside the cleared one, nor hold it
    * @return how many files and folders were removed
    */
-  public static int clear(Path folder, List<Path> keep, long before, Predicate<File> recycle) throws IOException {
+  public static int clear(Path folder, List<Path> keep, List<Path> data, long before, Predicate<File> recycle)
+      throws IOException {
     if (!Files.isDirectory(folder)) {
       return 0;
     }
     Path real = folder.toRealPath();
-    if (!isSafe(real, keep)) {
+    if (!isSafe(real, keep) || !isSafe(real, data) || isInside(real, data)) {
       log.warn("{} is not only for ultrasound images and is not cleared", real);
       return 0;
     }
@@ -95,6 +104,20 @@ public final class UltrasoundFolder {
       }
     }
     return true;
+  }
+
+  private static boolean isInside(Path folder, List<Path> data) throws IOException {
+    for (Path name : folder) {
+      if (SAVED_IMAGES.contains(name.toString().toLowerCase(Locale.ROOT))) {
+        return true;
+      }
+    }
+    for (Path path : data) {
+      if (Files.exists(path) && folder.startsWith(path.toRealPath())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static int clearOld(Path folder, long before, Predicate<File> recycle) throws IOException {

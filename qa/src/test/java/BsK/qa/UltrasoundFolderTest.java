@@ -51,7 +51,7 @@ class UltrasoundFolderTest {
   }
 
   private int clear(List<Path> keep) throws IOException {
-    return UltrasoundFolder.clear(folder, keep, LIMIT, this::recycle);
+    return UltrasoundFolder.clear(folder, keep, List.of(), LIMIT, this::recycle);
   }
 
   private boolean recycle(File file) {
@@ -109,11 +109,31 @@ class UltrasoundFolderTest {
     assertEquals(0, clear(List.of(folder.resolve("image/checkup_media"))));
     Path desktop = Files.createDirectories(root.resolve("Desktop"));
     age(Files.write(desktop.resolve("a.txt"), new byte[] {1}), 20);
-    assertEquals(0, UltrasoundFolder.clear(desktop, List.of(), LIMIT, this::recycle));
-    assertEquals(0, UltrasoundFolder.clear(root.getRoot(), List.of(), LIMIT, this::recycle));
-    assertEquals(0, UltrasoundFolder.clear(root.resolve("missing"), List.of(), LIMIT, this::recycle));
+    assertEquals(0, UltrasoundFolder.clear(desktop, List.of(), List.of(), LIMIT, this::recycle));
+    assertEquals(0, UltrasoundFolder.clear(root.getRoot(), List.of(), List.of(), LIMIT, this::recycle));
+    assertEquals(0, UltrasoundFolder.clear(root.resolve("missing"), List.of(), List.of(), LIMIT, this::recycle));
     assertEquals(List.of(), recycled);
     assertEquals(1, clear(List.of(root)), "beside them it is");
+  }
+
+  @Test
+  @DisplayName("the database and the saved images are never cleared, whatever folder was chosen")
+  void savedData() throws IOException {
+    List<Path> data = List.of(root.resolve("database"), root.resolve("server images"), root.resolve("station images"));
+    for (String name : List.of("database", "server images", "server images/12", "station images/12", "img_db",
+        "IMG_DB/12", "image/checkup_media", "image/checkup_media/12")) {
+      Path chosen = Files.createDirectories(root.resolve(name));
+      Files.write(chosen.resolve("a.jpg"), new byte[] {1});
+      ageAll(chosen, 20);
+      assertEquals(0, UltrasoundFolder.clear(chosen, List.of(), data, LIMIT, this::recycle), name);
+    }
+    assertEquals(0, UltrasoundFolder.clear(root, List.of(), data, LIMIT, this::recycle), "the folder that holds them");
+    assertEquals(List.of(), recycled);
+    file("old.jpg");
+    ageAll(folder, 20);
+    // On other computers there is no folder of the server
+    List<Path> missing = List.of(root.resolve("database"), root.resolve("not here"), root.resolve("station images"));
+    assertEquals(1, UltrasoundFolder.clear(folder, List.of(root), missing, LIMIT, this::recycle), "beside them it is");
   }
 
   @Test
@@ -122,7 +142,7 @@ class UltrasoundFolderTest {
     file("a/a.mp4");
     Files.createDirectories(folder.resolve("b"));
     ageAll(folder, 20);
-    assertEquals(1, UltrasoundFolder.clear(folder, List.of(), LIMIT, file -> false));
+    assertEquals(1, UltrasoundFolder.clear(folder, List.of(), List.of(), LIMIT, file -> false));
     assertEquals(Set.of("a", "a/a.mp4"), left());
   }
 }
