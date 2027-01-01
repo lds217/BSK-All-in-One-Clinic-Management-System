@@ -32,7 +32,6 @@ button:disabled { background: #8a97a5; cursor: default; }
 .free-room { float: right; background: #1b7a3d; }
 input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; text-align: center; border: 2px solid #8a97a5; border-radius: 10px; vertical-align: middle; }
 #other { width: 130px; margin: 0 10px; }
-#pin { display: block; width: 260px; margin: 10px auto 22px; }
 .go { background: #475569; font-size: 24px; height: 58px; padding: 0 30px; vertical-align: middle; }
 .choose { background: #0b5cad; font-size: 26px; padding: 24px 0; width: 31%; margin: 12px 1% 0; }
 .rooms { font-size: 22px; font-weight: bold; color: #47586a; }
@@ -46,12 +45,7 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
 <div id="setup" class="hidden">
   <div class="top">Trang gọi số</div>
   <div class="page">
-    <p class="message" id="setupMessage" role="alert"></p>
     <div class="card">
-      <div id="pinBox">
-        <label class="label" for="pin">Nhập mã PIN</label>
-        <input id="pin" type="tel" maxlength="12" autocomplete="off">
-      </div>
       <div class="label">Máy này ở phòng nào?</div>
       <div id="choices"></div>
     </div>
@@ -93,7 +87,6 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
   var GIVE_UP_MS = 5000;
   var PAUSE_MS = 1000; // a double click must not call two patients
 
-  var pin = load('pin');
   var room = parseInt(load('room'), 10) || 0;
   var state = null;      // the last answer of the server: {rooms: [14, 0, 15], next: 16}
   var online = false;
@@ -106,7 +99,7 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
   function text(id, value) { if (el(id).textContent !== value) { el(id).textContent = value; } }
   function two(number) { return (number < 10 ? '0' : '') + number; }
 
-  // The browser may forbid storage; then the PIN is asked for again next time
+  // The browser may forbid storage; then the room is asked for again next time
   function load(key) { try { return localStorage.getItem('goi.' + key) || ''; } catch (e) { return ''; } }
   function save(key, value) { try { localStorage.setItem('goi.' + key, value); } catch (e) { } }
 
@@ -116,48 +109,27 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
       if (http.readyState !== 4) { return; }
       var answer = null;
       try { answer = http.status === 200 ? JSON.parse(http.responseText) : null; } catch (e) { }
-      done(http.status, answer);
+      done(answer);
     };
     http.open(method, '/goi/' + path, true);
     http.timeout = GIVE_UP_MS;
-    http.setRequestHeader('X-Pin', pin);
+    http.setRequestHeader('X-Goi', '1');
     if (body) { http.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); }
     http.send(body);
   }
 
-  // --- First time: PIN and room ---
+  // --- First time: which room ---
 
-  function setup(message) {
+  function setup() {
     clearTimeout(timer);
     show('main', false);
     show('setup', true);
-    show('pinBox', !pin);
-    text('setupMessage', message || '');
-    if (!pin) { el('pin').value = ''; el('pin').focus(); }
   }
 
   function choose(chosen) {
-    if (!pin) {
-      var typed = el('pin').value.replace(/\s/g, '');
-      if (!/^[0-9]{4,12}$/.test(typed)) {
-        text('setupMessage', 'Hãy nhập mã PIN (4 đến 12 chữ số).');
-        el('pin').focus();
-        return;
-      }
-      pin = typed;
-    }
     room = chosen;
     save('room', String(room));
     start();
-  }
-
-  /** True if the server refused the PIN; then it is asked for again. */
-  function refused(status) {
-    if (status !== 403 && status !== 429) { return false; }
-    pin = '';
-    save('pin', '');
-    setup(status === 403 ? 'Mã PIN không đúng.' : 'Nhập sai mã PIN quá nhiều lần. Hãy đợi 5 phút rồi thử lại.');
-    return true;
   }
 
   // --- Calling ---
@@ -178,9 +150,8 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
     clearTimeout(timer);
     var before = calls;
     var inRoom = room;
-    request('GET', 'state', null, function (status, answer) {
+    request('GET', 'state', null, function (answer) {
       if (inRoom !== room || el('main').className.indexOf('hidden') >= 0) { return; }
-      if (refused(status)) { return; }
       if (before === calls) { take(answer); }
       clearTimeout(timer);
       timer = setTimeout(ask, ASK_EVERY_MS);
@@ -189,10 +160,7 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
 
   function take(answer) {
     online = !!answer;
-    if (answer) {
-      state = answer;
-      save('pin', pin); // it was right
-    }
+    if (answer) { state = answer; }
     refresh();
   }
 
@@ -203,10 +171,9 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
     message('');
     refresh();
     var pressed = new Date().getTime();
-    request('POST', 'call', 'room=' + room + '&action=' + action, function (status, answer) {
+    request('POST', 'call', 'room=' + room + '&action=' + action, function (answer) {
       calls++;
       setTimeout(function () { calling = false; refresh(); }, Math.max(0, pressed + PAUSE_MS - new Date().getTime()));
-      if (refused(status)) { return; }
       take(answer);
       if (!answer) { message('Có thể chưa gọi được. Hãy xem số đang gọi rồi bấm lại nếu cần.'); }
     });
@@ -261,9 +228,9 @@ input { height: 58px; font-family: inherit; font-size: 30px; font-weight: bold; 
   el('free').onclick = function () { call('free'); };
   el('go').onclick = callOther;
   el('other').onkeydown = function (e) { if (e.keyCode === 13) { callOther(); } };
-  el('change').onclick = function () { setup(''); };
+  el('change').onclick = setup;
 
-  if (pin && room >= 1 && room <= ROOMS) { start(); } else { setup(''); }
+  if (room >= 1 && room <= ROOMS) { start(); } else { setup(); }
 })();
 </script>
 </body>

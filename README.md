@@ -124,7 +124,6 @@ Copy `config/config.properties.example` to `config/config.properties` and fill i
 |---|---|---|
 | `server.address` | Server IP that clients connect to | `127.0.0.1` or `192.168.1.10` |
 | `server.port` | WebSocket port | `1999` |
-| `webcall.pin` | Server only: PIN of the [web page that calls numbers](#calling-numbers-from-a-pc-without-the-client), 4 to 12 digits. Empty = the page is off | |
 | `clinic.name` / `clinic.prefix` | Printed on reports and the TV screen | `BS. ...` / `PHÒNG KHÁM ...` |
 | `clinic.address`, `clinic.phone` | Printed on reports | |
 | `google.drive.enabled` | Turn the Drive integration on or off | `false` for local testing |
@@ -172,10 +171,9 @@ Then, on the client, click **Đăng nhập**, enter the username and password, c
 
 A room whose PC cannot run the client (Windows 7, for example) can call numbers from a browser: Internet Explorer 11, Chrome or Firefox.
 
-1. Set `webcall.pin` in `config/config.properties` on the server PC and restart the server.
-2. On the other PC, open `http://<server IP>:1999/goi`, enter the PIN and choose the room. The browser remembers both.
+Open `http://<server IP>:1999/goi` on that PC and choose the room. The browser remembers it. Nothing has to be set up on the server.
 
-The page is `web/goi.html`, answered by `CallPage.java` on the server's normal port. It uses the same calls as the client, so the TV shows and reads them as usual. It gets room and ticket numbers only, never patient details. Five wrong PINs lock that PC out for 5 minutes. The connection is not encrypted: use it inside the clinic's network only, and do not forward the port to the internet.
+The page is `web/goi.html`, answered by `CallPage.java` on the server's normal port. It uses the same calls as the client, so the TV shows and reads them as usual. It gets room and ticket numbers only, never patient details. It has no password: everybody in the clinic's network who knows the address can call numbers, so keep patients on a separate guest Wi-Fi. Addresses outside the local network are refused.
 
 ## Google Drive integration (optional)
 

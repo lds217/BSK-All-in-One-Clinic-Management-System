@@ -43,10 +43,6 @@ final class TestServer {
 
   private static final Path DB = Path.of("database", "BSK.db");
   private static final Path MARKER = Path.of("QA_SCRATCH_DIR");
-  static final String CALL_PIN = "246810";
-  /** Added to the clock of the calling page, to get past a lock. */
-  static volatile long callPageNanos;
-
   private static int port = -1;
   private static String passwordHash;
 
@@ -76,7 +72,7 @@ final class TestServer {
     CheckupTemplates.prepareSchema();      // as Server.main does; schema.sql is from before these columns
     ServerDashboard.getInstance();         // created up front, as Server.main does; never shown
 
-    CallPage callPage = new CallPage(CALL_PIN, () -> System.nanoTime() + callPageNanos);
+    CallPage callPage = new CallPage();
     var channel = new ServerBootstrap()
         .group(new NioEventLoopGroup(1), new NioEventLoopGroup())
         .channel(NioServerSocketChannel.class)

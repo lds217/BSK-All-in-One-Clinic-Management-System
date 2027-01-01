@@ -12,8 +12,5 @@ google.drive.enabled=false
 google.drive.root.folder=BSK_Clinic_Patient_Files
 server.address=127.0.0.1
 server.port=1999
-# Server PC only: PIN (4 to 12 digits) of the page http://<server IP>:1999/goi, which calls numbers from a PC without
-# the client. Empty = the page is off.
-webcall.pin=
 storage.checkup_media_base_dir=image/checkup_media
 storage.ultrasound_folder_path=ANH SIEU AM

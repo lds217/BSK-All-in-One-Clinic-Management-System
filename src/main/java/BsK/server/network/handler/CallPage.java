@@ -3,7 +3,6 @@ package BsK.server.network.handler;
 import BsK.common.packet.req.CallPatientRequest;
 import BsK.common.packet.res.CallPatientResponse;
 import BsK.common.util.RoomCalls;
-import BsK.server.ServerDashboard;
 import com.google.gson.Gson;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
@@ -20,32 +19,27 @@ import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * A small web page that calls numbers from a room whose PC cannot run the client, e.g. one with Windows 7. It answers
  * only the addresses that start with /goi and passes everything else on to the normal stations. It knows room and
- * ticket numbers, nothing about patients, and every request for them needs the PIN from the config file.
+ * ticket numbers, nothing about patients, and it has no password: every PC of the clinic's network can call.
  */
 @Slf4j
 @ChannelHandler.Sharable
 public final class CallPage extends ChannelInboundHandlerAdapter {
   public static final String PATH = "/goi";
-  /** A header of its own: a page of another website cannot send it here. */
-  public static final String PIN_HEADER = "X-Pin";
-  public static final int MAX_WRONG_PINS = 5;
-  public static final Duration LOCK = Duration.ofMinutes(5);
+  /** Needed for a call. Another website that is open on a PC of the clinic cannot send it here. */
+  public static final String CALL_HEADER = "X-Goi";
 
   private static final int MAX_BODY = 200;
   private static final int MAX_NUMBER = 999;
@@ -56,23 +50,7 @@ public final class CallPage extends ChannelInboundHandlerAdapter {
   /** What the page gets to know. 0 is a free room. */
   private record State(List<Integer> rooms, int next) {}
 
-  private record WrongPins(int count, long lastNanos) {}
-
-  private final byte[] pin; // null: the page is switched off
-  private final LongSupplier nanoClock;
-  private final byte[] page;
-  private final Map<InetAddress, WrongPins> wrongPins = new HashMap<>();
-
-  /** @param pin 4 to 12 digits; anything else switches the page off */
-  public CallPage(String pin) {
-    this(pin, System::nanoTime);
-  }
-
-  public CallPage(String pin, LongSupplier nanoClock) {
-    this.page = readPage();
-    this.pin = page != null && pin.matches("[0-9]{4,12}") ? pin.getBytes(StandardCharsets.US_ASCII) : null;
-    this.nanoClock = nanoClock;
-  }
+  private final byte[] page = readPage();
 
   /** Null if it is missing: the stations need the server, whatever happens to this page. */
   private static byte[] readPage() {
@@ -87,8 +65,10 @@ public final class CallPage extends ChannelInboundHandlerAdapter {
     return null;
   }
 
-  public boolean isOn() {
-    return pin != null;
+  /** Whether the address belongs to this PC or the local network, in case the port can be reached from the internet. */
+  public static boolean isLocal(InetAddress address) {
+    boolean uniqueLocalIpv6 = address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC;
+    return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress() || uniqueLocalIpv6;
   }
 
   @Override
@@ -110,9 +90,12 @@ public final class CallPage extends ChannelInboundHandlerAdapter {
   }
 
   private void answer(ChannelHandlerContext ctx, FullHttpRequest request, String path) {
-    if (!isOn()) {
-      send(ctx, HttpResponseStatus.NOT_FOUND, HTML,
-          "Trang gọi số đang tắt. Hãy đặt webcall.pin trong config/config.properties trên máy chủ.");
+    if (!isLocal(((InetSocketAddress) ctx.channel().remoteAddress()).getAddress())) {
+      fail(ctx, HttpResponseStatus.FORBIDDEN);
+      return;
+    }
+    if (page == null) {
+      fail(ctx, HttpResponseStatus.NOT_FOUND);
       return;
     }
     HttpMethod method = switch (path) {
@@ -126,42 +109,13 @@ public final class CallPage extends ChannelInboundHandlerAdapter {
       fail(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED);
     } else if (path.equals(PATH)) {
       send(ctx, HttpResponseStatus.OK, HTML, page);
+    } else if (method == HttpMethod.GET) {
+      sendState(ctx);
+    } else if (!request.headers().contains(CALL_HEADER)) {
+      fail(ctx, HttpResponseStatus.FORBIDDEN);
     } else {
-      HttpResponseStatus refusal = checkPin(ctx, request.headers().get(PIN_HEADER));
-      if (refusal != null) {
-        fail(ctx, refusal);
-      } else if (method == HttpMethod.GET) {
-        sendState(ctx);
-      } else {
-        call(ctx, request);
-      }
+      call(ctx, request);
     }
-  }
-
-  /** Returns null if the PIN is right. An address with too many wrong ones has to wait, even with the right one. */
-  private HttpResponseStatus checkPin(ChannelHandlerContext ctx, String given) {
-    InetAddress address = ((InetSocketAddress) ctx.channel().remoteAddress()).getAddress();
-    boolean lockedNow;
-    synchronized (wrongPins) {
-      long now = nanoClock.getAsLong();
-      wrongPins.values().removeIf(wrong -> now - wrong.lastNanos() >= LOCK.toNanos());
-      int count = wrongPins.containsKey(address) ? wrongPins.get(address).count() : 0;
-      if (count >= MAX_WRONG_PINS) {
-        return HttpResponseStatus.TOO_MANY_REQUESTS;
-      }
-      if (given != null && MessageDigest.isEqual(pin, given.getBytes(StandardCharsets.UTF_8))) {
-        wrongPins.remove(address);
-        return null;
-      }
-      wrongPins.put(address, new WrongPins(count + 1, now));
-      lockedNow = count + 1 == MAX_WRONG_PINS;
-    }
-    if (lockedNow) {
-      log.warn("Call page: {} wrong PINs from {}", MAX_WRONG_PINS, address.getHostAddress());
-      ServerDashboard.getInstance().addLog("CẢNH BÁO: Trang gọi số: " + address.getHostAddress() + " nhập sai mã PIN "
-          + MAX_WRONG_PINS + " lần, tạm khóa " + LOCK.toMinutes() + " phút.");
-    }
-    return HttpResponseStatus.FORBIDDEN;
   }
 
   /** The body is a form: room=3 and action=next, again, free, or number with number=7. */
