@@ -17,7 +17,7 @@ import java.util.prefs.Preferences;
  * staff work on any page. {@link ClientHandler} passes every call and queue on to it.
  */
 public final class TvQueue {
-    public static final int ROOMS = 3;
+    public static final int ROOMS = RoomCalls.ROOMS;
 
     private static final RoomCalls CALLS = new RoomCalls();
     private static final Preferences PREFERENCES = Preferences.userNodeForPackage(TvQueue.class);

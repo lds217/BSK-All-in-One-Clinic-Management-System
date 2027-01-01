@@ -63,6 +63,7 @@ import BsK.common.util.date.DateUtils;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
@@ -85,7 +86,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       });
 
   /** Changed and sent on the broadcast thread only, so all stations see the calls in the same order. */
-  private static final RoomCalls ROOM_CALLS = new RoomCalls();
+  static final RoomCalls ROOM_CALLS = new RoomCalls();
 
   /** The same check-in sent again from one station within this time is a double click. */
   private static final long DOUBLE_CLICK_NANOS = java.time.Duration.ofSeconds(3).toNanos();
@@ -2965,6 +2966,19 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
   /** Sends today's counter of the shift to all stations, soon, from the broadcast thread. */
   private static void broadcastCounter(int shift) {
     broadcastInOrder(() -> sendCounter(shift));
+  }
+
+  /**
+   * A call from the web page, in turn with those of the stations. {@code wanted} gets the rooms as they are at that
+   * moment and may return null if there is nothing to call.
+   */
+  static CompletableFuture<Void> callInOrder(Function<RoomCalls, CallPatientRequest> wanted) {
+    return CompletableFuture.runAsync(() -> {
+      CallPatientRequest request = wanted.apply(ROOM_CALLS);
+      if (request != null) {
+        UserUtil.broadcastToAuthenticated(ROOM_CALLS.accept(request));
+      }
+    }, BROADCAST_EXECUTOR);
   }
 
   private static void broadcastInOrder(Runnable broadcast) {

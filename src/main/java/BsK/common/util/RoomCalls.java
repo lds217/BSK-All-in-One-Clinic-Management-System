@@ -17,6 +17,8 @@ import java.util.function.Supplier;
  * passes its own on to a station that logs in later. A call without a patient is a paper ticket (patient id -1).
  */
 public final class RoomCalls {
+    public static final int ROOMS = 3;
+
     /** Room id of the message that frees all rooms and starts again at number 1, e.g. for the afternoon. */
     private static final int ALL_ROOMS = 0;
     private static final int NO_PATIENT = -1;

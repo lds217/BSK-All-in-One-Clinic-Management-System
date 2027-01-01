@@ -2,6 +2,7 @@ package BsK.server;
 
 import BsK.client.ui.component.common.Theme;
 import BsK.server.database.DatabaseManager;
+import BsK.server.network.handler.CallPage;
 import BsK.server.network.handler.ServerHandler;
 import BsK.server.security.UserAccountBootstrap;
 import BsK.server.service.CheckupTemplates;
@@ -41,6 +42,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class Server {
   private static int PORT;
+  private static String callPagePin;
   // public static Connection connection;
   public static GoogleDriveServiceOAuth googleDriveService;
   private static boolean googleDriveEnabled = true; // Can be configured
@@ -91,6 +93,8 @@ public class Server {
                 PORT = 1999;
                 log.info("Using default port: {}", PORT);
             }
+
+            callPagePin = props.getProperty("webcall.pin", "").trim();
 
             // Get Google Drive configuration
             String driveEnabledStr = props.getProperty("google.drive.enabled");
@@ -338,6 +342,7 @@ public class Server {
           return;
         }
 
+        CallPage callPage = new CallPage(callPagePin);
         EventLoopGroup parentGroup =
             Epoll.isAvailable() ? new EpollEventLoopGroup() : new NioEventLoopGroup();
         EventLoopGroup childGroup =
@@ -359,6 +364,7 @@ public class Server {
                               .addLast(new HttpServerCodec())
                               .addLast(new ChunkedWriteHandler())
                               .addLast(new HttpObjectAggregator(50  * 1024 * 1024))
+                              .addLast(callPage)
                               .addLast(new WebSocketServerProtocolHandler("/", null, true, 50  * 1024 * 1024))
                               .addLast(new ServerHandler());
                         }
@@ -374,6 +380,11 @@ public class Server {
           // Update dashboard status to running
           dashboard.updateStatus("Đang chạy", Color.GREEN);
           dashboard.addLog("Máy chủ đã khởi động thành công trên cổng " + PORT);
+          if (callPage.isOn()) {
+              dashboard.addLog("Trang gọi số: http://<địa chỉ IP máy chủ>:" + PORT + CallPage.PATH);
+          } else if (!callPagePin.isEmpty()) {
+              dashboard.addLog("Trang gọi số đang tắt: mã webcall.pin phải có 4 đến 12 chữ số.");
+          }
           if (isGoogleDriveConnected()) {
               dashboard.addLog("Google Drive: đã kết nối.");
           } else {
