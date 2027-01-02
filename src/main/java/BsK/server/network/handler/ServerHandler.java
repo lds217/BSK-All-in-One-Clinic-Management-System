@@ -439,16 +439,20 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             int offset = (currentPage - 1) * pageSize;
             
             // --- 4. Truy vấn lấy dữ liệu của trang hiện tại ---
-            String wholeWordsFirst = "";
+            String bestFirst = "";
+            if (searchId != null && !searchId.trim().isEmpty()) {
+                bestFirst = "CAST(customer_id AS TEXT) = ? DESC, ";
+                params.add(searchId.trim());
+            }
             if (hasNameSearch) {
-                wholeWordsFirst = "customer_id IN (SELECT value FROM json_each(?)) DESC, ";
+                bestFirst += "customer_id IN (SELECT value FROM json_each(?)) DESC, ";
                 params.add(foundByName.wholeWord());
             }
             params.add(pageSize);
             params.add(offset);
             String pageQuery = "SELECT customer_id, customer_last_name, customer_first_name, customer_dob, customer_number, "
                     + "customer_address, customer_gender, cccd_ddcn" + fromAndWhere
-                    + " ORDER BY " + wholeWordsFirst + "customer_id DESC LIMIT ? OFFSET ?";
+                    + " ORDER BY " + bestFirst + "customer_id DESC LIMIT ? OFFSET ?";
             
             try (PreparedStatement stmt = conn.prepareStatement(pageQuery)) {
                 for (int i = 0; i < params.size(); i++) {
@@ -1584,29 +1588,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
             getRecheckUpList(currentUser.getSessionId());
         }
       }
-      if (packet instanceof EmergencyRequest emergencyRequest) {
-        log.info("Received EmergencyRequest from user_id: {}", currentUser.getUserId());
-        String senderName = "Không xác định";
-
-        // SỬA ĐỔI: Lấy tên người gửi một cách an toàn với try-with-resources
-        String sql = "SELECT user_name FROM User WHERE user_id = ?";
-        try (Connection conn = DatabaseManager.getConnection();
-            PreparedStatement stmt = conn.prepareStatement(sql)) {
-            
-            stmt.setInt(1, currentUser.getUserId());
-            try (ResultSet rs = stmt.executeQuery()) {
-          
-                if (rs.next()) { 
-                    senderName = rs.getString("user_name");
-                } else {
-                    log.warn("Could not find user_name for user_id: {}", currentUser.getUserId());
-                }
-            }
-        } catch (SQLException e) {
-            log.error("Error fetching sender name for emergency, will use default.", e);
-        }
-        UserUtil.broadcastToAuthenticated(new EmergencyResponse(senderName));
-      }
       if (packet instanceof GetCheckupDataRequest getCheckupDataRequest) {
         if (currentUser.getRole() != Role.ADMIN) {
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.ACCESS_DENIED));
@@ -1786,12 +1767,6 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       }
       
       
-      if (packet instanceof SimpleMessageRequest simpleMessageRequest) {
-        log.debug("Received SimpleMessageRequest from {}", simpleMessageRequest.getSenderName());
-        SimpleMessageResponse response = new SimpleMessageResponse(simpleMessageRequest.getSenderName(), simpleMessageRequest.getMessage());
-        UserUtil.broadcastToAuthenticated(response);
-        log.debug("Sent SimpleMessageResponse to all sessions");
-      }
       if (packet instanceof AddMedicineRequest addMedicineRequest) {
         if (!currentUser.getRole().equals(Role.ADMIN)) {
             UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.ACCESS_DENIED));

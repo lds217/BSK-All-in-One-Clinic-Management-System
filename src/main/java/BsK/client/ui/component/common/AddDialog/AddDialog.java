@@ -29,6 +29,7 @@ import java.awt.*;
 import java.awt.event.*;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Properties;
@@ -53,6 +54,9 @@ public class AddDialog extends JDialog {
     private JTextField customerAddressField;
     private JDatePickerImpl dobPicker;
     private int autoSelectPatientId = -1;
+    /** The Mã BN scanned from a label, or typed and confirmed with Enter. The patient is chosen when the answer arrives. */
+    private String scannedId = "";
+    private boolean waitingForScan;
     /** The last patient sent to the server, in case it asks what to do about a duplicate. */
     private AddPatientRequest lastAddPatientRequest;
 
@@ -143,6 +147,45 @@ public class AddDialog extends JDialog {
                 page);
     }
 
+    /** A barcode scanner types the Mã BN and then presses Enter. */
+    private void findScannedPatient() {
+        scannedId = searchIdField.getText().trim();
+        waitingForScan = scannedId.matches("\\d+");
+        if (waitingForScan) { // the other boxes may still describe the patient before
+            searchNameField.setText("");
+            searchPhoneField.setText("");
+        }
+        stopSearchTimers();
+        triggerSearch(1);
+        searchIdField.selectAll(); // the next scan replaces this one
+    }
+
+    private void selectScannedPatient() {
+        for (int i = 0; i < patientData.length; i++) {
+            if (scannedId.equals(patientData[i][0])) {
+                waitingForScan = false;
+                patientTable.setRowSelectionInterval(i, i);
+                patientTable.scrollRectToVisible(patientTable.getCellRect(i, 0, true));
+                handleRowSelection(i);
+                // Choosing a patient also searches for the phone number, which would undo the selection
+                searchPhoneField.setText("");
+                stopSearchTimers();
+                return;
+            }
+        }
+        // Otherwise this is the answer to an earlier search
+        if (Arrays.stream(patientData).allMatch(row -> row[0].contains(scannedId))) {
+            waitingForScan = false;
+            JOptionPane.showMessageDialog(this, "Không có bệnh nhân nào có mã " + scannedId + ".", "Mã BN", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void stopSearchTimers() {
+        nameSearchTimer.stop();
+        phoneSearchTimer.stop();
+        idSearchTimer.stop();
+    }
+
     private void getRecentPatientHandler(GetRecentPatientResponse response) {
         log.info("Received GetRecentPatientResponse");
 
@@ -217,6 +260,9 @@ public class AddDialog extends JDialog {
                 patientTable.clearSelection();
 
                 addPatientButton.setEnabled(true);
+                if (waitingForScan) {
+                    selectScannedPatient();
+                }
             }
         });
     }
@@ -781,8 +827,17 @@ private void setupDebounceSearch() {
     private JPanel createSearchPanel() {
         JPanel searchPanel = Theme.transparent(new GridBagLayout());
 
-        searchIdField = Theme.search(new JTextField(), null);
-        searchIdField.setToolTipText("Tìm kiếm theo mã bệnh nhân");
+        searchIdField = Theme.search(new JTextField(), "Quét");
+        searchIdField.setToolTipText("Quét mã vạch trên tem, hoặc gõ mã bệnh nhân rồi bấm Enter");
+        searchIdField.addActionListener(e -> findScannedPatient());
+        searchIdField.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (searchIdField.getText().equals(scannedId)) { // so that the next scan replaces it
+                    searchIdField.selectAll();
+                }
+            }
+        });
         addSearchField(searchPanel, 0, 0.14, "Mã BN", searchIdField);
 
         searchNameField = Theme.search(new JTextField(), "Không cần gõ dấu");

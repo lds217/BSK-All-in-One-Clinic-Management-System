@@ -8,29 +8,23 @@ import BsK.client.ui.component.DataDialog.DataDialog;
 import BsK.client.ui.component.CheckUpPage.CheckUpPage;
 import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.common.Error;
-import BsK.common.packet.req.EmergencyRequest;
 import BsK.common.packet.req.LogoutRequest;
 import BsK.common.packet.req.GetCounterRequest;
 import BsK.common.util.network.NetworkUtil;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.network.handler.ResponseListener;
 import BsK.common.packet.res.CallPatientResponse;
-import BsK.common.packet.res.EmergencyResponse;
 import BsK.common.packet.res.ErrorResponse;
-import BsK.common.packet.res.SimpleMessageResponse;
 import BsK.common.packet.res.SetCounterResponse;
 import BsK.common.packet.res.GetCounterResponse;
-import BsK.common.util.date.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionListener;
-import java.awt.geom.Ellipse2D;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -53,24 +47,16 @@ public class NavBar extends JPanel {
     private boolean narrow;
     private JLabel shiftLabel;
     private JButton userButton;
-    private JLabel unreadCountLabel;
     private int currentShift = 0; // 0 for morning, 1 for afternoon
 
-    // Listener for incoming emergency alerts
-    private final ResponseListener<EmergencyResponse> emergencyResponseListener = this::handleEmergencyResponse;
     private final ResponseListener<ErrorResponse> errorResponseListener = this::handleErrorResponse;
-    private final ResponseListener<SimpleMessageResponse> navBarMessageListener = this::showNotificationForMessage;
     private final ResponseListener<SetCounterResponse> setCounterResponseListener = this::handleSetCounterResponse;
     private final ResponseListener<GetCounterResponse> getCounterResponseListener = this::handleGetCounterResponse;
 
     public NavBar(MainFrame mainFrame, String activePageTitle) {
         this.mainFrame = mainFrame;
 
-        // Register the response listener for emergency alerts.
-        ClientHandler.addResponseListener(EmergencyResponse.class, emergencyResponseListener);
-        // add error response listener
         ClientHandler.addResponseListener(ErrorResponse.class, errorResponseListener);
-        ClientHandler.addResponseListener(SimpleMessageResponse.class, navBarMessageListener);
         ClientHandler.addResponseListener(SetCounterResponse.class, setCounterResponseListener);
         ClientHandler.addResponseListener(GetCounterResponse.class, getCounterResponseListener);
         
@@ -176,15 +162,13 @@ public class NavBar extends JPanel {
                 new DataDialog(mainFrame, (CheckUpPage) mainFrame.getCurrentPage()).setVisible(true));
     }
 
-    // ----- Right: the shift, the TV, messages, the alarm and the user -----
+    // ----- Right: the shift, the TV and the user -----
 
     private JPanel createUserPanel() {
         shiftLabel = Theme.label(LocalStorage.currentShift == 0 ? "Ca sáng" : "Ca chiều", Font.BOLD, 15, Theme.INK);
         JPanel panel = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         panel.add(withTileHeight(shiftLabel, null));
         panel.add(createTvButton());
-        panel.add(createMessageButton());
-        panel.add(createEmergencyButton());
         panel.add(createUserButton());
         return panel;
     }
@@ -232,96 +216,6 @@ public class NavBar extends JPanel {
                 LocalStorage.currentMaxQueueNumber = counter;
             }
         });
-    }
-
-    private void showNotificationForMessage(SimpleMessageResponse response) {
-        SwingUtilities.invokeLater(() -> {
-            // Increment unread message count
-            LocalStorage.unreadMessageCnt++;
-            updateUnreadCountDisplay();
-            
-            // A window without a frame
-            JWindow notificationWindow = new JWindow(mainFrame);
-            
-            JPanel panel = new JPanel(new BorderLayout(14, 2));
-            panel.setBackground(Theme.INK);
-            panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 6, 0, 0, Theme.ACCENT),
-                    BorderFactory.createEmptyBorder(16, 18, 16, 28)));
-
-            // Use Vietnam timezone for timestamp
-            String timestamp = DateUtils.createVietnamDateFormat("HH:mm").format(new Date());
-            String formattedMessage = String.format("[%s] %s: %s\n",
-                    timestamp,
-                    response.getSenderName(),
-                    response.getMessage()
-            );
-            // add message to local storage
-            LocalStorage.chatHistory.add(formattedMessage);
-
-            JPanel texts = Theme.transparent(new GridLayout(2, 1, 0, 2));
-            texts.add(Theme.label("Tin nhắn mới từ: " + response.getSenderName(), Font.BOLD, 16, Color.WHITE));
-            texts.add(Theme.label(response.getMessage(), Font.PLAIN, 16, Color.WHITE));
-            panel.add(new JLabel(Icons.of("chat", 32, Color.WHITE)), BorderLayout.WEST);
-            panel.add(texts, BorderLayout.CENTER);
-
-            notificationWindow.add(panel);
-            notificationWindow.pack();
-
-            // Position the notification at the bottom-right of the screen
-            GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
-            Rectangle screenRect = ge.getMaximumWindowBounds();
-            int x = screenRect.width - notificationWindow.getWidth() - 30;
-            int y = screenRect.height - notificationWindow.getHeight() - 30;
-            notificationWindow.setLocation(x, y);
-
-            notificationWindow.setVisible(true);
-
-            // Use a Timer to automatically close the notification after 5 seconds
-            Timer closeTimer = new Timer(5000, e -> notificationWindow.dispose());
-            closeTimer.setRepeats(false); // Only run once
-            closeTimer.start();
-        });
-    }
-
-    public void disableMessageListener() {
-        ClientHandler.deleteListener(SimpleMessageResponse.class, navBarMessageListener);
-        log.info("NavBar message listener disabled.");
-    }
-
-    public void enableMessageListener() {
-        ClientHandler.addResponseListener(SimpleMessageResponse.class, navBarMessageListener);
-        log.info("NavBar message listener re-enabled.");
-    }
-
-    /** When the chat window opens. */
-    public void resetUnreadMessageCount() {
-        LocalStorage.unreadMessageCnt = 0;
-        updateUnreadCountDisplay();
-        log.info("Unread message count reset to 0.");
-    }
-
-    private void updateUnreadCountDisplay() {
-        SwingUtilities.invokeLater(() -> {
-            unreadCountLabel.setText(String.valueOf(LocalStorage.unreadMessageCnt));
-            unreadCountLabel.setVisible(LocalStorage.unreadMessageCnt > 0);
-        });
-    }
-
-    private JButton createEmergencyButton() {
-        JButton button = createTile("Khẩn cấp", "alert-triangle", new Color(214, 31, 31), 94, 76);
-        button.addActionListener(e -> {
-            int response = JOptionPane.showConfirmDialog(
-                    mainFrame,
-                    "Bạn có chắc chắn muốn kích hoạt chế độ khẩn cấp không?",
-                    "XÁC NHẬN KHẨN CẤP",
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE
-            );
-            if (response == JOptionPane.YES_OPTION) {
-                NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new EmergencyRequest());
-            }
-        });
-        return button;
     }
 
     private void showUserMenu() {
@@ -379,92 +273,6 @@ public class NavBar extends JPanel {
         return button;
     }
 
-    private JButton createMessageButton() {
-        JButton button = createTile("Tin nhắn", "chat", Theme.SLATE, 88, 72);
-        button.addActionListener(e -> {
-            resetUnreadMessageCount();
-            new SimpleChatDialog(mainFrame, this).setVisible(true);
-        });
-
-        // The number of unread messages, in the corner
-        unreadCountLabel = new JLabel("", SwingConstants.CENTER) {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(Theme.RED);
-                g.fill(new Ellipse2D.Float(0, 0, getWidth(), getHeight()));
-                g.dispose();
-                super.paintComponent(graphics);
-            }
-        };
-        unreadCountLabel.setForeground(Color.WHITE);
-        unreadCountLabel.setFont(Theme.font(Font.BOLD, 13));
-        unreadCountLabel.setPreferredSize(new Dimension(25, 25));
-        button.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 3));
-        button.setLayout(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        button.add(unreadCountLabel);
-        updateUnreadCountDisplay(); // they are still unread when another page is opened
-        return button;
-    }
-
-    /**
-     * Handles the incoming EmergencyResponse. This version is silent and uses a manual
-     * dialog creation to ensure the custom close button works correctly.
-     * @param response The emergency response packet from the server.
-     */
-    private void handleEmergencyResponse(EmergencyResponse response) {
-        SwingUtilities.invokeLater(() -> {
-            log.warn("Received EMERGENCY alert from: {}", response.getSenderName());
-
-            String htmlMessage = "<html><body style='width: 380px; text-align: center;'>"
-                    + "<h1><font color='#B22222'>CẢNH BÁO KHẨN CẤP!</font></h1>"
-                    + "<p style='font-size: 14px;'>Nhận được tín hiệu khẩn cấp từ người dùng:</p>"
-                    + "<h2 style='font-size: 24px; color: #8B0000;'>" + response.getSenderName() + "</h2>"
-                    + "<p style='font-size: 14px;'>Vui lòng kiểm tra và hỗ trợ ngay lập tức!</p>"
-                    + "</body></html>";
-            JLabel messageLabel = new JLabel(htmlMessage);
-
-            JCheckBox acknowledgementCheck = new JCheckBox("Tôi xác nhận đã đọc và hiểu rõ cảnh báo này.");
-            acknowledgementCheck.setFont(Theme.font(Font.BOLD, 16));
-            acknowledgementCheck.setOpaque(false);
-
-            JPanel contentPanel = Theme.transparent(new BorderLayout(0, 20));
-            contentPanel.add(messageLabel, BorderLayout.CENTER);
-            contentPanel.add(acknowledgementCheck, BorderLayout.SOUTH);
-
-            JPanel dialogPanel = new JPanel(new BorderLayout());
-            dialogPanel.setBackground(new Color(255, 236, 236));
-            dialogPanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Theme.RED, 3),
-                    BorderFactory.createEmptyBorder(10, 24, 20, 24)));
-            dialogPanel.add(contentPanel, BorderLayout.CENTER);
-
-            JButton confirmButton = Theme.button("ĐÃ XỬ LÝ", Theme.RED);
-            confirmButton.setFont(Theme.font(Font.BOLD, 18));
-            confirmButton.setEnabled(false);
-
-            acknowledgementCheck.addActionListener(e -> confirmButton.setEnabled(acknowledgementCheck.isSelected()));
-
-            // 1. Create a JOptionPane instance with our custom panel and button.
-            JOptionPane optionPane = new JOptionPane(
-                    dialogPanel,
-                    JOptionPane.ERROR_MESSAGE,
-                    JOptionPane.DEFAULT_OPTION,
-                    null,
-                    new Object[]{confirmButton}, // Array of options
-                    confirmButton);
-
-            // 2. Create a JDialog from the JOptionPane.
-            final JDialog dialog = optionPane.createDialog(mainFrame, "🚨🚨 TÍN HIỆU KHẨN CẤP 🚨🚨");
-
-            // 3. Add an ActionListener to our custom button to close the dialog.
-            confirmButton.addActionListener(e -> dialog.dispose());
-
-            // 4. Show the dialog.
-            dialog.setVisible(true);
-        });
-    }
-
     private void handleErrorResponse(ErrorResponse response) {
         log.error("Error response: {}", response.getError());
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(mainFrame,
@@ -476,9 +284,7 @@ public class NavBar extends JPanel {
      * This should be called when the NavBar is no longer needed (e.g., on logout).
      */
     public void cleanup() {
-        ClientHandler.deleteListener(EmergencyResponse.class, emergencyResponseListener);
         ClientHandler.deleteListener(ErrorResponse.class, errorResponseListener);
-        ClientHandler.deleteListener(SimpleMessageResponse.class, navBarMessageListener);
         ClientHandler.deleteListener(SetCounterResponse.class, setCounterResponseListener);
         ClientHandler.deleteListener(GetCounterResponse.class, getCounterResponseListener);
         log.info("All NavBar listeners removed.");

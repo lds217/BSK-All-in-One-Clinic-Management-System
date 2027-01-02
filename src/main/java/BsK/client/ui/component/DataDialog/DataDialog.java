@@ -18,6 +18,7 @@ import BsK.common.packet.res.GetCheckupDataResponse;
 import BsK.common.packet.res.GetExportDataResponse;
 import BsK.common.util.network.NetworkUtil;
 import BsK.client.ui.component.CheckUpPage.CheckUpPage;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.PatientLabel;
 import BsK.common.util.date.DateUtils; // Added import
  // import BsK.common.entity.CheckupData;
 
@@ -338,11 +339,11 @@ public class DataDialog extends JDialog {
         dataTable.setRowHeight(42); // space for the buttons
 
         TableColumn column;
-        int[] columnWidths = {52, 82, 66, 232, 82, 76, 96, 215, 158, 163, 116};
+        int[] columnWidths = {52, 82, 66, 232, 82, 76, 96, 215, 132, 137, 168};
         for (int i = 0; i < columnWidths.length; i++) {
             column = dataTable.getColumnModel().getColumn(i);
             column.setPreferredWidth(columnWidths[i]);
-            if (i != 3 && (i < 7 || i > 9)) { // if there is too little space, only the long texts are cut off
+            if (i < 7 || i > 9) { // if there is too little space, only the long texts are cut off
                 column.setMinWidth(columnWidths[i]);
             }
         }
@@ -644,11 +645,13 @@ public class DataDialog extends JDialog {
 
     /** The buttons of a row. They are drawn and clicked in the same place, because the renderer and the editor both use this. */
     private static class ActionButtons extends JPanel {
+        final JButton labelButton = createButton("printer", Theme.PURPLE, "In tem");
         final JButton editButton = createButton("edit-3", Theme.ORANGE, "Sửa");
         final JButton deleteButton = createButton("trash-2", Theme.RED, "Xóa");
 
         ActionButtons() {
             super(new FlowLayout(FlowLayout.CENTER, 8, 3));
+            add(labelButton); // on the left, so that the other two stay where they were
             add(editButton);
             add(deleteButton);
         }
@@ -664,7 +667,7 @@ public class DataDialog extends JDialog {
         /** Also finds the button where the panel is only drawn. */
         @Override
         public String getToolTipText(MouseEvent e) {
-            for (JButton button : List.of(editButton, deleteButton)) {
+            for (JButton button : List.of(labelButton, editButton, deleteButton)) {
                 if (button.getBounds().contains(e.getPoint())) {
                     return button.getToolTipText();
                 }
@@ -674,7 +677,7 @@ public class DataDialog extends JDialog {
     }
 
     /**
-     * Renders both an Edit and a Delete button in the "Hành động" column.
+     * Renders the buttons in the "Hành động" column.
      */
     static class ActionButtonRenderer extends ActionButtons implements TableCellRenderer {
         @Override
@@ -685,13 +688,21 @@ public class DataDialog extends JDialog {
     }
 
     /**
-     * Cell editor for the "Hành động" column, handling clicks for both Edit and Delete buttons.
+     * Cell editor for the "Hành động" column, handling clicks on its buttons.
      */
     class ActionButtonEditor extends DefaultCellEditor {
         private final ActionButtons panel = new ActionButtons();
 
         public ActionButtonEditor(JDialog parentDialog) {
             super(new JCheckBox());
+
+            panel.labelButton.addActionListener(e -> {
+                fireEditingStopped();
+                int row = dataTable.getSelectedRow();
+                if (row >= 0) {
+                    new PatientLabel(new Patient(currentCheckupData[dataTable.convertRowIndexToModel(row)])).showDialog(parentDialog);
+                }
+            });
 
             // Action Listener for Edit Button
             panel.editButton.addActionListener(e -> {

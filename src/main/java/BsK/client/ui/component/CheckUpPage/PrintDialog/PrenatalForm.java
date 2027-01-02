@@ -43,7 +43,6 @@ import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JRParameter;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
-import net.sf.jasperreports.engine.JasperPrintManager;
 import org.jdatepicker.DateModel;
 import org.jdatepicker.impl.JDatePanelImpl;
 import org.jdatepicker.impl.JDatePickerImpl;
@@ -212,7 +211,7 @@ public class PrenatalForm extends JDialog {
         }
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         try {
-            if (JasperPrintManager.printReport(createReport(), true)) { // true = show the print dialog
+            if (PrintKind.PRENATAL.print(createReport())) {
                 dispose();
             }
         } catch (Exception e) {

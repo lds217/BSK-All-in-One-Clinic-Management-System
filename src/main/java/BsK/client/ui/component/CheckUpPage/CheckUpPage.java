@@ -14,9 +14,11 @@ import BsK.client.ui.component.common.MedicineDialog.MedicineDialog;
 import BsK.client.ui.component.common.ServiceDialog.ServiceDialog;
 import BsK.client.ui.component.common.TemplateDialog.TemplateDialog;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.PatientLabel;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.PrenatalForm;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.MedicineInvoice;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.Preview;
+import BsK.client.ui.component.CheckUpPage.PrintDialog.PrintKind;
 import BsK.client.ui.component.CheckUpPage.PrintDialog.UltrasoundResult;
 import BsK.client.ui.component.common.DateFields;
 import BsK.client.ui.component.common.DateLabelFormatter;
@@ -46,6 +48,7 @@ import org.jdatepicker.impl.UtilDateModel;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
@@ -66,7 +69,6 @@ import javax.imageio.IIOImage;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
@@ -139,7 +141,6 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
-import java.lang.reflect.Field;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -152,10 +153,7 @@ import BsK.common.util.date.DateUtils;
 
 // --- JasperReports Imports ---
 import net.sf.jasperreports.engine.JasperPrint;
-import net.sf.jasperreports.engine.JasperPrintManager;
 import net.sf.jasperreports.engine.JRException;
-import net.sf.jasperreports.swing.JRViewerToolbar;
-import net.sf.jasperreports.view.JasperViewer;
 // --- End JasperReports Imports ---
 
 // Add new imports
@@ -1566,43 +1564,6 @@ public class CheckUpPage extends JPanel {
         });
     }
 
-    /** Runs the task when the result is printed from its preview; only looking at it does nothing. */
-    private void afterPrintFrom(JasperViewer viewer, JasperPrint result, Runnable task) throws ReflectiveOperationException {
-        Field field = JRViewerToolbar.class.getDeclaredField("btnPrint");
-        field.setAccessible(true);
-        JButton print = (JButton) field.get(findToolbar(viewer.getContentPane()));
-        for (ActionListener listener : print.getActionListeners()) {
-            print.removeActionListener(listener); // it does not tell whether the result was printed or cancelled
-        }
-        print.addActionListener(e -> {
-            print.setEnabled(false);
-            new Thread(() -> {
-                try {
-                    if (JasperPrintManager.printReport(result, true)) {
-                        task.run();
-                    }
-                } catch (JRException | RuntimeException ex) {
-                    log.error("Error printing from the preview", ex);
-                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(viewer,
-                            "Không thể in: " + ex.getMessage(), "Lỗi In", JOptionPane.ERROR_MESSAGE));
-                } finally {
-                    SwingUtilities.invokeLater(() -> print.setEnabled(true));
-                }
-            }, "print-preview").start();
-        });
-    }
-
-    private static JRViewerToolbar findToolbar(Container container) {
-        for (Component child : container.getComponents()) {
-            JRViewerToolbar toolbar = child instanceof JRViewerToolbar found ? found
-                    : child instanceof Container inner ? findToolbar(inner) : null;
-            if (toolbar != null) {
-                return toolbar;
-            }
-        }
-        return null;
-    }
-
     private void requestOrderInfo(String checkupId) {
         pendingOrderInfoCheckupId = checkupId;
         NetworkUtil.sendPacket(ClientHandler.ctx.channel(), new GetOrderInfoByCheckupReq(checkupId));
@@ -1822,7 +1783,7 @@ public class CheckUpPage extends JPanel {
 
                 // Step 4: Finally, show print dialog with the pre-made object.
                 try {
-                    if (JasperPrintManager.printReport(jasperPrintToPrint, true)) { // true = show print dialog
+                    if (PrintKind.ULTRASOUND.print(jasperPrintToPrint)) {
                         shareAfterPrint.run();
                     }
                 } catch (JRException e) {
@@ -1894,17 +1855,7 @@ public class CheckUpPage extends JPanel {
                 handleSave();
 
                 // Step 4: Finally, show the viewer with the pre-made object.
-                JasperViewer viewer = Preview.of(jasperPrintToView);
-                if (!viewQrUrl.isEmpty()) {
-                    try {
-                        afterPrintFrom(viewer, jasperPrintToView, shareAfterViewPrint);
-                    } catch (ReflectiveOperationException | RuntimeException e) {
-                        log.error("The preview cannot tell when it is printed, so its result is not sent", e);
-                        JOptionPane.showMessageDialog(this, "In từ cửa sổ xem trước sẽ không gửi kết quả lên Google Drive. Hãy dùng nút Lưu & In KQ.",
-                                "Google Drive", JOptionPane.WARNING_MESSAGE);
-                    }
-                }
-                viewer.setVisible(true);
+                Preview.of(jasperPrintToView, PrintKind.ULTRASOUND, shareAfterViewPrint).setVisible(true);
                 break;
         }
     }
@@ -4199,6 +4150,8 @@ public class CheckUpPage extends JPanel {
      * It communicates with the main CheckUpPage to handle patient selection.
      */
     private class QueueManagementPage extends JDialog {
+        private static final int LABEL_COLUMN = 7;
+
         private JTable queueTable;
         private DefaultTableModel queueTableModel;
         private JComboBox<String> checkupTypeFilter;
@@ -4243,7 +4196,7 @@ public class CheckUpPage extends JPanel {
             JPanel filterPanel = createFilterPanel();
             add(filterPanel, BorderLayout.NORTH);
 
-            String[] columns = {"STT", "Mã Khám", "Họ và Tên", "Năm sinh", "Bác Sĩ", "Loại khám", "Trạng thái"};
+            String[] columns = {"STT", "Mã Khám", "Họ và Tên", "Năm sinh", "Bác Sĩ", "Loại khám", "Trạng thái", "In tem"};
             queueTableModel = new DefaultTableModel(preprocessPatientDataForTable(filteredPatients), columns) {
                 @Override
                 public boolean isCellEditable(int row, int column) { return false; }
@@ -4257,14 +4210,20 @@ public class CheckUpPage extends JPanel {
             queueTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             
 
-            int[] widths = {68, 104, 330, 104, 330, 124, 136}; // the names get most of the space
+            int[] widths = {68, 104, 330, 104, 330, 124, 136, 84}; // the names get most of the space
             for (int i = 0; i < widths.length; i++) {
                 queueTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
             }
             queueTable.getColumnModel().getColumn(6).setCellRenderer(new StatusCell());
+            DefaultTableCellRenderer labelCell = new DefaultTableCellRenderer();
+            labelCell.setIcon(Icons.of("printer", 24, Theme.PURPLE));
+            labelCell.setHorizontalAlignment(SwingConstants.CENTER);
+            labelCell.setToolTipText("In tem có mã vạch cho bệnh nhân này");
+            queueTable.getColumnModel().getColumn(LABEL_COLUMN).setCellRenderer(labelCell);
             // Create a row sorter for the table
             TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(queueTableModel);
             queueTable.setRowSorter(sorter);
+            sorter.setSortable(LABEL_COLUMN, false);
             
             // Set custom comparator for STT column to sort as integers
             sorter.setComparator(0, new Comparator<String>() {
@@ -4288,6 +4247,13 @@ public class CheckUpPage extends JPanel {
             queueTable.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
+                    int column = queueTable.columnAtPoint(e.getPoint());
+                    if (column != -1 && queueTable.convertColumnIndexToModel(column) == LABEL_COLUMN) {
+                        if (e.getClickCount() == 1) {
+                            printLabel(queueTable.rowAtPoint(e.getPoint()));
+                        }
+                        return;
+                    }
                     if (e.getClickCount() == 1) {
                         SwingUtilities.invokeLater(() -> {
                             int selectedRow = queueTable.getSelectedRow();
@@ -4387,6 +4353,17 @@ public class CheckUpPage extends JPanel {
         }
 
         
+
+        /** For a patient who has just come or is leaving: the open visit stays as it is. */
+        private void printLabel(int viewRow) {
+            if (viewRow == -1) {
+                return;
+            }
+            Object checkupId = queueTableModel.getValueAt(queueTable.convertRowIndexToModel(viewRow), 1);
+            patientQueue.stream().filter(p -> checkupId.equals(p.getCheckupId())).findFirst()
+                    .ifPresent(p -> new PatientLabel(p).showDialog(this));
+            applyFilters(); // marks the open visit again, not the row of the label
+        }
 
         private JPanel createFilterPanel() {
             checkupTypeFilter = new JComboBox<>(new String[]{"Tất cả", "PHỤ KHOA", "THAI", "KHÁC"});

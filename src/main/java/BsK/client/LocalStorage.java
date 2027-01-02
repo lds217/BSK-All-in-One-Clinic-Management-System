@@ -25,7 +25,6 @@ public class LocalStorage {
     }
     
     
-    public static List<String> chatHistory = new ArrayList<>();
     public static String pathToProject = "";
     
     public static int currentMaxQueueNumber = 0;
@@ -38,7 +37,6 @@ public class LocalStorage {
     public static String dataDialogPatientIdSearch = "";
     public static String dataDialogPhoneSearch = "";
     public static String checkupQueueTypeFilter = "Tất cả";
-    public static int unreadMessageCnt = 0;
 
     public static List<DoctorItem> doctorsName = new ArrayList<>();
     public static String[] provinces = new String[]{};

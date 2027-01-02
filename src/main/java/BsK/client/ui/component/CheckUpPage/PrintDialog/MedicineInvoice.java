@@ -221,7 +221,7 @@ public class MedicineInvoice{
                 throw new Exception("JasperPrint is null - report compilation failed");
             }
             
-            Preview.of(jasperPrint).setVisible(true);
+            Preview.of(jasperPrint, PrintKind.INVOICE, () -> { }).setVisible(true);
         } catch (Exception e) {
             log.info("error showing the jasper viewer, {}", e.getMessage());
             throw e;

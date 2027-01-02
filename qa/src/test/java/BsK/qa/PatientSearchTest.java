@@ -62,6 +62,25 @@ class PatientSearchTest extends ServerTestBase {
   }
 
   @Test
+  @DisplayName("the patient with exactly the scanned number comes first, before newer numbers that contain it")
+  void scannedNumber() throws Exception {
+    TestClient desk = user();
+    int first = add(desk, "Lê", "An");
+    String id = String.valueOf(first);
+    int containing = 0;
+    for (int i = 0; i < 120 && containing < 4; i++) {
+      containing += String.valueOf(add(desk, "Lê", "Bình")).contains(id) ? 1 : 0;
+    }
+    assertEquals(4, containing, "numbers that contain " + id);
+    for (String name : new String[] {null, "Lê"}) {
+      String[][] found = desk.request(new GetRecentPatientRequest(name, null, id, 1, 3), GetRecentPatientResponse.class).getPatientData();
+      assertEquals(3, found.length);
+      assertEquals(id, found[0][0]);
+      assertTrue(Integer.parseInt(found[1][0]) > Integer.parseInt(found[2][0]), "then the newest first");
+    }
+  }
+
+  @Test
   @DisplayName("a patient is found by the new name after a visit is saved or the patient is updated")
   void renamed() throws Exception {
     TestClient desk = user();
