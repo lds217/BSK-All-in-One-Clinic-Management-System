@@ -29,7 +29,9 @@ import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.net.BindException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -92,6 +94,9 @@ public class Server {
                 PORT = 1999;
                 log.info("Using default port: {}", PORT);
             }
+            if (isPortUsed(PORT)) { // before Google Drive and the database are opened
+                sayAlreadyOpenAndClose();
+            }
 
             // Get Google Drive configuration
             String driveEnabledStr = props.getProperty("google.drive.enabled");
@@ -131,6 +136,25 @@ public class Server {
         } catch (Exception e) {
             throw new RuntimeException("Failed to initialize server", e);
         }
+    }
+
+    public static boolean isPortUsed(int port) {
+        try (ServerSocket ignored = new ServerSocket(port)) {
+            return false;
+        } catch (BindException e) {
+            return true;
+        } catch (IOException e) {
+            log.warn("Port {} could not be checked", port, e);
+            return false; // the start itself will show what is wrong
+        }
+    }
+
+    private static void sayAlreadyOpenAndClose() {
+        log.error("Port {} is already used. This server closes.", PORT);
+        Theme.install();
+        JOptionPane.showOptionDialog(null, "Máy chủ đã được mở rồi.", "Máy chủ BSK", JOptionPane.DEFAULT_OPTION,
+            JOptionPane.WARNING_MESSAGE, null, new String[] {"Đóng"}, "Đóng");
+        System.exit(1);
     }
 
     private static void initializeGoogleDriveService() {
@@ -386,6 +410,9 @@ public class Server {
           
           f.channel().closeFuture().sync();
         } catch (Exception e) {
+          if (e instanceof BindException) { // another server was started at the same moment
+            sayAlreadyOpenAndClose();
+          }
           dashboard.updateStatus("Lỗi", Color.RED);
           dashboard.addLog("Lỗi máy chủ: " + e.getMessage());
           throw e;

@@ -102,6 +102,11 @@ public final class RoomCalls {
         return new CallPatientResponse(call.getPatientId(), call.getRoomId(), call.getQueueNumber(), call.getStatus(), true);
     }
 
+    /** The same call for a screen that may not know which patient it is. */
+    public static CallPatientResponse withoutPatient(CallPatientResponse call) {
+        return new CallPatientResponse(NO_PATIENT, call.getRoomId(), call.getQueueNumber(), call.getStatus(), call.isResent());
+    }
+
     public synchronized void clear() {
         rooms.clear();
         highest = null;

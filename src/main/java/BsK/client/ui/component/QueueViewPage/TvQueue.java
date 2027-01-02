@@ -4,6 +4,7 @@ import BsK.client.network.handler.ClientHandler;
 import BsK.common.entity.Patient;
 import BsK.common.packet.Packet;
 import BsK.common.packet.req.CallPatientRequest;
+import BsK.common.packet.req.WatchRoomsRequest;
 import BsK.common.packet.res.CallPatientResponse;
 import BsK.common.util.RoomCalls;
 import BsK.common.util.network.NetworkUtil;
@@ -136,6 +137,7 @@ public final class TvQueue {
         if (!on) {
             CallVoice.stop();
         }
+        refresh();
     }
 
     static boolean isTvOpen() {
@@ -145,15 +147,40 @@ public final class TvQueue {
     static void toggleTv(Window app) {
         if (tv != null) {
             tv.dispose();
-            return;
+        } else {
+            openTv(app);
         }
+    }
+
+    /** For a PC that only shows the TV: nobody has to log in. The server then sends the calls, but no patients. */
+    public static void openWithoutLogin(Window app) {
+        send(new WatchRoomsRequest());
+        if (tv == null) {
+            openTv(app);
+        } else {
+            tv.toFront();
+        }
+    }
+
+    private static void openTv(Window app) {
         tv = new TvWindow(app, () -> {
             tv = null;
             CallVoice.stop();
             refresh();
         });
-        refresh();
         tv.open();
+        refresh();
+    }
+
+    static boolean isFullScreen() {
+        return tv != null && tv.isFullScreen();
+    }
+
+    static void toggleFullScreen() {
+        if (tv != null) {
+            tv.setFullScreen(!tv.isFullScreen());
+            refresh();
+        }
     }
 
     static void send(Packet packet) {
@@ -162,7 +189,7 @@ public final class TvQueue {
 
     private static void refresh() {
         if (tv != null) {
-            tv.repaint();
+            tv.refresh();
         }
         if (controls != null) {
             controls.refresh();

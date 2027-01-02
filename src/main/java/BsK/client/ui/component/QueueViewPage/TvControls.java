@@ -17,7 +17,8 @@ class TvControls extends JDialog {
     private static final int CALL_PAUSE_MS = 1000;
 
     private final JButton tvButton = Theme.icon(button("", Theme.TEAL), "monitor", 22);
-    private final JCheckBox sound = new JCheckBox("Đọc số bằng giọng nói", TvQueue.isSoundOn());
+    private final JButton fullScreenButton = button("", Theme.TEAL);
+    private final JCheckBox sound = new JCheckBox("Đọc số bằng giọng nói");
     private final JSpinner number = new JSpinner(new SpinnerNumberModel(1, 1, 999, 1));
     private int suggested = 1;
 
@@ -46,9 +47,11 @@ class TvControls extends JDialog {
         tvButton.addActionListener(e -> TvQueue.toggleTv(app));
 
         JPanel panel = Theme.card(new JPanel(new GridBagLayout()), "Màn hình TV");
-        panel.add(tvButton, at(0, 0, 3));
-
+        panel.add(tvButton, at(0, 0, 2));
+        fullScreenButton.addActionListener(e -> TvQueue.toggleFullScreen());
+        panel.add(fullScreenButton, at(2, 0, 1));
         sound.setFont(Theme.font(Font.BOLD, 16));
+        sound.setOpaque(false);
         sound.addActionListener(e -> TvQueue.setSoundOn(sound.isSelected()));
         panel.add(sound, at(0, 1, 3));
         return panel;
@@ -128,6 +131,10 @@ class TvControls extends JDialog {
 
     void refresh() {
         tvButton.setText(TvQueue.isTvOpen() ? "Tắt màn hình TV" : "Mở màn hình TV");
+        fullScreenButton.setText(TvQueue.isFullScreen() ? "Thu nhỏ" : "Toàn màn hình");
+        Theme.icon(fullScreenButton, TvQueue.isFullScreen() ? "minimize" : "maximize", 20);
+        fullScreenButton.setEnabled(TvQueue.isTvOpen());
+        sound.setSelected(TvQueue.isSoundOn());
         callButtons.forEach(button -> button.setEnabled(!callPause.isRunning()));
         for (int i = 0; i < TvQueue.ROOMS; i++) {
             CallPatientResponse call = TvQueue.inRoom(i + 1);

@@ -1,6 +1,7 @@
 package BsK.client.ui.component.LandingPage;
 
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.client.ui.component.common.PhotoPanel;
 import BsK.client.ui.component.common.Theme;
 
@@ -22,6 +23,9 @@ public class LandingPage extends JPanel {
         JButton registerButton = createButton(Theme.plainButton("Đăng ký"), "user-plus");
         registerButton.addActionListener(e -> mainFrame.showPage("RegisterPage"));
 
+        JButton tvButton = createButton(Theme.plainButton("Chỉ mở màn hình TV"), "tv");
+        tvButton.addActionListener(e -> TvQueue.openWithoutLogin(mainFrame));
+
         JPanel rightPanel = new JPanel(new GridBagLayout());
         rightPanel.setPreferredSize(new Dimension(360, 0));
         row.insets = new Insets(0, 0, 28, 0);
@@ -29,6 +33,7 @@ public class LandingPage extends JPanel {
         row.insets = new Insets(0, 0, 16, 0);
         rightPanel.add(loginButton, row);
         rightPanel.add(registerButton, row);
+        rightPanel.add(tvButton, row);
 
         add(photo, BorderLayout.CENTER);
         add(rightPanel, BorderLayout.EAST);

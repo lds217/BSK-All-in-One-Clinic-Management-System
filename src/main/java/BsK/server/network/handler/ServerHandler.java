@@ -33,6 +33,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -141,6 +142,8 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       log.debug("Received register request: {}", registerRequest.getUsername());
       // Tạo user trong database hoặc check exist
       boolean isUserExist = false;
+    } else if (packet instanceof WatchRoomsRequest) {
+      watchRooms(ctx);
     } else if (packet instanceof LogoutRequest) {
             var logoutUser = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
       if (logoutUser != null) {
@@ -383,35 +386,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         UserUtil.sendPacket(currentUser.getSessionId(), new SaveClinicInfoResponse(problem == null, problem));
       }
 
-      if (packet instanceof ClinicInfoRequest clinicInfoRequest) {
+      if (packet instanceof ClinicInfoRequest) {
         log.debug("Received ClinicInfoRequest");
-        
-        // Thêm LIMIT 1 vì ta chỉ mong đợi 1 dòng kết quả
-        String sql = "SELECT name, address, phone, prefix FROM Clinic LIMIT 1";
-    
-        // SỬA ĐỔI: Sử dụng try-with-resources
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-    
-            // SỬA ĐỔI: Dùng if (rs.next()) là cách làm chuẩn và an toàn hơn
-            if (rs.next()) {
-                String clinicName = rs.getString("name");
-                String clinicAddress = rs.getString("address");
-                String clinicPhone = rs.getString("phone");
-                String clinicPrefix = rs.getString("prefix");
-    
-                UserUtil.sendPacket(currentUser.getSessionId(), new ClinicInfoResponse(clinicName, clinicAddress, clinicPhone, clinicPrefix));
-            } else {
-                // Ghi log nếu không tìm thấy thông tin phòng khám
-                log.warn("No data found in the Clinic table. Cannot send clinic info.");
-                // Bạn có thể gửi một response lỗi ở đây nếu cần, nhưng thường thì client có thể xử lý thông tin rỗng.
-            }
-        } catch (SQLException e) {
-            // SỬA ĐỔI: Xử lý lỗi an toàn
-            log.error("Error processing ClinicInfoRequest", e);
-            UserUtil.sendPacket(currentUser.getSessionId(), new ErrorResponse(Error.SQL_EXCEPTION));
-        }
+        sendClinicInfo(currentUser.getSessionId());
       }
 
       if (packet instanceof GetRecentPatientRequest getRecentPatientRequest) {
@@ -825,7 +802,7 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
       if (packet instanceof CallPatientRequest callPatientRequest) {
         log.debug("Received CallPatientRequest to call patient checkup_id: {}", callPatientRequest.getPatientId());
         // send to all clients with the queue number included
-        broadcastInOrder(() -> UserUtil.broadcastToAuthenticated(ROOM_CALLS.accept(callPatientRequest)));
+        broadcastInOrder(() -> broadcastCall(ROOM_CALLS.accept(callPatientRequest)));
       }
 
       if (packet instanceof SaveCheckupRequest saveCheckupRequest) {
@@ -2911,6 +2888,50 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     }
   }
 
+  /** A TV without a login, only for the clinic's own network, like the page that calls numbers. */
+  private static void watchRooms(ChannelHandlerContext ctx) {
+    var user = SessionManager.getUserByChannel(ctx.channel().id().asLongText());
+    if (user == null || !CallPage.isLocal(((InetSocketAddress) ctx.channel().remoteAddress()).getAddress())) {
+      log.warn("Refused the waiting room TV of {}", ctx.channel().remoteAddress());
+      return;
+    }
+    log.info("Session {} shows the waiting room TV without a login", user.getSessionId());
+    sendClinicInfo(user.getSessionId());
+    broadcastInOrder(() -> {
+      user.setWatchingRooms(true);
+      ROOM_CALLS.replay().forEach(call -> UserUtil.sendPacket(user.getSessionId(), RoomCalls.withoutPatient(call)));
+    });
+  }
+
+  private static void sendClinicInfo(int sessionId) {
+    // Thêm LIMIT 1 vì ta chỉ mong đợi 1 dòng kết quả
+    String sql = "SELECT name, address, phone, prefix FROM Clinic LIMIT 1";
+
+    // SỬA ĐỔI: Sử dụng try-with-resources
+    try (Connection conn = DatabaseManager.getConnection();
+         PreparedStatement stmt = conn.prepareStatement(sql);
+         ResultSet rs = stmt.executeQuery()) {
+
+        // SỬA ĐỔI: Dùng if (rs.next()) là cách làm chuẩn và an toàn hơn
+        if (rs.next()) {
+            String clinicName = rs.getString("name");
+            String clinicAddress = rs.getString("address");
+            String clinicPhone = rs.getString("phone");
+            String clinicPrefix = rs.getString("prefix");
+
+            UserUtil.sendPacket(sessionId, new ClinicInfoResponse(clinicName, clinicAddress, clinicPhone, clinicPrefix));
+        } else {
+            // Ghi log nếu không tìm thấy thông tin phòng khám
+            log.warn("No data found in the Clinic table. Cannot send clinic info.");
+            // Bạn có thể gửi một response lỗi ở đây nếu cần, nhưng thường thì client có thể xử lý thông tin rỗng.
+        }
+    } catch (SQLException e) {
+        // SỬA ĐỔI: Xử lý lỗi an toàn
+        log.error("Error processing ClinicInfoRequest", e);
+        UserUtil.sendPacket(sessionId, new ErrorResponse(Error.SQL_EXCEPTION));
+    }
+  }
+
   /** Saves the clinic's details and sends them to all stations. Returns why that was not possible, or null. */
   private static String saveClinicInfo(SaveClinicInfoRequest request) {
     String[] values = {request.getClinicName(), request.getClinicAddress(), request.getClinicPhone(), request.getClinicPrefix()};
@@ -2942,7 +2963,9 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
         return "Lỗi cơ sở dữ liệu, chưa lưu được thông tin phòng khám.";
     }
     log.info("The clinic's details were changed");
-    UserUtil.broadcastToAuthenticated(new ClinicInfoResponse(values[0], values[1], values[2], values[3]));
+    ClinicInfoResponse clinic = new ClinicInfoResponse(values[0], values[1], values[2], values[3]);
+    UserUtil.broadcastToAuthenticated(clinic);
+    UserUtil.broadcastToWatchers(clinic);
     return null;
   }
 
@@ -3017,9 +3040,15 @@ public class ServerHandler extends SimpleChannelInboundHandler<TextWebSocketFram
     return CompletableFuture.runAsync(() -> {
       CallPatientRequest request = wanted.apply(ROOM_CALLS);
       if (request != null) {
-        UserUtil.broadcastToAuthenticated(ROOM_CALLS.accept(request));
+        broadcastCall(ROOM_CALLS.accept(request));
       }
     }, BROADCAST_EXECUTOR);
+  }
+
+  /** From the broadcast thread: to all stations, and without the patient to the TVs where nobody is logged in. */
+  private static void broadcastCall(CallPatientResponse call) {
+    UserUtil.broadcastToAuthenticated(call);
+    UserUtil.broadcastToWatchers(RoomCalls.withoutPatient(call));
   }
 
   private static void broadcastInOrder(Runnable broadcast) {

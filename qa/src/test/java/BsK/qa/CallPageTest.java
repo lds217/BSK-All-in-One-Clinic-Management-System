@@ -3,8 +3,19 @@ package BsK.qa;
 import static org.junit.jupiter.api.Assertions.*;
 
 import BsK.common.entity.Status;
+import BsK.common.Protocol;
+import BsK.common.packet.Packet;
 import BsK.common.packet.req.CallPatientRequest;
+import BsK.common.packet.req.GetCheckUpQueueRequest;
+import BsK.common.packet.req.GetCheckUpQueueUpdateRequest;
+import BsK.common.packet.req.LoginRequest;
+import BsK.common.packet.req.LogoutRequest;
+import BsK.common.packet.req.SaveClinicInfoRequest;
+import BsK.common.packet.req.WatchRoomsRequest;
 import BsK.common.packet.res.CallPatientResponse;
+import BsK.common.packet.res.ClinicInfoResponse;
+import BsK.common.packet.res.GetCheckUpQueueUpdateResponse;
+import BsK.common.packet.res.LoginSuccessResponse;
 import BsK.common.util.RoomCalls;
 import BsK.server.network.handler.CallPage;
 import java.net.InetAddress;
@@ -12,6 +23,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -91,6 +103,59 @@ class CallPageTest extends ServerTestBase {
     assertEquals(777, tv.require(CallPatientResponse.class).getPatientId());
     assertState("{\"rooms\":[0,5,0],\"next\":6}", call("room=2&action=again"));
     assertEquals(777, tv.require(CallPatientResponse.class).getPatientId());
+  }
+
+  @Test
+  @DisplayName("a TV without a login gets the rooms, the calls and the clinic, but never a patient")
+  void tvWithoutLogin() throws Exception {
+    TestServer.insert("DELETE FROM Clinic");
+    TestServer.insert("INSERT INTO Clinic(name,address,phone,prefix) VALUES ('Old','A','1','P')");
+    TestClient screen = guest();
+    tv.send(new CallPatientRequest(1, 776, "4", Status.PROCESSING));
+    tv.require(CallPatientResponse.class);
+    assertNull(screen.await(CallPatientResponse.class, Duration.ofMillis(300)), "before it asked");
+
+    screen.send(new WatchRoomsRequest());
+    assertEquals(new ClinicInfoResponse("Old", "A", "1", "P"), screen.require(ClinicInfoResponse.class));
+    CallPatientResponse earlier = new CallPatientResponse(-1, 1, "4", Status.PROCESSING, true);
+    assertEquals(earlier, screen.require(CallPatientResponse.class)); // the highest number
+    assertEquals(earlier, screen.require(CallPatientResponse.class)); // the room
+    tv.send(new CallPatientRequest(2, 777, "5", Status.PROCESSING));
+    assertEquals(new CallPatientResponse(-1, 2, "5", Status.PROCESSING), screen.require(CallPatientResponse.class));
+    assertEquals(777, tv.require(CallPatientResponse.class).getPatientId());
+
+    // It only watches: it can neither call nor read or change anything
+    screen.send(RoomCalls.nextTicket(3));
+    screen.send(new GetCheckUpQueueRequest(0));
+    screen.send(new SaveClinicInfoRequest("X", "", "", ""));
+    TestClient admin = admin();
+    admin.send(new SaveClinicInfoRequest("New", "B", "2", "P"));
+    assertEquals(new ClinicInfoResponse("New", "B", "2", "P"), screen.require(ClinicInfoResponse.class));
+    admin.send(new GetCheckUpQueueUpdateRequest(0)); // goes to all stations
+    admin.require(GetCheckUpQueueUpdateResponse.class);
+    tv.send(RoomCalls.nextTicket(3));
+    assertEquals(new CallPatientResponse(-1, 3, "06", Status.PROCESSING), screen.require(CallPatientResponse.class));
+    assertTrue(screen.drain(Packet.class).isEmpty());
+  }
+
+  @Test
+  @DisplayName("a TV on which somebody logs in gets each call once, and none after the logout")
+  void tvThenLogin() throws Exception {
+    TestClient screen = guest();
+    screen.send(new WatchRoomsRequest());
+    screen.request(new LoginRequest(TestServer.USER, TestServer.PASSWORD, 0, Protocol.VERSION), LoginSuccessResponse.class);
+    tv.send(new CallPatientRequest(2, 777, "5", Status.PROCESSING));
+    assertEquals(777, screen.require(CallPatientResponse.class).getPatientId());
+    assertNull(screen.await(CallPatientResponse.class, Duration.ofMillis(300)));
+    screen.send(new LogoutRequest());
+    screen.send(new WatchRoomsRequest()); // opened again afterwards
+    assertEquals(-1, screen.require(CallPatientResponse.class).getPatientId());
+    screen.send(new LogoutRequest());
+    Thread.sleep(300);
+    screen.drain(Packet.class);
+    tv.send(RoomCalls.nextTicket(1));
+    tv.require(CallPatientResponse.class);
+    assertNull(screen.await(Packet.class, Duration.ofMillis(300)));
   }
 
   @Test

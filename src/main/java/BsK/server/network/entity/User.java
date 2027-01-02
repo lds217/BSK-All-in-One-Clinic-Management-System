@@ -21,6 +21,8 @@ public class User {
   Channel channel;
   Role role = Role.GUEST;
   int sessionId;
+  /** Shows the waiting room TV without a login. Gets the calls and the clinic's details, nothing else. */
+  volatile boolean watchingRooms;
 
   public User(Channel channel, int sessionId) {
     this.channel = channel;
@@ -80,6 +82,7 @@ public class User {
   public void resetAuthentication() {
     this.role = Role.GUEST;
     this.userId = -1; // Or some other indicator of not being logged in
+    this.watchingRooms = false; // the client closes its TV on logout
     SessionManager.updateUserRole(channel.id().asLongText(), this.role.toString(), this.userId);
     log.info("User session {} has been de-authenticated.", sessionId);
   }

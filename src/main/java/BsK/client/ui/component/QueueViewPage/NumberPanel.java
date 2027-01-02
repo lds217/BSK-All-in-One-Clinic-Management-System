@@ -11,12 +11,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 /**
- * The TV: the clinic and the time on top, and the number called into each room. The whole waiting room sees it, so it
+ * The TV: the clinic and the time on top, the number called into each room, and what to do first below. The whole waiting room sees it, so it
  * shows nothing else about a patient. Fits any screen size.
  */
 class NumberPanel extends JPanel {
     private static final Color BACKGROUND = new Color(238, 241, 245);
-    private static final Color NAVY = new Color(21, 44, 84);
+    static final Color NAVY = new Color(21, 44, 84);
     private static final Color GOLD = new Color(201, 162, 75);
     private static final Color SOFT_WHITE = new Color(214, 222, 235);
     private static final Color BORDER = new Color(200, 207, 217);
@@ -26,6 +26,7 @@ class NumberPanel extends JPanel {
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEEE, dd/MM/yyyy", Locale.forLanguageTag("vi"));
+    private static final String NOTICE = "VUI LÒNG LẤY PHIẾU SỐ Ở TRƯỚC";
     private static final int FLASH_MS = 500;
     private static final int FLASHES = 12;
 
@@ -36,6 +37,20 @@ class NumberPanel extends JPanel {
 
     NumberPanel() {
         setBackground(BACKGROUND);
+    }
+
+    /** What is added here (the small buttons of the window) is at the right end of the notice, beside its text. */
+    @Override
+    public void doLayout() {
+        int notice = noticeHeight();
+        for (Component part : getComponents()) {
+            Dimension size = part.getPreferredSize();
+            part.setBounds(getWidth() - size.width - notice / 8, getHeight() - (notice + size.height) / 2, size.width, size.height);
+        }
+    }
+
+    private int noticeHeight() {
+        return getHeight() * 12 / 100;
     }
 
     @Override
@@ -83,11 +98,13 @@ class NumberPanel extends JPanel {
         int gap = Math.max(8, height / 27);
         int header = height * 25 / 100;
         paintHeader(g, width, header, gap);
+        int notice = noticeHeight();
+        paintNotice(g, new Rectangle(0, height - notice, width, notice));
 
         int cardWidth = (width - gap * (TvQueue.ROOMS + 1)) / TvQueue.ROOMS;
         for (int room = 1; room <= TvQueue.ROOMS; room++) {
             int x = gap + (room - 1) * (cardWidth + gap);
-            paintRoom(g, room, new Rectangle(x, header + gap, cardWidth, height - header - 2 * gap));
+            paintRoom(g, room, new Rectangle(x, header + gap, cardWidth, height - header - notice - 2 * gap));
         }
         g.dispose();
     }
@@ -124,6 +141,14 @@ class NumberPanel extends JPanel {
         g.setColor(SOFT_WHITE);
         paintText(g, now.format(DATE), Font.PLAIN, height * 14 / 100, SwingConstants.CENTER,
                 new Rectangle(clockX, height * 62 / 100, clockWidth, height * 20 / 100));
+    }
+
+    /** For everyone who just came in. */
+    private static void paintNotice(Graphics2D g, Rectangle area) {
+        g.setColor(GOLD);
+        g.fillRect(area.x, area.y, area.width, area.height);
+        g.setColor(NAVY);
+        paintText(g, NOTICE, Font.BOLD, area.height * 56 / 100, SwingConstants.CENTER, area);
     }
 
     private static String labelled(String label, String text) {

@@ -3,6 +3,7 @@ package BsK.client.ui.component.LoginPage;
 import BsK.client.LocalStorage;
 import BsK.client.network.handler.ClientHandler;
 import BsK.client.ui.component.MainFrame;
+import BsK.client.ui.component.QueueViewPage.TvQueue;
 import BsK.client.ui.component.common.PhotoPanel;
 import BsK.client.ui.component.common.Theme;
 import BsK.common.packet.req.ClinicInfoRequest;
@@ -54,6 +55,12 @@ public class LoginPage extends JPanel {
         row.insets = new Insets(12, 0, 0, 0);
         buttonPanel.setPreferredSize(new Dimension(420, 54));
         form.add(buttonPanel, row);
+
+        JButton tvButton = Theme.icon(Theme.plainButton("Chỉ mở màn hình TV"), "tv", 22);
+        tvButton.setFont(Theme.font(Font.BOLD, 18));
+        tvButton.setPreferredSize(new Dimension(420, 48));
+        tvButton.addActionListener(e -> TvQueue.openWithoutLogin(mainFrame));
+        form.add(tvButton, row);
 
         PhotoPanel photo = new PhotoPanel();
         photo.add(form);
